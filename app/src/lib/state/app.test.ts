@@ -211,4 +211,53 @@ describe("AppState", () => {
     app.undo();
     expect(app.notes.every((n) => !n.deleted)).toBe(true);
   });
+
+  it("a stale toast undo does not revert a later change", async () => {
+    const app = await setup();
+    const a = app.createNote();
+    app.editContent(a.id, { content: "a" });
+    const b = app.createNote();
+    const tag = app.addTag({ name: "x" });
+    app.answer(a.id, "letGo");
+    const archiveUndo = app.toast!.undo!;
+    app.toggleTag(b.id, tag.id);
+    archiveUndo();
+    expect(app.notes[0].archived).toBe(true);
+    expect(app.notes[1].tags).toEqual([tag.id]);
+    expect(app.toast?.text).toBe("Tagged");
+  });
+
+  it("a stale toast that is still showing just closes", async () => {
+    const app = await setup();
+    const a = app.createNote();
+    app.answer(a.id, "letGo");
+    app.addTag({ name: "x" });
+    app.toast!.undo!();
+    expect(app.notes[0].archived).toBe(true);
+    expect(app.tags).toHaveLength(1);
+    expect(app.toast).toBe(null);
+  });
+
+  it("recoloring a group recolors its children, undo restores all", async () => {
+    const app = await setup();
+    const a = app.addTag({ name: "a", color: "blue" });
+    const b = app.addTag({ name: "b", color: "red" });
+    const g = app.groupTags([a.id, b.id]);
+    app.recolorTag(g.id, "green");
+    expect(app.tags.map((t) => t.color)).toEqual(["green", "green", "green"]);
+    app.undo();
+    expect(app.tags.map((t) => t.color)).toEqual(["blue", "blue", "blue"]);
+  });
+
+  it("tag toasts say Tagged or Untagged", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    const tag = app.addTag({ name: "x" });
+    app.toggleTag(n.id, tag.id);
+    expect(app.toast?.text).toBe("Tagged");
+    app.toggleTag(n.id, tag.id);
+    expect(app.toast?.text).toBe("Untagged");
+    app.setTags(n.id, [tag.id]);
+    expect(app.toast?.text).toBe("Tagged");
+  });
 });

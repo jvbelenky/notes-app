@@ -124,7 +124,10 @@ export class AppState {
   // ── organising ────────────────────────────────────────────────
 
   setTags(id: string, tagIds: string[]): void {
-    this.organise("Tagged", () => this.patch(id, { tags: [...tagIds] }));
+    const n = this.note(id);
+    if (!n) return;
+    const text = tagIds.length < n.tags.length ? "Untagged" : "Tagged";
+    this.organise(text, () => this.patch(id, { tags: [...tagIds] }));
   }
 
   toggleTag(id: string, tagId: string): void {
@@ -202,8 +205,11 @@ export class AppState {
     this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, name } : t)));
   }
 
+  /** Recoloring a group recolors the tags filed in it. */
   recolorTag(id: string, color: string): void {
-    this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, color } : t)));
+    this.changeTags(() =>
+      this.tags.map((t) => (t.id === id || t.parent === id ? { ...t, color } : t)),
+    );
   }
 
   fileTag(id: string, groupId: string | null): void {
@@ -258,12 +264,23 @@ export class AppState {
     this.canRedo = this.history.canRedo;
   }
 
-  /** Records history, runs the change, and shows a toast with Undo. */
+  /**
+   * Records history, runs the change, and shows a toast with Undo. The Undo
+   * only reverts this change: if history moved on since, it just clears the toast.
+   */
   private organise(text: string, change: () => void): void {
     this.history.record(this.snap());
     change();
     this.syncHistory();
-    this.toast = { text, undo: () => this.undo() };
+    const version = this.history.version;
+    const toast: Toast = {
+      text,
+      undo: () => {
+        if (this.history.version === version) this.undo();
+        else if (this.toast === toast) this.toast = null;
+      },
+    };
+    this.toast = toast;
   }
 
   private changeTags(next: () => Tag[]): void {

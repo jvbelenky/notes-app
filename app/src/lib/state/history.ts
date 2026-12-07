@@ -32,23 +32,35 @@ export function snapshot(notes: Note[], tags: Tag[]): Snapshot {
 export function createHistory(limit = 200) {
   const past: Snapshot[] = [];
   let future: Snapshot[] = [];
+  let version = 0;
   return {
     /** Call with the state from before an organising change. */
     record(before: Snapshot) {
       past.push(before);
       if (past.length > limit) past.shift();
       future = [];
+      version++;
     },
     /** Returns the snapshot to apply, or null; `current` becomes redoable. */
     undo(current: Snapshot): Snapshot | null {
       const s = past.pop();
-      if (s) future.push(current);
+      if (s) {
+        future.push(current);
+        version++;
+      }
       return s ?? null;
     },
     redo(current: Snapshot): Snapshot | null {
       const s = future.pop();
-      if (s) past.push(current);
+      if (s) {
+        past.push(current);
+        version++;
+      }
       return s ?? null;
+    },
+    /** Bumps on every record, undo and redo. */
+    get version() {
+      return version;
     },
     get canUndo() {
       return past.length > 0;
