@@ -1,4 +1,5 @@
 import type { AppState } from "./state/app.svelte";
+import { newNote, stepOn, toggleArchive } from "./ui/noteActions";
 
 type Layer = (e: KeyboardEvent) => boolean;
 
@@ -13,6 +14,11 @@ export function pushKeyLayer(handler: Layer): () => void {
   };
 }
 
+function inTextField(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+}
+
 export function installShortcuts(app: AppState): () => void {
   const onKey = (e: KeyboardEvent) => {
     for (let i = layers.length - 1; i >= 0; i--) {
@@ -21,9 +27,26 @@ export function installShortcuts(app: AppState): () => void {
         return;
       }
     }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "\\") {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    const id = app.ui.currentId;
+    const run = (f: () => void) => {
       e.preventDefault();
-      app.setUi("railHidden", !app.ui.railHidden);
+      f();
+    };
+    if (mod && !e.altKey && e.key === "\\") run(() => app.setUi("railHidden", !app.ui.railHidden));
+    else if (mod !== e.altKey && !e.shiftKey && ["n", "e", "d"].includes(k)) {
+      if (k === "n") run(() => newNote(app));
+      else if (id && k === "e") run(() => toggleArchive(app, id));
+      else if (id && k === "d") run(() => stepOn(app, id));
+    } else if (mod && !e.altKey && ["z", "y"].includes(k) && !inTextField(e.target)) {
+      run(() => (k === "y" || e.shiftKey ? app.redo() : app.undo()));
+    } else if (e.key === "F2") {
+      run(() => {
+        const t = document.querySelector<HTMLInputElement>("[data-title]");
+        t?.focus();
+        t?.select();
+      });
     }
   };
   window.addEventListener("keydown", onKey);

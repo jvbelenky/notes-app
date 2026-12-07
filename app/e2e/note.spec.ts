@@ -1,0 +1,211 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const editor = (page: Page) => page.getByRole('textbox', { name: 'Note', exact: true });
+const titleField = (page: Page) => page.getByRole('textbox', { name: 'Title' });
+const rows = (page: Page) => page.locator('[data-rail] [data-id]');
+
+async function addNote(page: Page, text: string, title = '') {
+	await page.keyboard.press('Control+n');
+	await editor(page).fill(text);
+	if (title) await titleField(page).fill(title);
+}
+
+test.describe('desktop note pane', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('typing updates the list row and the title renames it in semibold', async ({ page }) => {
+		await page.goto('/');
+		await addNote(page, 'buy oat milk');
+		await expect(rows(page)).toHaveCount(1);
+		await expect(rows(page).first()).toContainText('buy oat milk');
+		await titleField(page).fill('Groceries');
+		const title = rows(page).first().locator('.t');
+		await expect(title).toHaveText('Groceries');
+		await expect(title).toHaveCSS('font-weight', '600');
+		await editor(page).fill('buy oat milk and rye');
+		await expect(rows(page).first()).toContainText('buy oat milk and rye');
+	});
+
+	test('meta shows the edit date, and the snooze note', async ({ page }) => {
+		await page.goto('/');
+		await addNote(page, 'remember this');
+		const meta = page.locator('[data-meta]');
+		await expect(meta).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/);
+		await page.getByRole('button', { name: 'Note menu' }).click();
+		await page.getByRole('menuitem', { name: 'Snooze until…' }).click();
+		await page.getByRole('menuitem', { name: 'Next week' }).click();
+		await expect(meta).toContainText('· snoozed, back in');
+	});
+
+	test('meta shows "· in Now" for a note in Now', async ({ page }) => {
+		await page.goto('/');
+		await expect(editor(page)).toBeVisible();
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve, reject) => {
+					const open = indexedDB.open('notes');
+					open.onerror = () => reject(open.error);
+					open.onsuccess = () => {
+						const db = open.result;
+						const tx = db.transaction('notes', 'readwrite');
+						tx.objectStore('notes').put({
+							id: 'seed-now', type: 'plain', content: 'urgent thing', title: '',
+							createdAt: Date.now(), editedAt: Date.now() + 5000, tags: [], order: 1,
+							archived: false, trashedAt: null, triage: 'now', triageDue: 0,
+							snoozeStep: 0, deleted: false, fieldTimes: {}
+						});
+						tx.oncomplete = () => resolve();
+					};
+				})
+		);
+		await page.reload();
+		await expect(page.locator('[data-meta]')).toContainText('· in Now');
+	});
+
+	test('tag menu: Stream first, tags tint the row, new tags take the next color', async ({ page }) => {
+		await page.goto('/');
+		await addNote(page, 'a tagged note');
+		await page.getByRole('button', { name: 'Note tags' }).click();
+		const menu = page.getByRole('menu', { name: 'Tags' });
+		await expect(menu.getByRole('menuitemradio').first()).toHaveText(/Stream/);
+		await menu.getByRole('textbox', { name: 'New tag' }).fill('Plans');
+		await page.keyboard.press('Enter');
+		await menu.getByRole('textbox', { name: 'New tag' }).fill('Chores');
+		await page.keyboard.press('Enter');
+		const colorOf = async (name: string) =>
+			menu.getByRole('menuitemcheckbox', { name }).locator('.tag').getAttribute('style');
+		expect(await colorOf('Plans')).toContain('--t-blue');
+		expect(await colorOf('Chores')).toContain('--t-purple');
+		await expect(menu.getByRole('menuitemcheckbox', { name: 'Plans' })).toHaveAttribute('aria-checked', 'true');
+		await expect(rows(page).first()).toHaveAttribute('style', /--t-blue/);
+		await menu.getByRole('menuitemcheckbox', { name: 'Plans' }).click();
+		await expect(rows(page).first()).not.toHaveAttribute('style', /--t-blue/);
+		const items = menu.getByRole('menuitem');
+		await expect(items.last()).toHaveText(/Move to Archive/);
+		await items.last().click();
+		await expect(page.getByRole('menu')).toHaveCount(0);
+		await expect(rows(page)).toHaveCount(0);
+	});
+
+	test('tag menu offers Restore from Archive for an archived note', async ({ page }) => {
+		await page.goto('/');
+		await addNote(page, 'old reference');
+		await page.keyboard.press('Control+e');
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Archive' }).click();
+		await rows(page).first().click();
+		await page.getByRole('button', { name: 'Note tags' }).click();
+		await expect(page.getByRole('menuitem').last()).toHaveText(/Restore from Archive/);
+	});
+
+	test('note menu: actions, count line, copy, and no Share without navigator.share', async ({ page, context }) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await page.addInitScript(() => {
+			Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+		});
+		await page.goto('/');
+		await addNote(page, 'hello brave new world');
+		await page.getByRole('button', { name: 'Note menu' }).click();
+		const menu = page.getByRole('menu', { name: 'Note' });
+		await expect(menu.getByRole('menuitem', { name: 'Snooze until…' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Copy all' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Move to Archive' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Share' })).toHaveCount(0);
+		await expect(menu).toContainText('4 words · 21 characters');
+		await menu.getByRole('menuitem', { name: 'Copy all' }).click();
+		await expect(page.getByRole('status')).toHaveText(/Copied/);
+		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('hello brave new world');
+	});
+
+	test('note menu has Share when navigator.share exists', async ({ page }) => {
+		await page.addInitScript(() => {
+			Object.defineProperty(navigator, 'share', {
+				value: (d: unknown) => ((window as unknown as { shared: unknown }).shared = d),
+				configurable: true
+			});
+		});
+		await page.goto('/');
+		await addNote(page, 'share me', 'Greeting');
+		await page.getByRole('button', { name: 'Note menu' }).click();
+		await page.getByRole('menuitem', { name: 'Share' }).click();
+		expect(await page.evaluate(() => (window as unknown as { shared: { text: string } }).shared.text)).toBe('share me');
+	});
+
+	test('Move to Trash from an archived note', async ({ page }) => {
+		await page.goto('/');
+		await addNote(page, 'to bin');
+		await page.getByRole('button', { name: 'Note menu' }).click();
+		await page.getByRole('menuitem', { name: 'Move to Archive' }).click();
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Archive' }).click();
+		await rows(page).first().click();
+		await page.getByRole('button', { name: 'Note menu' }).click();
+		await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+		await expect(page.getByRole('status')).toHaveText(/Trashed/);
+	});
+
+	test('a blank new note is not listed, and Ctrl+N reuses it', async ({ page }) => {
+		await page.goto('/');
+		await addNote(page, 'first');
+		await addNote(page, 'second');
+		await expect(rows(page)).toHaveCount(2);
+		await page.keyboard.press('Control+n');
+		await expect(editor(page)).toHaveValue('');
+		await expect(rows(page)).toHaveCount(2);
+		await page.keyboard.press('Control+n');
+		await expect(editor(page)).toHaveValue('');
+		await rows(page).first().click();
+		await expect(editor(page)).not.toHaveValue('');
+		await expect(rows(page)).toHaveCount(2);
+		await page.keyboard.press('Control+n');
+		await editor(page).fill('third');
+		await expect(rows(page)).toHaveCount(3);
+	});
+
+	test('Ctrl+N while the tag editor is open closes it and focuses a new note', async ({ page }) => {
+		await page.goto('/');
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Tags' }).click();
+		await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible();
+		await page.keyboard.press('Control+n');
+		await expect(page.getByRole('button', { name: 'Back to notes' })).toHaveCount(0);
+		await expect(editor(page)).toBeFocused();
+	});
+
+	test('Ctrl+E archives, Ctrl+Z (outside text) undoes, F2 focuses the title', async ({ page }) => {
+		await page.goto('/');
+		await addNote(page, 'keyboard note');
+		await page.keyboard.press('Control+e');
+		await expect(rows(page)).toHaveCount(0);
+		await page.locator('body').click({ position: { x: 700, y: 500 } });
+		await page.keyboard.press('Control+z');
+		await expect(rows(page)).toHaveCount(1);
+		await rows(page).first().click();
+		await page.keyboard.press('F2');
+		await expect(titleField(page)).toBeFocused();
+	});
+
+	test('resumes the open note after a reload', async ({ page }) => {
+		await page.goto('/');
+		await addNote(page, 'one');
+		await addNote(page, 'two');
+		await rows(page).filter({ hasText: 'one' }).click();
+		await expect(editor(page)).toHaveValue('one');
+		await page.waitForTimeout(500);
+		await page.reload();
+		await expect(editor(page)).toHaveValue('one');
+	});
+});
+
+test.describe('phone note screen', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
+
+	test('list and note are separate screens with a back button', async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'New note' }).tap();
+		await editor(page).fill('phone note');
+		await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible();
+		await page.getByRole('button', { name: 'Back to notes' }).tap();
+		await expect(rows(page)).toHaveCount(1);
+		await expect(editor(page)).toBeHidden();
+		await rows(page).first().tap();
+		await expect(editor(page)).toHaveValue('phone note');
+	});
+});

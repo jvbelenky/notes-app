@@ -1,0 +1,140 @@
+<script lang="ts">
+	import { app } from '../state/app.svelte';
+	import { ICON } from './icons';
+	import { popover } from './popover';
+	import { counts, leaveCurrent, snoozePresets } from './noteActions';
+	import { placeOf } from '../model/lifecycle';
+	import type { Note } from '../model/types';
+
+	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } = $props();
+
+	let menu: HTMLElement;
+	let snoozing = $state(false);
+	const place = $derived(placeOf(note));
+	const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+	const presets = snoozePresets(Date.now());
+	const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+
+	$effect(() => popover(menu, anchor, onclose));
+
+	function snooze(at: number) {
+		onclose();
+		app.snoozeUntil(note.id, at);
+	}
+
+	function pickDate(v: string) {
+		const [y, m, d] = v.split('-').map(Number);
+		if (y) snooze(new Date(y, m - 1, d, 9).getTime());
+	}
+
+	async function copy() {
+		onclose();
+		try {
+			await navigator.clipboard.writeText(note.content);
+			app.toast = { text: 'Copied' };
+		} catch {
+			app.toast = { text: 'Could not copy' };
+		}
+	}
+
+	function share() {
+		onclose();
+		void navigator.share({ title: note.title || undefined, text: note.content }).catch(() => {});
+	}
+
+	function leave(a: 'letGo' | 'trash' | 'untrash' | 'deleteForGood') {
+		onclose();
+		leaveCurrent(app, note.id, () => app.answer(note.id, a));
+	}
+</script>
+
+<div class="pop menu" role="menu" aria-label="Note" bind:this={menu}>
+	{#if snoozing}
+		{#each presets as p}
+			<button class="opt" role="menuitem" onclick={() => snooze(p.at)}>{p.label}</button>
+		{/each}
+		<input type="date" aria-label="Snooze date" min={today} onchange={(e) => pickDate(e.currentTarget.value)} />
+	{:else}
+		<button class="opt" role="menuitem" onclick={() => (snoozing = true)}>
+			<span class="ic">{@html ICON.clock}</span>Snooze until…
+		</button>
+		<button class="opt" role="menuitem" onclick={copy}><span class="ic">{@html ICON.copy}</span>Copy all</button>
+		{#if canShare}
+			<button class="opt" role="menuitem" onclick={share}><span class="ic">{@html ICON.share}</span>Share</button>
+		{/if}
+		<div class="sep"></div>
+		{#if place === 'live'}
+			<button class="opt" role="menuitem" onclick={() => leave('letGo')}>
+				<span class="ic">{@html ICON.archive}</span>Move to Archive
+			</button>
+		{:else if place === 'archived'}
+			<button class="opt" role="menuitem" onclick={() => leave('trash')}>
+				<span class="ic">{@html ICON.trash}</span>Move to Trash
+			</button>
+		{:else}
+			<button class="opt" role="menuitem" onclick={() => leave('untrash')}>
+				<span class="ic">{@html ICON.restore}</span>Back to the Archive
+			</button>
+			<button class="opt" role="menuitem" onclick={() => leave('deleteForGood')}>
+				<span class="ic">{@html ICON.trash}</span>Delete for good
+			</button>
+		{/if}
+		<div class="sep"></div>
+		<div class="count">{counts(note.content)}</div>
+	{/if}
+</div>
+
+<style>
+	.pop {
+		position: fixed;
+		z-index: 40;
+		background: var(--panel);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+		padding: 6px;
+		font-size: 13px;
+	}
+	.menu {
+		width: 220px;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+	}
+	.opt {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		border: 0;
+		background: transparent;
+		text-align: left;
+		padding: 6px;
+		border-radius: 5px;
+	}
+	.opt:hover {
+		background: var(--hover);
+	}
+	.ic {
+		width: 15px;
+		display: inline-flex;
+		color: var(--muted);
+	}
+	.sep {
+		height: 1px;
+		background: var(--line);
+		margin: 4px 0;
+	}
+	.count {
+		color: var(--muted);
+		font-size: 11.5px;
+		padding: 4px 6px 2px;
+		font-variant-numeric: tabular-nums;
+	}
+	input[type='date'] {
+		margin: 4px 2px 2px;
+		border: 1px solid var(--line);
+		border-radius: 5px;
+		padding: 5px 7px;
+		background: var(--bg);
+	}
+</style>

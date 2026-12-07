@@ -1,0 +1,89 @@
+import type { AppState } from '../state/app.svelte';
+import type { Note } from '../model/types';
+import { listNotes, byEdited } from '../model/search';
+import { placeOf } from '../model/lifecycle';
+
+export const isPhone = () => matchMedia('(max-width: 700px)').matches;
+
+/** Notes shown in the list for the current view, newest edit first. */
+export function visibleNotes(app: AppState): Note[] {
+	const place = app.ui.view === 'archive' ? 'archived' : app.ui.view === 'trash' ? 'trashed' : 'live';
+	return listNotes(app.notes, { place }).sort(byEdited);
+}
+
+export function openNote(app: AppState, id: string): void {
+	app.setUi('currentId', id);
+	app.setUi('screen', isPhone() ? 'note' : 'list');
+}
+
+export function focusEditor(): void {
+	requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-editor]')?.focus());
+}
+
+/** Ctrl+N: closes menus, leaves triage or the tag editor, and opens a (reused) blank note. */
+export function newNote(app: AppState): void {
+	window.dispatchEvent(new Event('notes:closepops'));
+	const n = app.createNote();
+	openNote(app, n.id);
+	focusEditor();
+}
+
+/** Runs a change on the open note; if it leaves the current list, moves on to the neighbour. */
+export function leaveCurrent(app: AppState, id: string, change: () => void): void {
+	const before = visibleNotes(app);
+	const i = before.findIndex((n) => n.id === id);
+	change();
+	if (app.ui.currentId !== id) return;
+	const after = visibleNotes(app);
+	if (after.some((n) => n.id === id)) return;
+	const next = before.slice(i + 1).concat(before.slice(0, i).reverse()).find((n) => after.some((a) => a.id === n.id));
+	app.setUi('currentId', next?.id ?? null);
+	if (!next && isPhone() && app.ui.screen === 'note') app.setUi('screen', 'list');
+}
+
+/** Ctrl+E: archive a live note, restore an archived one, bring a trashed one back. */
+export function toggleArchive(app: AppState, id: string): void {
+	const n = app.notes.find((x) => x.id === id);
+	if (!n) return;
+	const place = placeOf(n);
+	const a = place === 'live' ? 'letGo' : place === 'archived' ? 'restore' : 'untrash';
+	leaveCurrent(app, id, () => app.answer(id, a));
+}
+
+export const stepOn = (app: AppState, id: string): void => leaveCurrent(app, id, () => app.nextStep(id));
+
+function at9(d: Date): number {
+	d.setHours(9, 0, 0, 0);
+	return d.getTime();
+}
+
+export function snoozePresets(now: number): { label: string; at: number }[] {
+	const d = new Date(now);
+	const tomorrow = at9(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
+	const toMonday = ((8 - d.getDay()) % 7) || 7;
+	const week = at9(new Date(d.getFullYear(), d.getMonth(), d.getDate() + toMonday));
+	const lastDay = new Date(d.getFullYear(), d.getMonth() + 2, 0).getDate();
+	const month = at9(new Date(d.getFullYear(), d.getMonth() + 1, Math.min(d.getDate(), lastDay)));
+	return [
+		{ label: 'Tomorrow', at: tomorrow },
+		{ label: 'Next week', at: week },
+		{ label: 'In a month', at: month }
+	];
+}
+
+/** "in 5 hours", "in 3 days", "in 2 weeks", "in 4 months" */
+export function inText(ms: number): string {
+	const h = Math.max(1, Math.round(ms / 3600_000));
+	if (h < 24) return `in ${h} hour${h === 1 ? '' : 's'}`;
+	const d = Math.round(h / 24);
+	const unit = (n: number, w: string) => `in ${n} ${w}${n === 1 ? '' : 's'}`;
+	if (d < 14) return unit(d, 'day');
+	if (d < 60) return unit(Math.round(d / 7), 'week');
+	return unit(Math.round(d / 30), 'month');
+}
+
+export function counts(text: string): string {
+	const w = text.split(/\s+/).filter(Boolean).length;
+	const c = text.length;
+	return `${w} word${w === 1 ? '' : 's'} · ${c} character${c === 1 ? '' : 's'}`;
+}

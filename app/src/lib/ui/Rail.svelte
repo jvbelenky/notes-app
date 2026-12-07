@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
+	import { openNote, visibleNotes } from './noteActions';
+	import { snippet } from '../model/search';
+	import { cssColor } from '../model/tags';
 
 	let { onsettings }: { onsettings: () => void } = $props();
 
@@ -59,7 +62,22 @@
 			</button>
 		</div>
 	</div>
-	<div class="list"></div>
+	<div class="list">
+		{#each visibleNotes(app) as n (n.id)}
+			{@const tag = app.tags.find((t) => t.id === n.tags[0])}
+			<button
+				class="item"
+				class:tinted={!!tag}
+				data-id={n.id}
+				aria-current={n.id === app.ui.currentId}
+				style:--c={tag ? cssColor(tag.color) : null}
+				onclick={() => openNote(app, n.id)}
+			>
+				{#if n.title}<span class="t">{n.title}</span>{/if}
+				<span class="s">{snippet(n) || 'Empty note'}</span>
+			</button>
+		{/each}
+	</div>
 	<div
 		class="split"
 		class:active={dragging}
@@ -100,6 +118,44 @@
 		padding-bottom: var(--tabh);
 		min-height: 0;
 		overflow: auto;
+	}
+	.item {
+		display: block;
+		width: calc(100% - 8px);
+		margin: 1px 4px;
+		box-sizing: border-box;
+		text-align: left;
+		border: 0;
+		border-radius: 7px;
+		padding: 6px 8px;
+		background: transparent;
+		min-width: 0;
+	}
+	.item:hover {
+		background: var(--hover);
+	}
+	.item[aria-current='true'] {
+		background: var(--sel);
+	}
+	.item.tinted {
+		background: color-mix(in srgb, var(--c) 11%, transparent);
+	}
+	.item.tinted[aria-current='true'] {
+		background: color-mix(in srgb, var(--c) 30%, transparent);
+	}
+	.t,
+	.s {
+		display: block;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.t {
+		font-weight: 600;
+	}
+	.s {
+		color: var(--soft);
+		font-size: 13px;
 	}
 	.m-gear {
 		display: none;

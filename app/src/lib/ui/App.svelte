@@ -3,6 +3,11 @@
 	import { app } from '../state/app.svelte';
 	import { openRepo } from '../db/idb';
 	import { installShortcuts, pushKeyLayer } from '../keys';
+	import { placeOf, isBlank } from '../model/lifecycle';
+	import { byEdited } from '../model/search';
+	import { isPhone, newNote } from './noteActions';
+	import NoteBar from './NoteBar.svelte';
+	import PlainEditor from './PlainEditor.svelte';
 	import { ICON } from './icons';
 	import Rail from './Rail.svelte';
 	import SettingsPop from './SettingsPop.svelte';
@@ -27,6 +32,7 @@
 			})
 			.then(() => {
 				app.ui.railWidth = Math.max(180, Math.min(560, app.ui.railWidth));
+				if (!isPhone()) resume();
 				ready = true;
 			});
 		return () => {
@@ -52,6 +58,24 @@
 		});
 	});
 
+	/** Desktop comes back to the note it was on; if that is gone or blank, the newest live one. */
+	function resume() {
+		const cur = app.notes.find((n) => n.id === app.ui.currentId);
+		if (cur && placeOf(cur) !== 'gone' && !isBlank(cur)) return;
+		const newest = app.notes.filter((n) => placeOf(n) === 'live' && !isBlank(n)).sort(byEdited)[0];
+		if (newest) app.setUi('currentId', newest.id);
+		else app.setUi('currentId', app.createNote().id);
+	}
+
+	const current = $derived(
+		app.notes.find((n) => n.id === app.ui.currentId && placeOf(n) !== 'gone')
+	);
+	$effect(() => {
+		const close = () => (settingsOpen = false);
+		window.addEventListener('notes:closepops', close);
+		return () => window.removeEventListener('notes:closepops', close);
+	});
+
 	const toggleSettings = () => (settingsOpen = !settingsOpen);
 	const title = $derived(app.ui.screen === 'triage' ? 'Triage' : 'Tags');
 </script>
@@ -65,14 +89,12 @@
 	>
 		<Rail onsettings={toggleSettings} />
 		<main class="main" data-main>
-			{#if app.ui.railHidden || app.ui.screen !== 'list'}
+			{#if app.ui.screen === 'triage' || app.ui.screen === 'tags'}
 				<div class="bar">
-					{#if app.ui.screen === 'triage' || app.ui.screen === 'tags'}
-						<button class="leave" aria-label="Back to notes" onclick={() => app.setUi('screen', 'list')}>
-							&lsaquo; Notes <kbd>Esc</kbd>
-						</button>
-						<b>{title}</b>
-					{/if}
+					<button class="leave" aria-label="Back to notes" onclick={() => app.setUi('screen', 'list')}>
+						&lsaquo; Notes <kbd>Esc</kbd>
+					</button>
+					<b>{title}</b>
 					{#if app.ui.railHidden}
 						<button class="icon-btn show" aria-label="Show list" title="Show list (Ctrl+\)" onclick={() => app.setUi('railHidden', false)}>
 							{@html ICON.panel}
@@ -85,9 +107,19 @@
 				</div>
 			{/if}
 			{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
-				<textarea aria-label="Note"></textarea>
+				{#if current}
+					<NoteBar note={current} />
+					<PlainEditor note={current} />
+				{:else}
+					<p class="empty">Nothing open</p>
+				{/if}
 			{/if}
 		</main>
+		{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
+			<button class="fab" aria-label="New note" title="New note (Ctrl+N)" onclick={() => newNote(app)}>
+				{@html ICON.plus}
+			</button>
+		{/if}
 		<TabBar onsettings={toggleSettings} />
 	</div>
 	{#if settingsOpen}
@@ -196,13 +228,31 @@
 		padding: 8px 14px 8px 10px;
 		border-bottom: 1px solid var(--line);
 	}
-	textarea {
-		flex: 1;
+	.empty {
+		margin: 0;
+		padding: 24px;
+		color: var(--muted);
+	}
+	.fab {
+		position: fixed;
+		right: max(20px, calc(env(safe-area-inset-right, 0px) + 12px));
+		bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+		width: 44px;
+		height: 44px;
+		border-radius: 50%;
 		border: 0;
-		resize: none;
-		background: transparent;
-		padding: 16px;
-		font-size: var(--note-size);
+		background: var(--accent);
+		color: var(--accent-fg);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+		z-index: 15;
+	}
+	.fab :global(svg.i) {
+		width: 20px;
+		height: 20px;
+		stroke-width: 2.2;
 	}
 	@media (max-width: 700px) {
 		.app,
@@ -222,6 +272,11 @@
 		}
 		.m-gear {
 			display: inline-flex;
+		}
+		.fab {
+			bottom: calc(var(--tabh) + 16px);
+			width: 54px;
+			height: 54px;
 		}
 		.bar {
 			padding-top: calc(8px + env(safe-area-inset-top, 0px));
