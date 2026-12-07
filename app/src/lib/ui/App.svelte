@@ -13,14 +13,23 @@
 	import Rail from './Rail.svelte';
 	import SettingsPop from './SettingsPop.svelte';
 	import TabBar from './TabBar.svelte';
+	import TagSpace from './TagSpace.svelte';
 	import Toast from './Toast.svelte';
 
 	let ready = $state(false);
 	let settingsOpen = $state(false);
+	let tagSpace = $state<{ noteId: string; mode: 'drag' | 'tap' } | null>(null);
+	let tagSpaceRef = $state<{ moveChip(x: number, y: number): void; drop(x: number, y: number): boolean }>();
 
 	onMount(() => {
 		if (import.meta.env.DEV) {
-			(window as unknown as { __seed: (n: Note[], t: Tag[]) => void }).__seed = (n, t) => app.seed(n, t);
+			const w = window as unknown as Record<string, unknown>;
+			w.__seed = (n: Note[], t: Tag[]) => app.seed(n, t);
+			w.__openTagSpace = (noteId: string, mode: 'drag' | 'tap') => (tagSpace = { noteId, mode });
+			w.__tagSpace = {
+				moveChip: (x: number, y: number) => tagSpaceRef?.moveChip(x, y),
+				drop: (x: number, y: number) => tagSpaceRef?.drop(x, y)
+			};
 		}
 		const off = installShortcuts(app);
 		const hide = () => {
@@ -128,6 +137,9 @@
 	</div>
 	{#if settingsOpen}
 		<SettingsPop onclose={() => (settingsOpen = false)} />
+	{/if}
+	{#if tagSpace}
+		<TagSpace bind:this={tagSpaceRef} {...tagSpace} floating onclose={() => (tagSpace = null)} />
 	{/if}
 	<Toast />
 {/if}
