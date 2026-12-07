@@ -225,13 +225,17 @@ export class AppState {
 	 * grouping lets its tags go again.
 	 */
 	discardNewTag(id: string): void {
-		const made = this.addedTag?.id === id ? this.addedTag : null;
+		// only roll history back while the making is still in it; undoing past it forgets it
+		const made =
+			this.addedTag?.id === id && this.tags.some((t) => t.id === id) ? this.addedTag : null;
 		this.addedTag = null;
 		const before = made ? this.history.dropTo(made.depth) : null;
-		if (before) {
-			this.travel(before);
-			this.toast = null;
-		} else this.replaceTags(this.tags.filter((t) => t.id !== id));
+		if (before) this.travel(before);
+		else {
+			this.replaceTags(this.tags.filter((t) => t.id !== id));
+			this.history.clearRedo();
+		}
+		this.toast = null;
 		this.syncHistory();
 	}
 
@@ -332,7 +336,9 @@ export class AppState {
 	// ── history ───────────────────────────────────────────────────
 
 	undo(): boolean {
-		return this.travel(this.history.undo(this.snap()));
+		const moved = this.travel(this.history.undo(this.snap()));
+		if (this.addedTag && this.history.depth <= this.addedTag.depth) this.addedTag = null;
+		return moved;
 	}
 
 	redo(): boolean {

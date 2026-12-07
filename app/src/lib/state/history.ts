@@ -76,6 +76,12 @@ export function createHistory(limit = 200) {
 			version++;
 			return s;
 		},
+		/** Forgets anything redoable. */
+		clearRedo() {
+			if (future.length === 0) return;
+			future = [];
+			version++;
+		},
 		/** How many changes there are to undo. */
 		get depth() {
 			return past.length;

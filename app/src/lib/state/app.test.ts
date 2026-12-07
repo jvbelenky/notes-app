@@ -364,6 +364,31 @@ describe('AppState', () => {
 		expect(app.tags.map((t) => t.name)).toEqual(['a']);
 	});
 
+	it('discarding a new tag whose making was undone leaves later changes alone', async () => {
+		const app = await setup();
+		const g = app.addTag({ name: 'g', group: true });
+		const t = app.addTag({ name: '' });
+		app.undo();
+		app.editTags('Recolored', () => app.recolorTag(g.id, 'red'));
+		app.discardNewTag(t.id);
+		expect(app.tags.map((x) => [x.name, x.color])).toEqual([['g', 'red']]);
+		expect(app.canUndo).toBe(true);
+	});
+
+	it('discarding a new tag that history cannot take back still clears redo and the toast', async () => {
+		const app = await setup();
+		const t = app.addTag({ name: '' });
+		const g = app.addTag({ name: 'g', group: true });
+		app.editTags('Recolored', () => app.recolorTag(g.id, 'red'));
+		app.editTags('Recolored', () => app.recolorTag(g.id, 'green'));
+		app.undo();
+		app.discardNewTag(t.id);
+		expect(app.tags.map((x) => x.name)).toEqual(['g']);
+		expect(app.toast).toBe(null);
+		expect(app.canRedo).toBe(false);
+		expect(app.redo()).toBe(false);
+	});
+
 	it('a new tag recolored and filed, then left unnamed, is gone for good', async () => {
 		const app = await setup();
 		const g = app.addTag({ name: 'g', group: true });
