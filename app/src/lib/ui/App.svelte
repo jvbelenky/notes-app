@@ -3,7 +3,7 @@
 	import { app } from '../state/app.svelte';
 	import { openRepo } from '../db/idb';
 	import { installShortcuts, pushKeyLayer } from '../keys';
-	import { placeOf, isBlank } from '../model/lifecycle';
+	import { placeOf, isBlank, isDue } from '../model/lifecycle';
 	import { byEdited } from '../model/search';
 	import type { Note, Tag } from '../model/types';
 	import type { ChipPhase } from '../gestures/pointer';
@@ -16,6 +16,7 @@
 	import TabBar from './TabBar.svelte';
 	import TagSpace from './TagSpace.svelte';
 	import Toast from './Toast.svelte';
+	import Triage from './Triage.svelte';
 
 	let ready = $state(false);
 	let settingsOpen = $state(false);
@@ -35,6 +36,7 @@
 		const off = installShortcuts(app);
 		const hide = () => {
 			if (document.visibilityState === 'hidden') void app.flush();
+			else toStack();
 		};
 		const flush = () => void app.flush();
 		addEventListener('pagehide', flush);
@@ -47,6 +49,7 @@
 			.then(() => {
 				app.ui.railWidth = Math.max(180, Math.min(560, app.ui.railWidth));
 				if (!isPhone()) resume();
+				else if (!toStack() && app.ui.screen === 'triage') app.setUi('screen', 'list');
 				ready = true;
 			});
 		return () => {
@@ -71,6 +74,13 @@
 			return true;
 		});
 	});
+
+	/** The phone opens on the stack while anything is due; the desktop never jumps there. */
+	function toStack(): boolean {
+		if (!isPhone() || !app.notes.some((n) => isDue(n, Date.now()))) return false;
+		app.setUi('screen', 'triage');
+		return true;
+	}
 
 	/** Desktop comes back to the note it was on; if that is gone or blank, the newest live one. */
 	function resume() {
@@ -134,10 +144,18 @@
 						</button>
 					{/if}
 					<span class="spacer"></span>
+					{#if app.ui.screen === 'triage'}
+						<button class="icon-btn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!app.canUndo} onclick={() => app.undo()}>
+							{@html ICON.undo}
+						</button>
+					{/if}
 					<button class="icon-btn m-gear" aria-label="Settings" data-settings-btn onclick={toggleSettings}>
 						{@html ICON.gear}
 					</button>
 				</div>
+			{/if}
+			{#if app.ui.screen === 'triage'}
+				<Triage />
 			{/if}
 			{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
 				{#if current}
@@ -206,6 +224,10 @@
 		padding: 6px;
 		color: var(--muted);
 		display: inline-flex;
+	}
+	:global(.icon-btn:disabled) {
+		opacity: 0.4;
+		pointer-events: none;
 	}
 	:global(.icon-btn:hover) {
 		background: var(--hover);

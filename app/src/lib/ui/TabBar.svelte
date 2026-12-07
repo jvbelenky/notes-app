@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
+	import { isDue } from '../model/lifecycle';
 	import { ICON } from './icons';
 
 	let { onsettings }: { onsettings: () => void } = $props();
@@ -11,6 +12,13 @@
 	const tagsOn = $derived(ui.screen === 'tags');
 
 	const toNotes = $derived(ui.view !== 'notes');
+
+	let tick = $state(Date.now());
+	$effect(() => {
+		const id = setInterval(() => (tick = Date.now()), 60_000);
+		return () => clearInterval(id);
+	});
+	const due = $derived(app.notes.some((n) => isDue(n, Math.max(tick, Date.now()))));
 
 	function archive() {
 		if (toNotes && !matchMedia('(max-width: 700px)').matches) go('list', 'notes');
@@ -28,7 +36,7 @@
 		{@html ICON.plain}<span>Notes</span>
 	</button>
 	<button class="tab" aria-pressed={triageOn} onclick={() => go('triage')}>
-		{@html ICON.cards}<span>Triage</span>
+		{@html ICON.cards}<span>Triage</span>{#if due}<span class="dot"></span>{/if}
 	</button>
 	<button class="tab" data-archive-tab aria-pressed={archiveOn || (toNotes && ui.screen !== 'list')} onclick={archive}>
 		{#if toNotes}
@@ -81,6 +89,13 @@
 		align-items: center;
 	}
 	.tab.tags {
+		flex: none;
+	}
+	.dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: var(--accent);
 		flex: none;
 	}
 	.tab:hover,
@@ -160,6 +175,14 @@
 		}
 		.gear {
 			display: none;
+		}
+		.tab {
+			position: relative;
+		}
+		.dot {
+			position: absolute;
+			top: 6px;
+			left: calc(50% + 14px);
 		}
 	}
 </style>

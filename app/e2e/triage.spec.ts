@@ -1,0 +1,287 @@
+import { expect, test, type Page } from '@playwright/test';
+import { touchSwipe } from './touch';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const T = Date.now();
+
+type Seed = Record<string, unknown>;
+
+const note = (id: string, over: Seed = {}): Seed => ({
+	id,
+	type: 'plain',
+	content: 'note ' + id,
+	title: '',
+	createdAt: T - 10 * DAY,
+	editedAt: T - 5 * DAY,
+	tags: [],
+	order: 1,
+	archived: false,
+	trashedAt: null,
+	triage: 'on',
+	triageDue: T + 30 * DAY,
+	snoozeStep: 0,
+	deleted: false,
+	fieldTimes: {},
+	...over
+});
+/** Due notes, oldest due first: `a` is a fresh note, the rest were snoozed before. */
+const dueNotes = (ids: string[]): Seed[] =>
+	ids.map((id, i) =>
+		i === 0 ? note(id, { triage: 'new', editedAt: T - 10 * HOUR }) : note(id, { triageDue: T - (5 - i) * HOUR })
+	);
+
+async function seed(page: Page, notes: Seed[]) {
+	await page.goto('/');
+	await page.locator('[data-tabbar]').waitFor();
+	await page.waitForFunction(() => '__seed' in window);
+	await page.evaluate((n) => (window as any).__seed(n, []), notes);
+}
+
+const tabs = (page: Page) => page.locator('[data-tabbar]');
+const front = (page: Page) => page.locator('.tri-card.front');
+const stamp = (page: Page) => front(page).locator('.tc-fate');
+const toast = (page: Page) => page.locator('.toast');
+const end = (page: Page) => page.locator('.tri-end');
+const editor = (page: Page) => page.locator('[data-triage-editor]');
+const leave = (page: Page) => page.getByRole('button', { name: 'Back to notes' });
+
+async function openTriage(page: Page, notes: Seed[]) {
+	await seed(page, notes);
+	await tabs(page).getByRole('button', { name: 'Triage' }).click();
+	await front(page).waitFor();
+}
+
+async function center(page: Page) {
+	const b = (await front(page).boundingBox())!;
+	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+async function archivedCount(page: Page) {
+	await page.keyboard.press('Escape');
+	await tabs(page).getByRole('button', { name: 'Archive' }).click();
+	await expect(page.locator('[data-rail] h1')).toHaveText('Archive');
+	return page.locator('[data-rail] .item[data-id]').count();
+}
+
+test.describe('triage, desktop', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('the Triage button shows a dot only while something is due', async ({ page }) => {
+		await seed(page, [note('x')]);
+		const dot = tabs(page).getByRole('button', { name: 'Triage' }).locator('.dot');
+		await expect(dot).toHaveCount(0);
+		await page.evaluate((n) => (window as any).__seed(n, []), dueNotes(['a']));
+		await expect(dot).toBeVisible();
+	});
+
+	test('buttons in order, each showing its key; no counts or hints', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b', 'c']));
+		const acts = page.locator('.tri-acts button');
+		await expect(acts).toHaveText([/←\s*Snooze\s*3 days/, /↓\s*Let go/, /Space\s*Skip/, /↑\s*Tag/, /→\s*Now/]);
+		await expect(page.locator('main')).not.toContainText(/swipe|\d+ left|\d+ of/i);
+	});
+
+	test('← snoozes, ↓ lets go, → puts in Now, ↑ opens the bubbles, Space skips', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b', 'c', 'd']));
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+		await expect(front(page)).toContainText('new');
+
+		await page.keyboard.press('ArrowUp');
+		await expect(page.locator('[data-tagspace]')).toBeVisible();
+		await page.keyboard.press('ArrowUp');
+		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+		await expect(toast(page)).toHaveCount(0);
+
+		await page.keyboard.press('ArrowLeft');
+		await expect(toast(page)).toContainText('Snoozed · 3 days');
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+
+		await page.keyboard.press(' ');
+		await expect(front(page)).toHaveAttribute('data-id', 'c');
+		await page.keyboard.press('ArrowRight');
+		await expect(toast(page)).toContainText('In Now');
+		await expect(front(page)).toHaveAttribute('data-id', 'd');
+		await page.keyboard.press('ArrowDown');
+		await expect(toast(page)).toContainText('Archived');
+		// the skipped note comes back at the end
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		await page.keyboard.press('ArrowDown');
+		await expect(end(page)).toBeVisible();
+		expect(await archivedCount(page)).toBe(2);
+	});
+
+	test('rapid double answer acts once', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b', 'c']));
+		await page.keyboard.press('ArrowDown');
+		await page.keyboard.press('ArrowDown');
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		// long enough for a second answer, had one been taken, to land
+		await page.waitForTimeout(600);
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		expect(await archivedCount(page)).toBe(1);
+	});
+
+	test('dragging shows the stamp, snaps back short of the line, a still press opens the editor', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b']));
+		const c = await center(page);
+		await page.mouse.move(c.x, c.y);
+		await page.mouse.down();
+		await page.mouse.move(c.x - 60, c.y, { steps: 6 });
+		await expect(stamp(page)).toContainText('Snooze');
+		await expect(stamp(page)).toContainText('3 days');
+		await expect(page.locator('.tri-acts button.hot')).toContainText('Snooze');
+		await page.mouse.up();
+		await expect(stamp(page)).not.toContainText('Snooze');
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+		await expect(toast(page)).toHaveCount(0);
+
+		// past the line, it answers
+		await page.mouse.move(c.x, c.y);
+		await page.mouse.down();
+		await page.mouse.move(c.x + 140, c.y, { steps: 8 });
+		await expect(stamp(page)).toContainText('Now');
+		await page.mouse.up();
+		await expect(toast(page)).toContainText('In Now');
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+
+		const c2 = await center(page);
+		await page.mouse.move(c2.x, c2.y);
+		await page.mouse.down();
+		await page.mouse.move(c2.x + 3, c2.y + 2);
+		await page.mouse.up();
+		await expect(editor(page)).toBeVisible();
+	});
+
+	test('in-place editor: Done, Esc and Ctrl+S return to the same card with the edit', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b']));
+		for (const close of ['Done', 'Escape', 'Control+s']) {
+			await front(page).click();
+			const text = editor(page).getByRole('textbox', { name: 'Note' });
+			await expect(text).toBeFocused();
+			await text.press('End');
+			await text.pressSequentially(' ' + close);
+			if (close === 'Done') await page.getByRole('button', { name: 'Done', exact: true }).click();
+			else await page.keyboard.press(close);
+			await expect(editor(page)).toHaveCount(0);
+			await expect(front(page)).toHaveAttribute('data-id', 'a');
+			await expect(front(page)).toContainText(close);
+		}
+		await expect(leave(page)).toBeVisible();
+	});
+
+	test('Ctrl+N from the editor opens a new note', async ({ page }) => {
+		await openTriage(page, dueNotes(['a']));
+		await front(page).click();
+		await editor(page).getByRole('textbox', { name: 'Note' }).press('Control+n');
+		await expect(page.locator('.tri-card, [data-triage-editor]')).toHaveCount(0);
+		await expect(page.locator('[data-editor]')).toBeFocused();
+	});
+
+	test('end of stack: All clear, Notes button; Enter returns to the list', async ({ page }) => {
+		await openTriage(page, dueNotes(['a']));
+		await page.keyboard.press('ArrowDown');
+		await expect(end(page)).toContainText('All clear');
+		await expect(end(page).getByRole('button', { name: /Notes/ })).toBeVisible();
+		await page.keyboard.press('Enter');
+		await expect(end(page)).toHaveCount(0);
+		await expect(leave(page)).toHaveCount(0);
+	});
+
+	test('‹ Notes with its Esc label sits top left and leaves triage', async ({ page }) => {
+		await openTriage(page, dueNotes(['a']));
+		await expect(leave(page)).toHaveText(/‹\s*Notes\s*Esc/);
+		const b = (await leave(page).boundingBox())!;
+		const m = (await page.locator('main').boundingBox())!;
+		expect(b.x - m.x).toBeLessThan(30);
+		expect(b.y - m.y).toBeLessThan(30);
+		await leave(page).click();
+		await expect(front(page)).toHaveCount(0);
+	});
+
+	test('Undo in the triage bar reverts the last answer', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b']));
+		const undo = page.locator('main').getByRole('button', { name: 'Undo' });
+		await expect(undo).toBeDisabled();
+		await page.keyboard.press('ArrowDown');
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		await undo.click();
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+		expect(await archivedCount(page)).toBe(0);
+	});
+});
+
+test.describe('triage, phone', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
+
+	const rail = (page: Page) => page.locator('[data-rail]');
+	const triageTab = (page: Page) => tabs(page).getByRole('button', { name: 'Triage' });
+
+	test('opening the app lands on triage only while something is due', async ({ page }) => {
+		await seed(page, [note('x')]);
+		await page.reload();
+		await expect(rail(page)).toBeVisible();
+		await expect(front(page)).toHaveCount(0);
+
+		await page.evaluate((n) => (window as any).__seed(n, []), dueNotes(['a']));
+		await page.reload();
+		await expect(front(page)).toBeVisible();
+		await expect(rail(page)).toBeHidden();
+	});
+
+	test('only a Skip button; the tab bar stays put with Triage highlighted', async ({ page }) => {
+		await seed(page, dueNotes(['a', 'b']));
+		const bar = (await tabs(page).boundingBox())!;
+		await page.reload();
+		await front(page).waitFor();
+		for (const name of ['Snooze', 'Let go', 'Tag', 'Now']) {
+			await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+		}
+		await page.getByRole('button', { name: 'Skip' }).tap();
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		await expect(triageTab(page)).toHaveAttribute('aria-pressed', 'true');
+		expect(await tabs(page).boundingBox()).toEqual(bar);
+		const card = (await front(page).boundingBox())!;
+		expect(card.y + card.height).toBeLessThan(bar.y);
+	});
+
+	test('swiping up opens the bubbles with the chip under the finger', async ({ page }) => {
+		await seed(page, dueNotes(['a']));
+		await page.reload();
+		await front(page).waitFor();
+		const c = await center(page);
+		const s = await page.context().newCDPSession(page);
+		const at = (y: number) => [{ x: Math.round(c.x), y: Math.round(y) }];
+		await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(c.y) });
+		for (let i = 1; i <= 10; i++) {
+			await s.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(c.y - 16 * i) });
+		}
+		await expect(page.locator('[data-tagspace]')).toBeVisible();
+		const chip = (await page.locator('.ts-chip').boundingBox())!;
+		expect(Math.abs(chip.x + chip.width / 2 - c.x)).toBeLessThan(40);
+		expect(chip.y + chip.height).toBeLessThanOrEqual(c.y - 160 + 4);
+		await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+		await expect(toast(page)).toHaveCount(0);
+	});
+
+	test('swiping down lets go; any swipe on the end screen returns to the list', async ({ page }) => {
+		await seed(page, dueNotes(['a']));
+		await page.reload();
+		await front(page).waitFor();
+		const c = await center(page);
+		const s = await page.context().newCDPSession(page);
+		await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y }] });
+		for (let i = 1; i <= 10; i++) {
+			await s.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c.x, y: c.y + 15 * i }] });
+		}
+		await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await expect(toast(page)).toContainText('Archived');
+		await expect(end(page)).toContainText('All clear');
+		await touchSwipe(page, '.tri-end', -120);
+		await expect(rail(page)).toBeVisible();
+		await expect(end(page)).toHaveCount(0);
+	});
+});
