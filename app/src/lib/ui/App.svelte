@@ -5,6 +5,7 @@
 	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { placeOf, isBlank } from '../model/lifecycle';
 	import { byEdited } from '../model/search';
+	import type { Note, Tag } from '../model/types';
 	import { isPhone, newNote } from './noteActions';
 	import NoteBar from './NoteBar.svelte';
 	import PlainEditor from './PlainEditor.svelte';
@@ -18,6 +19,9 @@
 	let settingsOpen = $state(false);
 
 	onMount(() => {
+		if (import.meta.env.DEV) {
+			(window as unknown as { __seed: (n: Note[], t: Tag[]) => void }).__seed = (n, t) => app.seed(n, t);
+		}
 		const off = installShortcuts(app);
 		const hide = () => {
 			if (document.visibilityState === 'hidden') void app.flush();

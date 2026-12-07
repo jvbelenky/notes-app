@@ -1,0 +1,324 @@
+<script lang="ts">
+	import { app } from '../state/app.svelte';
+	import { ICON } from './icons';
+	import { leaveCurrent, openNote, toggleArchive } from './noteActions';
+	import { formatDate } from '../model/date';
+	import { goneInDays, placeOf } from '../model/lifecycle';
+	import { snippet } from '../model/search';
+	import { cssColor } from '../model/tags';
+	import type { Note } from '../model/types';
+
+	let {
+		note,
+		inBlob = false,
+		now = false,
+		hit = false,
+		renaming = false,
+		onrename,
+		onrenamed
+	}: {
+		note: Note;
+		inBlob?: boolean;
+		now?: boolean;
+		hit?: boolean;
+		renaming?: boolean;
+		onrename: () => void;
+		onrenamed: (title: string | null) => void;
+	} = $props();
+
+	const place = $derived(placeOf(note));
+	const first = $derived(inBlob ? undefined : app.tags.find((t) => t.id === note.tags[0]));
+	const bubbles = $derived(
+		inBlob ? [] : note.tags.flatMap((id) => app.tags.filter((t) => t.id === id))
+	);
+	const name = $derived(note.title.trim());
+	const kind = $derived(
+		app.ui.showTypeIcon && note.type !== 'plain'
+			? { icon: note.type === 'rich' ? ICON.rich : ICON.board, label: note.type === 'rich' ? 'Rich text' : 'Board' }
+			: null
+	);
+
+	let done = false;
+	function field(el: HTMLInputElement) {
+		done = false;
+		el.focus();
+		el.select();
+	}
+	function finish(el: HTMLInputElement, save: boolean) {
+		if (done) return;
+		done = true;
+		onrenamed(save ? el.value.trim() : null);
+	}
+
+	const stop = (f: () => void) => (e: Event) => {
+		e.stopPropagation();
+		f();
+	};
+</script>
+
+<div
+	class="item"
+	class:tinted={!!first}
+	class:in-blob={inBlob}
+	class:now-row={now}
+	class:arch-hit={hit}
+	role="button"
+	tabindex="0"
+	data-id={note.id}
+	data-now={now ? '' : null}
+	aria-current={note.id === app.ui.currentId}
+	style:--c={first ? cssColor(first.color) : null}
+	onclick={() => !renaming && openNote(app, note.id)}
+	onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && openNote(app, note.id)}
+	ondblclick={(e) => !(e.target as HTMLElement).closest('input, .acts, .nacts') && onrename()}
+>
+	{#if renaming}
+		<input
+			class="rename"
+			aria-label="Note title"
+			value={name}
+			use:field
+			onclick={(e) => e.stopPropagation()}
+			onkeydown={(e) => {
+				e.stopPropagation();
+				if (e.key === 'Enter') finish(e.currentTarget, true);
+				if (e.key === 'Escape') finish(e.currentTarget, false);
+			}}
+			onblur={(e) => finish(e.currentTarget, true)}
+		/>
+	{:else}
+		<div class="s" class:named={!!name}>
+			<span class="t">{name || snippet(note) || 'Empty note'}</span>
+			{#if kind}<span class="kind-i" title={kind.label}>{@html kind.icon}</span>{/if}
+		</div>
+	{/if}
+	<div class="m">
+		<span>{formatDate(note.editedAt, app.ui.dateFormat)}</span>
+		{#each bubbles as t (t.id)}
+			{@const p = t.parent ? app.tags.find((x) => x.id === t.parent) : undefined}
+			<span class="tag" style:--c={cssColor(t.color)}>
+				{#if p}<span class="sub">{p.name} /</span>{/if}{t.name}
+			</span>
+		{/each}
+		{#if place === 'trashed'}<span class="exp">gone in {goneInDays(note, Date.now())} days</span>{/if}
+	</div>
+	{#if now}
+		<span class="nacts">
+			<button class="act" title="Done (archive)" aria-label="Done" onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'done')))}>
+				{@html ICON.check}
+			</button>
+			<button class="act" title="Snooze" aria-label="Snooze" onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'snooze')))}>
+				{@html ICON.clock}
+			</button>
+		</span>
+	{:else if !renaming}
+		<span class="acts">
+			<button class="act" title="Rename (F2)" aria-label="Rename" onclick={stop(onrename)}>{@html ICON.pencil}</button>
+			{#if place === 'trashed'}
+				<button class="act" title="Back to the Archive" aria-label="Back to the Archive" onclick={stop(() => toggleArchive(app, note.id))}>
+					{@html ICON.restore}
+				</button>
+				<button class="act" title="Delete for good" aria-label="Delete for good" onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'deleteForGood')))}>
+					{@html ICON.trash}
+				</button>
+			{:else}
+				<button
+					class="act"
+					title={place === 'archived' ? 'Restore' : 'Archive (Ctrl+E)'}
+					aria-label={place === 'archived' ? 'Restore' : 'Archive'}
+					onclick={stop(() => toggleArchive(app, note.id))}
+				>
+					{@html place === 'archived' ? ICON.restore : ICON.archive}
+				</button>
+				{#if place === 'archived'}
+					<button class="act" title="Move to Trash (Ctrl+D)" aria-label="Move to Trash" onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'trash')))}>
+						{@html ICON.trash}
+					</button>
+				{/if}
+			{/if}
+		</span>
+	{/if}
+</div>
+
+<style>
+	.item {
+		position: relative;
+		display: block;
+		box-sizing: border-box;
+		text-align: left;
+		border-radius: 7px;
+		margin: 1px 0;
+		padding: 6px 8px;
+		cursor: pointer;
+		min-width: 0;
+	}
+	.item:hover {
+		background: var(--hover);
+	}
+	.item[aria-current='true'] {
+		background: var(--sel);
+	}
+	.item.tinted {
+		background: color-mix(in srgb, var(--c) 11%, transparent);
+	}
+	.in-blob {
+		padding-left: 12px;
+	}
+	.item.tinted:hover,
+	.in-blob:hover {
+		background: color-mix(in srgb, var(--c) 18%, transparent);
+	}
+	.item.tinted[aria-current='true'],
+	.in-blob[aria-current='true'] {
+		background: color-mix(in srgb, var(--c) 30%, transparent);
+	}
+	.s {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	.s.named {
+		font-weight: 600;
+	}
+	.t {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.kind-i {
+		flex: none;
+		display: inline-flex;
+		margin-left: auto;
+		color: var(--muted);
+	}
+	.kind-i :global(svg.i) {
+		width: 14px;
+		height: 14px;
+	}
+	.arch-hit .s,
+	.arch-hit .m {
+		opacity: 0.55;
+	}
+	.arch-hit:hover .s,
+	.arch-hit:hover .m,
+	.arch-hit[aria-current='true'] .s {
+		opacity: 1;
+	}
+	.m {
+		font-size: 11px;
+		color: var(--muted);
+		display: flex;
+		gap: 5px;
+		align-items: center;
+		margin-top: 3px;
+		font-variant-numeric: tabular-nums;
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+	}
+	.m .exp {
+		color: var(--warn);
+	}
+	.m :global(.tag) {
+		height: 16px;
+		font-size: 10px;
+		padding: 0 6px;
+		border-radius: 5px;
+	}
+	.m .sub {
+		opacity: 0.7;
+		font-weight: 500;
+	}
+	.rename {
+		width: 100%;
+		box-sizing: border-box;
+		font-size: 13px;
+		font-weight: 600;
+		border: 1px solid var(--accent);
+		border-radius: 4px;
+		padding: 1px 5px;
+		background: var(--bg);
+	}
+	.acts,
+	.nacts {
+		position: absolute;
+		right: 5px;
+		top: 50%;
+		transform: translateY(-50%);
+		gap: 1px;
+		background: var(--hover);
+		border-radius: 6px;
+		padding: 1px;
+	}
+	.acts {
+		display: none;
+	}
+	.nacts {
+		display: flex;
+	}
+	.item[aria-current='true'] .acts {
+		background: var(--sel);
+	}
+	.in-blob .acts {
+		background: color-mix(in srgb, var(--c) 22%, var(--bg));
+	}
+	.item:hover .acts {
+		display: flex;
+	}
+	.item:hover .s,
+	.item:hover .m,
+	.now-row .s,
+	.now-row .m {
+		padding-right: 78px;
+	}
+	.act {
+		border: 0;
+		background: transparent;
+		color: var(--muted);
+		border-radius: 4px;
+		padding: 4px;
+		display: inline-flex;
+	}
+	.act:hover {
+		color: var(--fg);
+		background: var(--bg);
+	}
+	.act :global(svg.i) {
+		width: 14px;
+		height: 14px;
+	}
+	.now-row {
+		background: var(--bg) !important;
+		margin: 3px 0;
+		box-shadow: inset 3px 0 0 var(--t-orange);
+	}
+	.now-row .s {
+		font-weight: 650;
+	}
+	.now-row[aria-current='true'] {
+		background: color-mix(in srgb, var(--t-orange) 10%, var(--bg)) !important;
+	}
+	:global(.compact) .item {
+		padding-top: 3px;
+		padding-bottom: 3px;
+	}
+	:global(.compact) .m {
+		display: none;
+	}
+	:global(.compact) .s {
+		font-size: 12.5px;
+	}
+	@media (max-width: 700px) {
+		.acts {
+			display: none !important;
+		}
+		.item:not(.now-row):hover .s,
+		.item:not(.now-row):hover .m {
+			padding-right: 0;
+		}
+	}
+</style>

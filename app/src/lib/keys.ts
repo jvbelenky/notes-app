@@ -1,5 +1,5 @@
 import type { AppState } from "./state/app.svelte";
-import { newNote, stepOn, toggleArchive } from "./ui/noteActions";
+import { isPhone, newNote, noteOnScreen, stepOn, toggleArchive } from "./ui/noteActions";
 
 type Layer = (e: KeyboardEvent) => boolean;
 
@@ -37,12 +37,16 @@ export function installShortcuts(app: AppState): () => void {
     if (mod && !e.altKey && e.key === "\\") run(() => app.setUi("railHidden", !app.ui.railHidden));
     else if (mod !== e.altKey && !e.shiftKey && ["n", "e", "d"].includes(k)) {
       if (k === "n") run(() => newNote(app));
-      else if (id && k === "e") run(() => toggleArchive(app, id));
-      else if (id && k === "d") run(() => stepOn(app, id));
+      else if (!id || !noteOnScreen(app.ui.screen, isPhone())) return;
+      else if (k === "e") run(() => toggleArchive(app, id));
+      else if (k === "d") run(() => stepOn(app, id));
     } else if (mod && !e.altKey && ["z", "y"].includes(k) && !inTextField(e.target)) {
       run(() => (k === "y" || e.shiftKey ? app.redo() : app.undo()));
     } else if (e.key === "F2") {
       run(() => {
+        const ask = new CustomEvent("notes:rename", { detail: { id, handled: false } });
+        window.dispatchEvent(ask);
+        if (ask.detail.handled) return;
         const t = document.querySelector<HTMLInputElement>("[data-title]");
         t?.focus();
         t?.select();

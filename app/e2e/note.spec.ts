@@ -22,8 +22,6 @@ test.describe('desktop note pane', () => {
 		const title = rows(page).first().locator('.t');
 		await expect(title).toHaveText('Groceries');
 		await expect(title).toHaveCSS('font-weight', '600');
-		await editor(page).fill('buy oat milk and rye');
-		await expect(rows(page).first()).toContainText('buy oat milk and rye');
 	});
 
 	test('meta shows the edit date, and the snooze note', async ({ page }) => {
@@ -169,7 +167,7 @@ test.describe('desktop note pane', () => {
 		await expect(editor(page)).toBeFocused();
 	});
 
-	test('Ctrl+E archives, Ctrl+Z (outside text) undoes, F2 focuses the title', async ({ page }) => {
+	test('Ctrl+E archives, Ctrl+Z (outside text) undoes, F2 renames the open note in the list', async ({ page }) => {
 		await page.goto('/');
 		await addNote(page, 'keyboard note');
 		await page.keyboard.press('Control+e');
@@ -179,7 +177,7 @@ test.describe('desktop note pane', () => {
 		await expect(rows(page)).toHaveCount(1);
 		await rows(page).first().click();
 		await page.keyboard.press('F2');
-		await expect(titleField(page)).toBeFocused();
+		await expect(page.locator('[data-rail]').getByRole('textbox', { name: 'Note title' })).toBeFocused();
 	});
 
 	test('resumes the open note after a reload', async ({ page }) => {

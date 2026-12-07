@@ -2,7 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
 	import { popover } from './popover';
-	import { counts, leaveCurrent, snoozePresets } from './noteActions';
+	import { counts, leaveCurrent, snoozeAt, snoozePresets } from './noteActions';
 	import { placeOf } from '../model/lifecycle';
 	import type { Note } from '../model/types';
 
@@ -13,7 +13,7 @@
 	const place = $derived(placeOf(note));
 	const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 	const presets = snoozePresets(Date.now());
-	const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+	const tomorrow = new Date(presets[0].at - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
 	$effect(() => popover(menu, anchor, onclose));
 
@@ -23,8 +23,8 @@
 	}
 
 	function pickDate(v: string) {
-		const [y, m, d] = v.split('-').map(Number);
-		if (y) snooze(new Date(y, m - 1, d, 9).getTime());
+		const at = snoozeAt(v, Date.now());
+		if (at) snooze(at);
 	}
 
 	async function copy() {
@@ -53,7 +53,7 @@
 		{#each presets as p}
 			<button class="opt" role="menuitem" onclick={() => snooze(p.at)}>{p.label}</button>
 		{/each}
-		<input type="date" aria-label="Snooze date" min={today} onchange={(e) => pickDate(e.currentTarget.value)} />
+		<input type="date" aria-label="Snooze date" min={tomorrow} onchange={(e) => pickDate(e.currentTarget.value)} />
 	{:else}
 		<button class="opt" role="menuitem" onclick={() => (snoozing = true)}>
 			<span class="ic">{@html ICON.clock}</span>Snooze until…

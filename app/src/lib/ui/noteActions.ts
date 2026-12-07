@@ -16,6 +16,11 @@ export function openNote(app: AppState, id: string): void {
 	app.setUi('screen', isPhone() ? 'note' : 'list');
 }
 
+/** Whether the open note is what the person is looking at (the phone's list screen hides it). */
+export function noteOnScreen(screen: string, phone: boolean): boolean {
+	return screen === 'note' || (screen === 'list' && !phone);
+}
+
 export function focusEditor(): void {
 	requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-editor]')?.focus());
 }
@@ -23,6 +28,7 @@ export function focusEditor(): void {
 /** Ctrl+N: closes menus, leaves triage or the tag editor, and opens a (reused) blank note. */
 export function newNote(app: AppState): void {
 	window.dispatchEvent(new Event('notes:closepops'));
+	app.setUi('view', 'notes');
 	const n = app.createNote();
 	openNote(app, n.id);
 	focusEditor();
@@ -51,6 +57,14 @@ export function toggleArchive(app: AppState, id: string): void {
 }
 
 export const stepOn = (app: AppState, id: string): void => leaveCurrent(app, id, () => app.nextStep(id));
+
+/** A picked snooze date at 9:00 local, or null when that time has passed. */
+export function snoozeAt(day: string, now: number): number | null {
+	const [y, m, d] = day.split('-').map(Number);
+	if (!y) return null;
+	const at = new Date(y, m - 1, d, 9).getTime();
+	return at > now ? at : null;
+}
 
 function at9(d: Date): number {
 	d.setHours(9, 0, 0, 0);

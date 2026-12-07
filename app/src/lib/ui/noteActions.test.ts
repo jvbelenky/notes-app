@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { counts, inText, snoozePresets } from './noteActions';
+import { counts, inText, noteOnScreen, snoozeAt, snoozePresets } from './noteActions';
 
 describe('snoozePresets', () => {
 	it('tomorrow, next Monday and next month at 9:00 local', () => {
@@ -29,5 +29,28 @@ describe('inText and counts', () => {
 		expect(counts('hello brave new world')).toBe('4 words · 21 characters');
 		expect(counts('a')).toBe('1 word · 1 character');
 		expect(counts('')).toBe('0 words · 0 characters');
+	});
+});
+
+describe('snoozeAt', () => {
+	const now = new Date(2026, 11, 9, 15).getTime();
+	it('takes a day at 9:00 local', () => {
+		const at = new Date(snoozeAt('2026-12-10', now)!);
+		expect([at.getDate(), at.getHours()]).toEqual([10, 9]);
+	});
+	it('refuses a time that has passed, and an empty value', () => {
+		expect(snoozeAt('2026-12-09', now)).toBeNull();
+		expect(snoozeAt('2026-12-01', now)).toBeNull();
+		expect(snoozeAt('', now)).toBeNull();
+	});
+});
+
+describe('noteOnScreen', () => {
+	it('the note is visible on the note screen, and on desktop beside the list', () => {
+		expect(noteOnScreen('note', true)).toBe(true);
+		expect(noteOnScreen('list', false)).toBe(true);
+		expect(noteOnScreen('list', true)).toBe(false);
+		expect(noteOnScreen('triage', false)).toBe(false);
+		expect(noteOnScreen('tags', true)).toBe(false);
 	});
 });

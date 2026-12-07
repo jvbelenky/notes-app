@@ -121,6 +121,17 @@ export class AppState {
     await Promise.all(this.writes);
   }
 
+  /** Dev/e2e only: swaps in a whole data set and persists it. */
+  seed(notes: Note[], tags: Tag[]): void {
+    for (const old of this.notes) {
+      if (!notes.some((n) => n.id === old.id)) this.saveNote({ ...$state.snapshot(old), deleted: true });
+    }
+    this.notes = notes;
+    this.replaceTags(tags);
+    for (const n of this.notes) this.saveNote(n);
+    if (!this.notes.some((n) => n.id === this.ui.currentId)) this.setUi("currentId", null);
+  }
+
   // ── organising ────────────────────────────────────────────────
 
   setTags(id: string, tagIds: string[]): void {
