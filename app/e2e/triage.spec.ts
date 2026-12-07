@@ -306,6 +306,21 @@ test.describe('triage, phone', () => {
 	const rail = (page: Page) => page.locator('[data-rail]');
 	const triageTab = (page: Page) => tabs(page).getByRole('button', { name: 'Triage' });
 
+	test('the answer toast keeps to one line', async ({ page }) => {
+		await openTriage(page, [note('a', { triageDue: T - HOUR, snoozeStep: 2 })]);
+		await page.keyboard.press('ArrowLeft');
+		await expect(toast(page)).toContainText('Snoozed · 2 weeks');
+		const lines = await toast(page)
+			.locator('span')
+			.first()
+			.evaluate((el) => {
+				const r = document.createRange();
+				r.selectNodeContents(el);
+				return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+			});
+		expect(lines).toBe(1);
+	});
+
 	test('opening the app lands on triage only while something is due', async ({ page }) => {
 		await seed(page, [note('x')]);
 		await page.reload();

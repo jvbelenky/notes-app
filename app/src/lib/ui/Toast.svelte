@@ -37,6 +37,8 @@
 		border-radius: 6px;
 		font-size: 13px;
 		z-index: 40;
+		width: max-content;
+		box-sizing: border-box;
 		display: flex;
 		gap: 12px;
 		align-items: center;
