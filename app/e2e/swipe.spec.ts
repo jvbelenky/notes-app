@@ -36,7 +36,8 @@ const rail = (page: Page) => page.locator('[data-rail]');
 const row = (page: Page, id: string) => rail(page).locator(`[data-id="${id}"]`);
 const tabs = (page: Page) => page.locator('[data-tabbar]');
 const toast = (page: Page) => page.locator('.toast');
-const swipe = (page: Page, id: string, dx: number) => touchSwipe(page, `[data-rail] [data-id="${id}"]`, dx);
+const swipe = (page: Page, id: string, dx: number) =>
+	touchSwipe(page, `[data-rail] [data-id="${id}"]`, dx);
 const banner = (page: Page) => page.getByRole('button', { name: 'Notes are waiting for you' });
 
 async function undo(page: Page) {
@@ -93,7 +94,9 @@ test.describe('row swipes, phone', () => {
 		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
 	});
 
-	test('Archive row: left trashes, right brings it back live and due now; Undo puts it back', async ({ page }) => {
+	test('Archive row: left trashes, right brings it back live and due now; Undo puts it back', async ({
+		page
+	}) => {
 		await seed(page, [note('a', { archived: true })]);
 		await toArchive(page);
 		await swipe(page, 'a', -170);
@@ -116,7 +119,9 @@ test.describe('row swipes, phone', () => {
 		await expect(banner(page)).toBeVisible();
 	});
 
-	test('Trash row: left deletes for good, right puts it back in the Archive; Undo puts it back', async ({ page }) => {
+	test('Trash row: left deletes for good, right puts it back in the Archive; Undo puts it back', async ({
+		page
+	}) => {
 		await seed(page, [note('a', { archived: true, trashedAt: T - DAY })]);
 		await toTrash(page);
 		await swipe(page, 'a', -170);
@@ -144,7 +149,9 @@ test.describe('row swipes, phone', () => {
 		await expect(page.locator('[data-main]')).toBeHidden();
 	});
 
-	test('the row shows the action as it slides, in full color past the threshold', async ({ page }) => {
+	test('the row shows the action as it slides, in full color past the threshold', async ({
+		page
+	}) => {
 		await seed(page, [note('a')]);
 		const b = (await row(page, 'a').boundingBox())!;
 		const cdp = await page.context().newCDPSession(page);
@@ -152,14 +159,20 @@ test.describe('row swipes, phone', () => {
 		const x0 = b.x + b.width / 2;
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(x0) });
 		for (let i = 1; i <= 6; i++) {
-			await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(x0 - i * 10) });
+			await cdp.send('Input.dispatchTouchEvent', {
+				type: 'touchMove',
+				touchPoints: at(x0 - i * 10)
+			});
 			await page.waitForTimeout(16);
 		}
 		await expect(row(page, 'a')).toHaveClass(/swiping/);
 		await expect(row(page, 'a')).not.toHaveClass(/\bgo\b/);
 		await expect(row(page, 'a').locator('.sw-lbl')).toHaveText('Archive');
 		for (let i = 7; i <= 16; i++) {
-			await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(x0 - i * 10) });
+			await cdp.send('Input.dispatchTouchEvent', {
+				type: 'touchMove',
+				touchPoints: at(x0 - i * 10)
+			});
 			await page.waitForTimeout(16);
 		}
 		await expect(row(page, 'a')).toHaveClass(/\bgo\b/);

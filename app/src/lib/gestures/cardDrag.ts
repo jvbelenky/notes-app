@@ -17,7 +17,12 @@ export const dirOf = (dx: number, dy: number): Dir =>
 export const stampStrength = (dist: number): number =>
 	Math.min(1, Math.max(0, (dist - STAMP_FROM) / (COMMIT_PX - STAMP_FROM)));
 
-export type Fate = { answer: 'snooze' | 'letGo' | 'now' | 'tag'; label: string; color: string; icon: string };
+export type Fate = {
+	answer: 'snooze' | 'letGo' | 'now' | 'tag';
+	label: string;
+	color: string;
+	icon: string;
+};
 
 export const FATE: Record<Dir, Fate> = {
 	l: { answer: 'snooze', label: 'Snooze', color: 'var(--t-purple)', icon: 'clock' },

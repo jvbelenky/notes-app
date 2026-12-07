@@ -4,7 +4,15 @@
 	import { cssColor } from '../model/tags';
 	import type { Note } from '../model/types';
 	import { chip, openTagSpace, vibrate } from '../gestures/drops';
-	import { COMMIT_PX, dirOf, EXIT, FATE, stampStrength, TAP_PX, type Dir } from '../gestures/cardDrag';
+	import {
+		COMMIT_PX,
+		dirOf,
+		EXIT,
+		FATE,
+		stampStrength,
+		TAP_PX,
+		type Dir
+	} from '../gestures/cardDrag';
 	import { ICON } from './icons';
 
 	let {
@@ -36,7 +44,9 @@
 		return Math.round(d / 30) + ' months ago';
 	}
 
-	const tags = $derived(note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => !!t));
+	const tags = $derived(
+		note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => !!t)
+	);
 	const color = $derived(tags[0] ? cssColor(tags[0].color) : 'var(--t-gray)');
 	const title = $derived(note.title.trim());
 
@@ -46,11 +56,21 @@
 	let str = $state(0);
 	let leaving = $state<Dir | null>(null);
 	let carried = $state(false);
-	let press: { id: number; x0: number; y0: number; far: number; over: boolean; tagging: boolean } | null =
-		$state(null);
+	let press: {
+		id: number;
+		x0: number;
+		y0: number;
+		far: number;
+		over: boolean;
+		tagging: boolean;
+	} | null = $state(null);
 
 	const transform = $derived(
-		leaving ? EXIT[leaving] : dx || dy ? `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)` : undefined
+		leaving
+			? EXIT[leaving]
+			: dx || dy
+				? `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`
+				: undefined
 	);
 
 	function show(d: Dir | null, s: number) {

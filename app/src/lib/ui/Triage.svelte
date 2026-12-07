@@ -95,11 +95,17 @@
 		pushKeyLayer((e) => {
 			if (edited || e.ctrlKey || e.metaKey || e.altKey) return false;
 			const t = e.target as HTMLElement | null;
-			if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return false;
+			if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)))
+				return false;
 			const k = e.key;
 			if (!(k in KEYS)) return false;
 			// Enter and Space press a focused button on this screen (‹ Notes, Undo, Skip) as usual
-			if ((k === 'Enter' || k === ' ') && t?.closest('[data-main] button') && !t.closest('.tri-acts')) return false;
+			if (
+				(k === 'Enter' || k === ' ') &&
+				t?.closest('[data-main] button') &&
+				!t.closest('.tri-acts')
+			)
+				return false;
 			if (tagOpen()) {
 				if (k !== 'ArrowUp' && k !== 'Enter') return false;
 				chip(0, 0, 'cancel'); // closes the bubbles
@@ -149,7 +155,12 @@
 		</div>
 		<div class="tri-acts">
 			{#each BUTTONS as b (b.a)}
-				<button data-a={b.a} class:hot={!!b.dir && hot === b.dir} style:--fate-hot={b.dir ? FATE[b.dir].color : undefined} onclick={b.run}>
+				<button
+					data-a={b.a}
+					class:hot={!!b.dir && hot === b.dir}
+					style:--fate-hot={b.dir ? FATE[b.dir].color : undefined}
+					onclick={b.run}
+				>
 					<span class="key">{b.key}</span>
 					<span class="lbl">{b.label}</span>
 					{#if b.a === 'snooze'}<span class="k">{ladderLabel(top)}</span>{/if}

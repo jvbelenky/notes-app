@@ -7,7 +7,8 @@
 	import { placeOf } from '../model/lifecycle';
 	import type { Note, Tag } from '../model/types';
 
-	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } = $props();
+	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } =
+		$props();
 
 	let menu: HTMLElement;
 	let name = $state('');
@@ -21,7 +22,9 @@
 	function create() {
 		const v = name.trim();
 		if (!v) return;
-		const t = app.tags.find((x) => x.name.toLowerCase() === v.toLowerCase()) ?? app.addTag({ name: v, color });
+		const t =
+			app.tags.find((x) => x.name.toLowerCase() === v.toLowerCase()) ??
+			app.addTag({ name: v, color });
 		if (!note.tags.includes(t.id)) app.toggleTag(note.id, t.id);
 		name = '';
 		picked = null;
@@ -48,7 +51,12 @@
 {/snippet}
 
 <div class="pop menu" role="menu" aria-label="Tags" bind:this={menu}>
-	<button class="opt" role="menuitemradio" aria-checked={note.tags.length === 0} onclick={() => app.setTags(note.id, [])}>
+	<button
+		class="opt"
+		role="menuitemradio"
+		aria-checked={note.tags.length === 0}
+		onclick={() => app.setTags(note.id, [])}
+	>
 		<span class="check">{note.tags.length === 0 ? '✓' : ''}</span>
 		<span class="tag">Stream</span>
 	</button>
@@ -85,11 +93,23 @@
 			></button>
 		{/each}
 		<label class="sw custom" class:on={color.startsWith('#')} title="Custom">
-			<input type="color" aria-label="Custom color" value={hex} oninput={(e) => (picked = e.currentTarget.value)} />
+			<input
+				type="color"
+				aria-label="Custom color"
+				value={hex}
+				oninput={(e) => (picked = e.currentTarget.value)}
+			/>
 		</label>
 	</div>
 	<div class="sep"></div>
-	<button class="opt" role="menuitem" onclick={() => { onclose(); app.setUi('screen', 'tags'); }}>
+	<button
+		class="opt"
+		role="menuitem"
+		onclick={() => {
+			onclose();
+			app.setUi('screen', 'tags');
+		}}
+	>
 		<span class="check">{@html ICON.shapes}</span>Edit tags
 	</button>
 	{#if place === 'live'}

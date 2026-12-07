@@ -7,7 +7,9 @@
 
 	let { note, ondone }: { note: Note; ondone: () => void } = $props();
 
-	const tags = $derived(note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => !!t));
+	const tags = $derived(
+		note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => !!t)
+	);
 
 	// Esc and Ctrl+S put you back on the stack; other keys belong to the note
 	$effect(() =>
@@ -25,7 +27,11 @@
 	}
 </script>
 
-<div class="tri-edit" data-triage-editor style:--c={tags[0] ? cssColor(tags[0].color) : 'var(--t-gray)'}>
+<div
+	class="tri-edit"
+	data-triage-editor
+	style:--c={tags[0] ? cssColor(tags[0].color) : 'var(--t-gray)'}
+>
 	<div class="te-top">
 		{#each tags as t (t.id)}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span>{/each}
 		{#if tags.length === 0}<span class="tag">Stream</span>{/if}

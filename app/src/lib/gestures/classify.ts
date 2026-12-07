@@ -1,4 +1,4 @@
-export type Gesture = "pending" | "tap" | "scroll" | "swipe" | "hold";
+export type Gesture = 'pending' | 'tap' | 'scroll' | 'swipe' | 'hold';
 
 /** A finger held this long without moving picks the row up. */
 export const LONG_PRESS_MS = 420;
@@ -12,18 +12,18 @@ const SWIPE_RATIO = 1.3;
 
 /** What a touch is so far, from how far it has moved and for how long. */
 export function classify(s: {
-  dx: number;
-  dy: number;
-  ms: number;
-  ended: boolean;
-  kind: "row" | "project";
+	dx: number;
+	dy: number;
+	ms: number;
+	ended: boolean;
+	kind: 'row' | 'project';
 }): Gesture {
-  const moved = Math.hypot(s.dx, s.dy);
-  if (moved > HOLD_SLOP) {
-    const sideways = Math.abs(s.dx) > SWIPE_MIN && Math.abs(s.dx) > SWIPE_RATIO * Math.abs(s.dy);
-    return s.kind === "row" && sideways ? "swipe" : "scroll";
-  }
-  if (s.ms >= LONG_PRESS_MS) return "hold";
-  if (s.ended && moved < TAP_SLOP) return "tap";
-  return "pending";
+	const moved = Math.hypot(s.dx, s.dy);
+	if (moved > HOLD_SLOP) {
+		const sideways = Math.abs(s.dx) > SWIPE_MIN && Math.abs(s.dx) > SWIPE_RATIO * Math.abs(s.dy);
+		return s.kind === 'row' && sideways ? 'swipe' : 'scroll';
+	}
+	if (s.ms >= LONG_PRESS_MS) return 'hold';
+	if (s.ended && moved < TAP_SLOP) return 'tap';
+	return 'pending';
 }

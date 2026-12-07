@@ -194,7 +194,9 @@
 					<div class="tp-row">
 						<span class="lbl">In group</span>
 						<div class="tp-chips">
-							<button class="tag" aria-pressed={!cur.parent} onclick={() => file(cur.id, null)}>None</button>
+							<button class="tag" aria-pressed={!cur.parent} onclick={() => file(cur.id, null)}
+								>None</button
+							>
 							{#each groups as g (g.id)}
 								<button
 									class="tag"
@@ -207,7 +209,9 @@
 					</div>
 				{/if}
 				<div class="tp-acts">
-					<button class="tp-del" onclick={() => remove(cur.id)}>{@html ICON.trash}<span>Delete</span></button>
+					<button class="tp-del" onclick={() => remove(cur.id)}
+						>{@html ICON.trash}<span>Delete</span></button
+					>
 					<span class="spacer"></span>
 					<button class="tp-done" onclick={commit}>{@html ICON.check}<span>Done</span></button>
 				</div>
@@ -217,7 +221,12 @@
 </div>
 {#if drag}
 	{@const t = tagOf(drag.id)}
-	<div class="tp-chip" style:left="{drag.x}px" style:top="{drag.y}px" style:--c={cssColor(t?.color ?? 'gray')}>
+	<div
+		class="tp-chip"
+		style:left="{drag.x}px"
+		style:top="{drag.y}px"
+		style:--c={cssColor(t?.color ?? 'gray')}
+	>
 		<b>{t?.name || 'Unnamed'}</b>
 	</div>
 {/if}

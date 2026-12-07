@@ -47,10 +47,21 @@ test.describe('desktop note pane', () => {
 						const db = open.result;
 						const tx = db.transaction('notes', 'readwrite');
 						tx.objectStore('notes').put({
-							id: 'seed-now', type: 'plain', content: 'urgent thing', title: '',
-							createdAt: Date.now(), editedAt: Date.now() + 5000, tags: [], order: 1,
-							archived: false, trashedAt: null, triage: 'now', triageDue: 0,
-							snoozeStep: 0, deleted: false, fieldTimes: {}
+							id: 'seed-now',
+							type: 'plain',
+							content: 'urgent thing',
+							title: '',
+							createdAt: Date.now(),
+							editedAt: Date.now() + 5000,
+							tags: [],
+							order: 1,
+							archived: false,
+							trashedAt: null,
+							triage: 'now',
+							triageDue: 0,
+							snoozeStep: 0,
+							deleted: false,
+							fieldTimes: {}
 						});
 						tx.oncomplete = () => resolve();
 					};
@@ -60,7 +71,9 @@ test.describe('desktop note pane', () => {
 		await expect(page.locator('[data-meta]')).toContainText('· in Now');
 	});
 
-	test('tag menu: Stream first, tags tint the row, new tags take the next color', async ({ page }) => {
+	test('tag menu: Stream first, tags tint the row, new tags take the next color', async ({
+		page
+	}) => {
 		await page.goto('/');
 		await addNote(page, 'a tagged note');
 		await page.getByRole('button', { name: 'Note tags' }).click();
@@ -74,7 +87,10 @@ test.describe('desktop note pane', () => {
 			menu.getByRole('menuitemcheckbox', { name }).locator('.tag').getAttribute('style');
 		expect(await colorOf('Plans')).toContain('--t-blue');
 		expect(await colorOf('Chores')).toContain('--t-purple');
-		await expect(menu.getByRole('menuitemcheckbox', { name: 'Plans' })).toHaveAttribute('aria-checked', 'true');
+		await expect(menu.getByRole('menuitemcheckbox', { name: 'Plans' })).toHaveAttribute(
+			'aria-checked',
+			'true'
+		);
 		await expect(rows(page).first()).toHaveAttribute('style', /--t-blue/);
 		await menu.getByRole('menuitemcheckbox', { name: 'Plans' }).click();
 		await expect(rows(page).first()).not.toHaveAttribute('style', /--t-blue/);
@@ -95,7 +111,10 @@ test.describe('desktop note pane', () => {
 		await expect(page.getByRole('menuitem').last()).toHaveText(/Restore from Archive/);
 	});
 
-	test('note menu: actions, count line, copy, and no Share without navigator.share', async ({ page, context }) => {
+	test('note menu: actions, count line, copy, and no Share without navigator.share', async ({
+		page,
+		context
+	}) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await page.addInitScript(() => {
 			Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
@@ -125,7 +144,9 @@ test.describe('desktop note pane', () => {
 		await addNote(page, 'share me', 'Greeting');
 		await page.getByRole('button', { name: 'Note menu' }).click();
 		await page.getByRole('menuitem', { name: 'Share' }).click();
-		expect(await page.evaluate(() => (window as unknown as { shared: { text: string } }).shared.text)).toBe('share me');
+		expect(
+			await page.evaluate(() => (window as unknown as { shared: { text: string } }).shared.text)
+		).toBe('share me');
 	});
 
 	test('Move to Trash from an archived note', async ({ page }) => {
@@ -167,7 +188,9 @@ test.describe('desktop note pane', () => {
 		await expect(editor(page)).toBeFocused();
 	});
 
-	test('Ctrl+E archives, Ctrl+Z (outside text) undoes, F2 renames the open note in the list', async ({ page }) => {
+	test('Ctrl+E archives, Ctrl+Z (outside text) undoes, F2 renames the open note in the list', async ({
+		page
+	}) => {
 		await page.goto('/');
 		await addNote(page, 'keyboard note');
 		await page.keyboard.press('Control+e');
@@ -177,7 +200,9 @@ test.describe('desktop note pane', () => {
 		await expect(rows(page)).toHaveCount(1);
 		await rows(page).first().click();
 		await page.keyboard.press('F2');
-		await expect(page.locator('[data-rail]').getByRole('textbox', { name: 'Note title' })).toBeFocused();
+		await expect(
+			page.locator('[data-rail]').getByRole('textbox', { name: 'Note title' })
+		).toBeFocused();
 	});
 
 	test('resumes the open note after a reload', async ({ page }) => {

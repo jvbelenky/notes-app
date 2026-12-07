@@ -38,7 +38,12 @@
 	<button class="tab" aria-pressed={triageOn} onclick={() => go('triage')}>
 		{@html ICON.cards}<span>Triage</span>{#if due}<span class="dot"></span>{/if}
 	</button>
-	<button class="tab" data-archive-tab aria-pressed={archiveOn || (toNotes && ui.screen !== 'list')} onclick={archive}>
+	<button
+		class="tab"
+		data-archive-tab
+		aria-pressed={archiveOn || (toNotes && ui.screen !== 'list')}
+		onclick={archive}
+	>
 		{#if toNotes}
 			<span class="desk-only">{@html ICON.restore}</span><span class="desk-only">Notes</span>
 			<span class="m-only">{@html ICON.archive}</span><span class="m-only">Archive</span>
@@ -68,7 +73,8 @@
 		height: var(--tabh);
 		background: var(--rail);
 		border-top: 1px solid var(--line);
-		padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
+		padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px))
+			max(4px, env(safe-area-inset-left, 0px));
 		display: flex;
 		gap: 2px;
 		align-items: center;

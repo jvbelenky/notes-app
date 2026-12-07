@@ -52,7 +52,9 @@ const bub = (page: Page, id: string) => page.locator(`[data-bub="${id}"]`);
 async function onBubbles(page: Page) {
 	await page.evaluate(() => (window as any).__openTagSpace('n', 'tap'));
 	await page.locator('[data-tagspace]').waitFor();
-	return page.locator('[data-bub].on').evaluateAll((els) => els.map((e) => e.getAttribute('data-bub')));
+	return page
+		.locator('[data-bub].on')
+		.evaluateAll((els) => els.map((e) => e.getAttribute('data-bub')));
 }
 
 async function center(page: Page, id: string) {
@@ -61,7 +63,9 @@ async function center(page: Page, id: string) {
 }
 
 test.describe('tag bubbles', () => {
-	test('tap mode toggles tags on and off and stays open, with a check when on', async ({ page }) => {
+	test('tap mode toggles tags on and off and stays open, with a check when on', async ({
+		page
+	}) => {
 		await open(page, 'tap');
 		await bub(page, 'home').click({ force: true });
 		await expect(bub(page, 'home')).toHaveClass(/on/);
@@ -111,7 +115,9 @@ test.describe('tag bubbles', () => {
 		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
 	});
 
-	test('drag mode: dropping on a bubble tags and closes; hot class while over', async ({ page }) => {
+	test('drag mode: dropping on a bubble tags and closes; hot class while over', async ({
+		page
+	}) => {
 		await open(page, 'drag');
 		const { x, y } = await center(page, 'home');
 		await page.evaluate(([x, y]) => (window as any).__tagSpace.moveChip(x, y + 26), [x, y]);
@@ -124,7 +130,9 @@ test.describe('tag bubbles', () => {
 		expect(await onBubbles(page)).toEqual(['home']);
 	});
 
-	test('drag mode: a second drop while closing is ignored; one buzz per new bubble', async ({ page }) => {
+	test('drag mode: a second drop while closing is ignored; one buzz per new bubble', async ({
+		page
+	}) => {
 		await open(page, 'drag');
 		await page.evaluate(() => {
 			(window as any).__buzz = 0;
@@ -138,8 +146,14 @@ test.describe('tag bubbles', () => {
 		expect(await buzz()).toBe(1);
 		await page.evaluate(([x, y]) => (window as any).__tagSpace.moveChip(x, y), [w.x, w.y]);
 		expect(await buzz()).toBe(2);
-		const first = await page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [h.x, h.y]);
-		const second = await page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [w.x, w.y]);
+		const first = await page.evaluate(
+			([x, y]) => (window as any).__tagSpace.drop(x, y),
+			[h.x, h.y]
+		);
+		const second = await page.evaluate(
+			([x, y]) => (window as any).__tagSpace.drop(x, y),
+			[w.x, w.y]
+		);
 		expect([first, second]).toEqual([true, false]);
 		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
 		expect(await onBubbles(page)).toEqual(['home']);
@@ -149,8 +163,14 @@ test.describe('tag bubbles', () => {
 		await open(page, 'drag');
 		const nw = await center(page, '@new');
 		const h = await center(page, 'home');
-		const first = await page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [nw.x, nw.y]);
-		const second = await page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [h.x, h.y]);
+		const first = await page.evaluate(
+			([x, y]) => (window as any).__tagSpace.drop(x, y),
+			[nw.x, nw.y]
+		);
+		const second = await page.evaluate(
+			([x, y]) => (window as any).__tagSpace.drop(x, y),
+			[h.x, h.y]
+		);
 		expect([first, second]).toEqual([false, false]);
 		await expect(page.getByRole('textbox', { name: 'New project name' })).toBeVisible();
 		await page.keyboard.press('Escape');

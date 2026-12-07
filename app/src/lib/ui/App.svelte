@@ -24,7 +24,10 @@
 	let ready = $state(false);
 	let settingsOpen = $state(false);
 	let tagSpace = $state<{ noteId: string; mode: 'drag' | 'tap' } | null>(null);
-	let tagSpaceRef = $state<{ moveChip(x: number, y: number): void; drop(x: number, y: number): boolean }>();
+	let tagSpaceRef = $state<{
+		moveChip(x: number, y: number): void;
+		drop(x: number, y: number): boolean;
+	}>();
 	let tagEditor = $state<{ newGroup(): void; newTag?(): void; tidy?(): void }>();
 	const phone = new MediaQuery('max-width: 700px');
 
@@ -49,7 +52,9 @@
 		void openRepo()
 			.then((repo) => app.init(repo))
 			.catch((err: unknown) => {
-				app.toast = { text: 'Not saved: ' + (err instanceof Error ? err.message : 'storage unavailable') };
+				app.toast = {
+					text: 'Not saved: ' + (err instanceof Error ? err.message : 'storage unavailable')
+				};
 			})
 			.then(() => {
 				app.ui.railWidth = Math.max(180, Math.min(560, app.ui.railWidth));
@@ -139,12 +144,21 @@
 		<main class="main" data-main>
 			{#if app.ui.screen === 'triage' || app.ui.screen === 'tags'}
 				<div class="bar">
-					<button class="leave" aria-label="Back to notes" onclick={() => app.setUi('screen', 'list')}>
+					<button
+						class="leave"
+						aria-label="Back to notes"
+						onclick={() => app.setUi('screen', 'list')}
+					>
 						&lsaquo; Notes <kbd>Esc</kbd>
 					</button>
 					<b>{title}</b>
 					{#if app.ui.railHidden}
-						<button class="icon-btn show" aria-label="Show list" title="Show list (Ctrl+\)" onclick={() => app.setUi('railHidden', false)}>
+						<button
+							class="icon-btn show"
+							aria-label="Show list"
+							title="Show list (Ctrl+\)"
+							onclick={() => app.setUi('railHidden', false)}
+						>
 							{@html ICON.panel}
 						</button>
 					{/if}
@@ -157,16 +171,33 @@
 					{/if}
 					<span class="spacer"></span>
 					{#if app.ui.screen === 'triage' || app.ui.screen === 'tags'}
-						<button class="icon-btn undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!app.canUndo} onclick={() => app.undo()}>
+						<button
+							class="icon-btn undo"
+							aria-label="Undo"
+							title="Undo (Ctrl+Z)"
+							disabled={!app.canUndo}
+							onclick={() => app.undo()}
+						>
 							{@html ICON.undo}
 						</button>
 					{/if}
 					{#if app.ui.screen === 'tags'}
-						<button class="icon-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!app.canRedo} onclick={() => app.redo()}>
+						<button
+							class="icon-btn"
+							aria-label="Redo"
+							title="Redo (Ctrl+Shift+Z)"
+							disabled={!app.canRedo}
+							onclick={() => app.redo()}
+						>
 							{@html ICON.redo}
 						</button>
 					{/if}
-					<button class="icon-btn m-gear" aria-label="Settings" data-settings-btn onclick={toggleSettings}>
+					<button
+						class="icon-btn m-gear"
+						aria-label="Settings"
+						data-settings-btn
+						onclick={toggleSettings}
+					>
 						{@html ICON.gear}
 					</button>
 				</div>
@@ -190,7 +221,12 @@
 			{/if}
 		</main>
 		{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
-			<button class="fab" aria-label="New note" title="New note (Ctrl+N)" onclick={() => newNote(app)}>
+			<button
+				class="fab"
+				aria-label="New note"
+				title="New note (Ctrl+N)"
+				onclick={() => newNote(app)}
+			>
 				{@html ICON.plus}
 			</button>
 		{/if}

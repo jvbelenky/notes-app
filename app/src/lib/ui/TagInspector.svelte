@@ -25,7 +25,9 @@
 
 	const one = $derived(ids.length === 1 ? app.tags.find((t) => t.id === ids[0]) : undefined);
 	const loose = $derived(ids.filter((id) => !app.tags.find((t) => t.id === id)?.group));
-	const canUngroup = $derived(!!one && (one.parent !== null || (one.group && childrenOf(app.tags, one.id).length > 0)));
+	const canUngroup = $derived(
+		!!one && (one.parent !== null || (one.group && childrenOf(app.tags, one.id).length > 0))
+	);
 	const hex = $derived(one?.color.startsWith('#') ? one.color : '#8a90a0');
 
 	// floats just under the selection, or above it when there is no room below
@@ -34,7 +36,9 @@
 		void app.tags;
 		if (!el) return;
 		const rs = ids
-			.map((id) => canvas.querySelector(`[data-g="${id}"]`) ?? canvas.querySelector(`[data-t="${id}"]`))
+			.map(
+				(id) => canvas.querySelector(`[data-g="${id}"]`) ?? canvas.querySelector(`[data-t="${id}"]`)
+			)
 			.filter((x): x is Element => !!x)
 			.map((x) => x.getBoundingClientRect());
 		if (!rs.length) return;
@@ -61,14 +65,20 @@
 				></button>
 			{/each}
 			<label class="custom" class:on={one.color.startsWith('#')} title="Custom">
-				<input type="color" aria-label="Custom color" value={hex} onchange={(e) => app.recolorTag(one.id, e.currentTarget.value)} />
+				<input
+					type="color"
+					aria-label="Custom color"
+					value={hex}
+					onchange={(e) => app.recolorTag(one.id, e.currentTarget.value)}
+				/>
 			</label>
 		</div>
 		<button class="tool" onclick={() => onrename(one.id)}>Rename</button>
 		{#if canUngroup}<button class="tool" onclick={() => onungroup(one.id)}>Ungroup</button>{/if}
 		<button class="tool" onclick={() => ondelete([one.id])}>Delete</button>
 	{:else}
-		{#if loose.length > 1}<button class="tool" onclick={() => ongroup(loose)}>Group them</button>{/if}
+		{#if loose.length > 1}<button class="tool" onclick={() => ongroup(loose)}>Group them</button
+			>{/if}
 		<button class="tool" onclick={() => ondelete(ids)}>Delete</button>
 	{/if}
 </div>
@@ -112,7 +122,16 @@
 		position: relative;
 		overflow: hidden;
 		cursor: pointer;
-		background: conic-gradient(#ff4d5e, #f5b000, #22b866, #00b3b0, #3d8bff, #9b5cff, #ff4fa3, #ff4d5e);
+		background: conic-gradient(
+			#ff4d5e,
+			#f5b000,
+			#22b866,
+			#00b3b0,
+			#3d8bff,
+			#9b5cff,
+			#ff4fa3,
+			#ff4d5e
+		);
 	}
 	.custom input {
 		position: absolute;

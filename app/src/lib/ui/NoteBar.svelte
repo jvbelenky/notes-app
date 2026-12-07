@@ -35,7 +35,12 @@
 		{@html ICON.chevL}<span>Notes</span>
 	</button>
 	{#if app.ui.railHidden}
-		<button class="icon-btn show" aria-label="Show list" title="Show list (Ctrl+\)" onclick={() => app.setUi('railHidden', false)}>
+		<button
+			class="icon-btn show"
+			aria-label="Show list"
+			title="Show list (Ctrl+\)"
+			onclick={() => app.setUi('railHidden', false)}
+		>
 			{@html ICON.panel}
 		</button>
 	{/if}
@@ -50,17 +55,40 @@
 		/>
 	{/key}
 	<span class="meta" data-meta>{meta}</span>
-	<button class="tagbtn" bind:this={tagBtn} aria-haspopup="menu" aria-expanded={open === 'tags'} aria-label="Note tags" onclick={() => toggle('tags')}>
+	<button
+		class="tagbtn"
+		bind:this={tagBtn}
+		aria-haspopup="menu"
+		aria-expanded={open === 'tags'}
+		aria-label="Note tags"
+		onclick={() => toggle('tags')}
+	>
 		<span class="pills">
 			{#if place === 'archived'}<span class="tag arch">Archived</span>
-			{:else if place === 'trashed'}<span class="tag arch">Trash · gone in {goneInDays(note, Date.now())} days</span>{/if}
-			{#each pills as t (t.id)}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span>{/each}
+			{:else if place === 'trashed'}<span class="tag arch"
+					>Trash · gone in {goneInDays(note, Date.now())} days</span
+				>{/if}
+			{#each pills as t (t.id)}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span
+				>{/each}
 			{#if pills.length === 0}<span class="tag">Stream</span>{/if}
 		</span>
 		<span class="chev">&#9662;</span>
 	</button>
-	<button class="icon-btn" bind:this={moreBtn} aria-haspopup="menu" aria-expanded={open === 'note'} aria-label="Note menu" onclick={() => toggle('note')}>
-		<svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></svg>
+	<button
+		class="icon-btn"
+		bind:this={moreBtn}
+		aria-haspopup="menu"
+		aria-expanded={open === 'note'}
+		aria-label="Note menu"
+		onclick={() => toggle('note')}
+	>
+		<svg class="i" viewBox="0 0 24 24"
+			><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle
+				cx="19"
+				cy="12"
+				r="1.2"
+			/></svg
+		>
 	</button>
 </div>
 {#if open === 'tags' && tagBtn}

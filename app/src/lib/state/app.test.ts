@@ -1,9 +1,9 @@
-import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it } from "vitest";
-import { AppState } from "./app.svelte";
-import { openRepo, type Repo } from "../db/idb";
-import { newNote } from "../model/edits";
-import { DAY } from "../model/lifecycle";
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { AppState } from './app.svelte';
+import { openRepo, type Repo } from '../db/idb';
+import { newNote } from '../model/edits';
+import { DAY } from '../model/lifecycle';
 
 let dbCount = 0;
 const freshRepo = () => openRepo(`app-test-${++dbCount}`);
@@ -12,389 +12,395 @@ let t = 1_000_000;
 const clock = () => t;
 
 async function setup(repo?: Repo) {
-  const app = new AppState();
-  await app.init(repo ?? (await freshRepo()), clock);
-  return app;
+	const app = new AppState();
+	await app.init(repo ?? (await freshRepo()), clock);
+	return app;
 }
 
 function failingRepo(inner: Repo): Repo {
-  const fail = () => Promise.reject(new Error("Not saved: quota"));
-  return { ...inner, putNote: fail, putTag: fail, deleteTag: fail, putUi: fail };
+	const fail = () => Promise.reject(new Error('Not saved: quota'));
+	return { ...inner, putNote: fail, putTag: fail, deleteTag: fail, putUi: fail };
 }
 
 beforeEach(() => {
-  t = 1_000_000;
+	t = 1_000_000;
 });
 
-describe("AppState", () => {
-  it("undo restores organising fields only", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    app.editContent(n.id, { content: "first" });
-    app.answer(n.id, "letGo");
-    expect(app.notes[0].archived).toBe(true);
-    expect(app.toast?.text).toBe("Archived");
-    app.editContent(n.id, { content: "typed later" });
-    expect(app.undo()).toBe(true);
-    expect(app.notes[0].archived).toBe(false);
-    expect(app.notes[0].content).toBe("typed later");
-  });
+describe('AppState', () => {
+	it('undo restores organising fields only', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'first' });
+		app.answer(n.id, 'letGo');
+		expect(app.notes[0].archived).toBe(true);
+		expect(app.toast?.text).toBe('Archived');
+		app.editContent(n.id, { content: 'typed later' });
+		expect(app.undo()).toBe(true);
+		expect(app.notes[0].archived).toBe(false);
+		expect(app.notes[0].content).toBe('typed later');
+	});
 
-  it("toast undo uses the same history", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    app.answer(n.id, "trash");
-    app.toast!.undo!();
-    expect(app.notes[0].trashedAt).toBe(null);
-    expect(app.canRedo).toBe(true);
-  });
+	it('toast undo uses the same history', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.answer(n.id, 'trash');
+		app.toast!.undo!();
+		expect(app.notes[0].trashedAt).toBe(null);
+		expect(app.canRedo).toBe(true);
+	});
 
-  it("createNote reuses a blank note", async () => {
-    const app = await setup();
-    const a = app.createNote();
-    const b = app.createNote();
-    expect(b.id).toBe(a.id);
-    expect(app.notes).toHaveLength(1);
-    expect(app.ui.currentId).toBe(a.id);
-    app.editContent(a.id, { content: "x" });
-    expect(app.createNote().id).not.toBe(a.id);
-  });
+	it('createNote reuses a blank note', async () => {
+		const app = await setup();
+		const a = app.createNote();
+		const b = app.createNote();
+		expect(b.id).toBe(a.id);
+		expect(app.notes).toHaveLength(1);
+		expect(app.ui.currentId).toBe(a.id);
+		app.editContent(a.id, { content: 'x' });
+		expect(app.createNote().id).not.toBe(a.id);
+	});
 
-  it("answer snooze sets fieldTimes and a ladder toast", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    t += 5000;
-    app.answer(n.id, "snooze");
-    const ft = app.notes[0].fieldTimes;
-    expect(ft.triage).toBe(t);
-    expect(ft.triageDue).toBe(t);
-    expect(ft.snoozeStep).toBe(t);
-    expect(app.notes[0].triageDue).toBe(t + 3 * DAY);
-    expect(app.toast?.text).toBe("Snoozed · 3 days");
-  });
+	it('answer snooze sets fieldTimes and a ladder toast', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		t += 5000;
+		app.answer(n.id, 'snooze');
+		const ft = app.notes[0].fieldTimes;
+		expect(ft.triage).toBe(t);
+		expect(ft.triageDue).toBe(t);
+		expect(ft.snoozeStep).toBe(t);
+		expect(app.notes[0].triageDue).toBe(t + 3 * DAY);
+		expect(app.toast?.text).toBe('Snoozed · 3 days');
+	});
 
-  it("done archives with toast 'Done'", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    app.answer(n.id, "done");
-    expect(app.notes[0].archived).toBe(true);
-    expect(app.toast?.text).toBe("Done");
-  });
+	it("done archives with toast 'Done'", async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.answer(n.id, 'done');
+		expect(app.notes[0].archived).toBe(true);
+		expect(app.toast?.text).toBe('Done');
+	});
 
-  it("editContent never touches metadata fieldTimes", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    t += 10;
-    app.editContent(n.id, { content: "hello", title: "T" });
-    expect(app.notes[0].fieldTimes).toEqual({});
-    expect(app.notes[0].editedAt).toBe(t);
-    expect(app.canUndo).toBe(false);
-  });
+	it('editContent never touches metadata fieldTimes', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		t += 10;
+		app.editContent(n.id, { content: 'hello', title: 'T' });
+		expect(app.notes[0].fieldTimes).toEqual({});
+		expect(app.notes[0].editedAt).toBe(t);
+		expect(app.canUndo).toBe(false);
+	});
 
-  it("persists reactive notes, tags and ui", async () => {
-    const repo = await freshRepo();
-    const app = await setup(repo);
-    const n = app.createNote();
-    app.editContent(n.id, { content: "saved" });
-    const tag = app.addTag({ name: "work" });
-    app.toggleTag(n.id, tag.id);
-    app.setUi("compact", true);
-    await app.flush();
-    expect(app.toast?.text ?? "").not.toMatch(/^Not saved/);
-    const back = await setup(repo);
-    expect(back.notes[0].content).toBe("saved");
-    expect(back.notes[0].tags).toEqual([tag.id]);
-    expect(back.tags.map((x) => x.name)).toEqual(["work"]);
-    expect(back.ui.compact).toBe(true);
-    expect(back.ui.view).toBe("notes");
-  });
+	it('persists reactive notes, tags and ui', async () => {
+		const repo = await freshRepo();
+		const app = await setup(repo);
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'saved' });
+		const tag = app.addTag({ name: 'work' });
+		app.toggleTag(n.id, tag.id);
+		app.setUi('compact', true);
+		await app.flush();
+		expect(app.toast?.text ?? '').not.toMatch(/^Not saved/);
+		const back = await setup(repo);
+		expect(back.notes[0].content).toBe('saved');
+		expect(back.notes[0].tags).toEqual([tag.id]);
+		expect(back.tags.map((x) => x.name)).toEqual(['work']);
+		expect(back.ui.compact).toBe(true);
+		expect(back.ui.view).toBe('notes');
+	});
 
-  it("init purges trash older than 30 days", async () => {
-    const repo = await freshRepo();
-    const old = { ...newNote("old", 0), content: "a", trashedAt: t - 31 * DAY };
-    const recent = { ...newNote("recent", 0), content: "b", trashedAt: t - DAY };
-    await repo.putNote(old);
-    await repo.putNote(recent);
-    const app = await setup(repo);
-    expect(app.notes.find((n) => n.id === "old")!.deleted).toBe(true);
-    expect(app.notes.find((n) => n.id === "recent")!.deleted).toBe(false);
-    await app.flush();
-    const { notes } = await repo.loadAll();
-    expect(notes.find((n) => n.id === "old")!.deleted).toBe(true);
-  });
+	it('init purges trash older than 30 days', async () => {
+		const repo = await freshRepo();
+		const old = { ...newNote('old', 0), content: 'a', trashedAt: t - 31 * DAY };
+		const recent = { ...newNote('recent', 0), content: 'b', trashedAt: t - DAY };
+		await repo.putNote(old);
+		await repo.putNote(recent);
+		const app = await setup(repo);
+		expect(app.notes.find((n) => n.id === 'old')!.deleted).toBe(true);
+		expect(app.notes.find((n) => n.id === 'recent')!.deleted).toBe(false);
+		await app.flush();
+		const { notes } = await repo.loadAll();
+		expect(notes.find((n) => n.id === 'old')!.deleted).toBe(true);
+	});
 
-  it("storage failure keeps state and shows 'Not saved'", async () => {
-    const app = await setup(failingRepo(await freshRepo()));
-    const n = app.createNote();
-    app.editContent(n.id, { content: "kept" });
-    await app.flush();
-    expect(app.notes[0].content).toBe("kept");
-    expect(app.toast?.text).toMatch(/^Not saved/);
-  });
+	it("storage failure keeps state and shows 'Not saved'", async () => {
+		const app = await setup(failingRepo(await freshRepo()));
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'kept' });
+		await app.flush();
+		expect(app.notes[0].content).toBe('kept');
+		expect(app.toast?.text).toMatch(/^Not saved/);
+	});
 
-  it("redo after undo reapplies", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    app.answer(n.id, "now");
-    app.undo();
-    expect(app.notes[0].triage).toBe("new");
-    expect(app.redo()).toBe(true);
-    expect(app.notes[0].triage).toBe("now");
-    expect(app.redo()).toBe(false);
-  });
+	it('redo after undo reapplies', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.answer(n.id, 'now');
+		app.undo();
+		expect(app.notes[0].triage).toBe('new');
+		expect(app.redo()).toBe(true);
+		expect(app.notes[0].triage).toBe('now');
+		expect(app.redo()).toBe(false);
+	});
 
-  it("a new action clears redo", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    app.answer(n.id, "now");
-    app.undo();
-    expect(app.canRedo).toBe(true);
-    app.answer(n.id, "letGo");
-    expect(app.canRedo).toBe(false);
-    expect(app.redo()).toBe(false);
-  });
+	it('a new action clears redo', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.answer(n.id, 'now');
+		app.undo();
+		expect(app.canRedo).toBe(true);
+		app.answer(n.id, 'letGo');
+		expect(app.canRedo).toBe(false);
+		expect(app.redo()).toBe(false);
+	});
 
-  it("undo brings back a note deleted for good", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    app.answer(n.id, "trash");
-    app.answer(n.id, "deleteForGood");
-    expect(app.notes[0].deleted).toBe(true);
-    app.undo();
-    expect(app.notes[0].deleted).toBe(false);
-    expect(app.notes[0].trashedAt).toBe(t);
-  });
+	it('undo brings back a note deleted for good', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.answer(n.id, 'trash');
+		app.answer(n.id, 'deleteForGood');
+		expect(app.notes[0].deleted).toBe(true);
+		app.undo();
+		expect(app.notes[0].deleted).toBe(false);
+		expect(app.notes[0].trashedAt).toBe(t);
+	});
 
-  it("tag changes are undoable, including deletes", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    const a = app.addTag({ name: "a" });
-    app.setTags(n.id, [a.id]);
-    app.deleteTags([a.id]);
-    expect(app.tags).toHaveLength(0);
-    expect(app.notes[0].tags).toEqual([]);
-    app.undo();
-    expect(app.tags.map((x) => x.id)).toEqual([a.id]);
-    expect(app.notes[0].tags).toEqual([a.id]);
-    app.undo();
-    expect(app.notes[0].tags).toEqual([]);
-    app.undo();
-    expect(app.tags).toHaveLength(0);
-  });
+	it('tag changes are undoable, including deletes', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		const a = app.addTag({ name: 'a' });
+		app.setTags(n.id, [a.id]);
+		app.deleteTags([a.id]);
+		expect(app.tags).toHaveLength(0);
+		expect(app.notes[0].tags).toEqual([]);
+		app.undo();
+		expect(app.tags.map((x) => x.id)).toEqual([a.id]);
+		expect(app.notes[0].tags).toEqual([a.id]);
+		app.undo();
+		expect(app.notes[0].tags).toEqual([]);
+		app.undo();
+		expect(app.tags).toHaveLength(0);
+	});
 
-  it("reorder places a note between neighbours", async () => {
-    const app = await setup();
-    const a = app.createNote();
-    app.editContent(a.id, { content: "a" });
-    const b = app.createNote();
-    app.editContent(b.id, { content: "b" });
-    const c = app.createNote();
-    app.editContent(c.id, { content: "c" });
-    app.notes[0].order = 30;
-    app.notes[1].order = 20;
-    app.notes[2].order = 10;
-    app.reorder(c.id, a.id, b.id);
-    expect(app.notes[2].order).toBe(25);
-    expect(app.notes[2].fieldTimes.order).toBe(t);
-  });
+	it('reorder places a note between neighbours', async () => {
+		const app = await setup();
+		const a = app.createNote();
+		app.editContent(a.id, { content: 'a' });
+		const b = app.createNote();
+		app.editContent(b.id, { content: 'b' });
+		const c = app.createNote();
+		app.editContent(c.id, { content: 'c' });
+		app.notes[0].order = 30;
+		app.notes[1].order = 20;
+		app.notes[2].order = 10;
+		app.reorder(c.id, a.id, b.id);
+		expect(app.notes[2].order).toBe(25);
+		expect(app.notes[2].fieldTimes.order).toBe(t);
+	});
 
-  it("reorderTag places a project between its neighbours, with Undo", async () => {
-    const app = await setup();
-    const a = app.addTag({ name: "a" });
-    const b = app.addTag({ name: "b" });
-    const c = app.addTag({ name: "c" });
-    expect([a.order, b.order, c.order]).toEqual([0, 1, 2]);
-    app.reorderTag(c.id, a.id, b.id);
-    expect(app.tags.find((x) => x.id === c.id)!.order).toBe(0.5);
-    expect(app.toast?.text).toBe("Moved");
-    app.reorderTag(a.id, null, b.id);
-    expect(app.tags.find((x) => x.id === a.id)!.order).toBe(0);
-    app.reorderTag(a.id, c.id, null);
-    expect(app.tags.find((x) => x.id === a.id)!.order).toBe(1.5);
-    app.toast!.undo!();
-    expect(app.tags.find((x) => x.id === a.id)!.order).toBe(0);
-  });
+	it('reorderTag places a project between its neighbours, with Undo', async () => {
+		const app = await setup();
+		const a = app.addTag({ name: 'a' });
+		const b = app.addTag({ name: 'b' });
+		const c = app.addTag({ name: 'c' });
+		expect([a.order, b.order, c.order]).toEqual([0, 1, 2]);
+		app.reorderTag(c.id, a.id, b.id);
+		expect(app.tags.find((x) => x.id === c.id)!.order).toBe(0.5);
+		expect(app.toast?.text).toBe('Moved');
+		app.reorderTag(a.id, null, b.id);
+		expect(app.tags.find((x) => x.id === a.id)!.order).toBe(0);
+		app.reorderTag(a.id, c.id, null);
+		expect(app.tags.find((x) => x.id === a.id)!.order).toBe(1.5);
+		app.toast!.undo!();
+		expect(app.tags.find((x) => x.id === a.id)!.order).toBe(0);
+	});
 
-  it("a new tag goes after the last, even after a delete", async () => {
-    const app = await setup();
-    const a = app.addTag({ name: "a" });
-    app.addTag({ name: "b" });
-    app.deleteTags([a.id]);
-    expect(app.addTag({ name: "c" }).order).toBe(2);
-  });
+	it('a new tag goes after the last, even after a delete', async () => {
+		const app = await setup();
+		const a = app.addTag({ name: 'a' });
+		app.addTag({ name: 'b' });
+		app.deleteTags([a.id]);
+		expect(app.addTag({ name: 'c' }).order).toBe(2);
+	});
 
-  it("fileProject files a project into a group, at its end, with Undo", async () => {
-    const app = await setup();
-    const g = app.addTag({ name: "g", group: true, color: "green" });
-    app.addTag({ name: "k", parent: g.id, color: "green" });
-    const p = app.addTag({ name: "p" });
-    app.fileProject(p.id, g.id);
-    const moved = app.tags.find((x) => x.id === p.id)!;
-    expect(moved.parent).toBe(g.id);
-    expect(moved.color).toBe("green");
-    expect(app.toast?.text).toBe("Moved");
-    app.toast!.undo!();
-    expect(app.tags.find((x) => x.id === p.id)!.parent).toBe(null);
-  });
+	it('fileProject files a project into a group, at its end, with Undo', async () => {
+		const app = await setup();
+		const g = app.addTag({ name: 'g', group: true, color: 'green' });
+		app.addTag({ name: 'k', parent: g.id, color: 'green' });
+		const p = app.addTag({ name: 'p' });
+		app.fileProject(p.id, g.id);
+		const moved = app.tags.find((x) => x.id === p.id)!;
+		expect(moved.parent).toBe(g.id);
+		expect(moved.color).toBe('green');
+		expect(app.toast?.text).toBe('Moved');
+		app.toast!.undo!();
+		expect(app.tags.find((x) => x.id === p.id)!.parent).toBe(null);
+	});
 
-  it("emptyTrash deletes every trashed note in one undo step", async () => {
-    const app = await setup();
-    const a = app.createNote();
-    app.editContent(a.id, { content: "a" });
-    const b = app.createNote();
-    app.editContent(b.id, { content: "b" });
-    app.answer(a.id, "trash");
-    app.answer(b.id, "trash");
-    app.emptyTrash();
-    expect(app.notes.every((n) => n.deleted)).toBe(true);
-    app.undo();
-    expect(app.notes.every((n) => !n.deleted)).toBe(true);
-  });
+	it('emptyTrash deletes every trashed note in one undo step', async () => {
+		const app = await setup();
+		const a = app.createNote();
+		app.editContent(a.id, { content: 'a' });
+		const b = app.createNote();
+		app.editContent(b.id, { content: 'b' });
+		app.answer(a.id, 'trash');
+		app.answer(b.id, 'trash');
+		app.emptyTrash();
+		expect(app.notes.every((n) => n.deleted)).toBe(true);
+		app.undo();
+		expect(app.notes.every((n) => !n.deleted)).toBe(true);
+	});
 
-  it("a stale toast undo does not revert a later change", async () => {
-    const app = await setup();
-    const a = app.createNote();
-    app.editContent(a.id, { content: "a" });
-    const b = app.createNote();
-    const tag = app.addTag({ name: "x" });
-    app.answer(a.id, "letGo");
-    const archiveUndo = app.toast!.undo!;
-    app.toggleTag(b.id, tag.id);
-    archiveUndo();
-    expect(app.notes[0].archived).toBe(true);
-    expect(app.notes[1].tags).toEqual([tag.id]);
-    expect(app.toast?.text).toBe("Tagged");
-  });
+	it('a stale toast undo does not revert a later change', async () => {
+		const app = await setup();
+		const a = app.createNote();
+		app.editContent(a.id, { content: 'a' });
+		const b = app.createNote();
+		const tag = app.addTag({ name: 'x' });
+		app.answer(a.id, 'letGo');
+		const archiveUndo = app.toast!.undo!;
+		app.toggleTag(b.id, tag.id);
+		archiveUndo();
+		expect(app.notes[0].archived).toBe(true);
+		expect(app.notes[1].tags).toEqual([tag.id]);
+		expect(app.toast?.text).toBe('Tagged');
+	});
 
-  it("a stale toast that is still showing just closes", async () => {
-    const app = await setup();
-    const a = app.createNote();
-    app.answer(a.id, "letGo");
-    app.addTag({ name: "x" });
-    app.toast!.undo!();
-    expect(app.notes[0].archived).toBe(true);
-    expect(app.tags).toHaveLength(1);
-    expect(app.toast).toBe(null);
-  });
+	it('a stale toast that is still showing just closes', async () => {
+		const app = await setup();
+		const a = app.createNote();
+		app.answer(a.id, 'letGo');
+		app.addTag({ name: 'x' });
+		app.toast!.undo!();
+		expect(app.notes[0].archived).toBe(true);
+		expect(app.tags).toHaveLength(1);
+		expect(app.toast).toBe(null);
+	});
 
-  it("recoloring a group recolors its children, undo restores all", async () => {
-    const app = await setup();
-    const a = app.addTag({ name: "a", color: "blue" });
-    const b = app.addTag({ name: "b", color: "red" });
-    const g = app.groupTags([a.id, b.id]);
-    app.recolorTag(g.id, "green");
-    expect(app.tags.map((t) => t.color)).toEqual(["green", "green", "green"]);
-    app.undo();
-    expect(app.tags.map((t) => t.color)).toEqual(["blue", "blue", "blue"]);
-  });
+	it('recoloring a group recolors its children, undo restores all', async () => {
+		const app = await setup();
+		const a = app.addTag({ name: 'a', color: 'blue' });
+		const b = app.addTag({ name: 'b', color: 'red' });
+		const g = app.groupTags([a.id, b.id]);
+		app.recolorTag(g.id, 'green');
+		expect(app.tags.map((t) => t.color)).toEqual(['green', 'green', 'green']);
+		app.undo();
+		expect(app.tags.map((t) => t.color)).toEqual(['blue', 'blue', 'blue']);
+	});
 
-  it("tag toasts say Tagged or Untagged", async () => {
-    const app = await setup();
-    const n = app.createNote();
-    const tag = app.addTag({ name: "x" });
-    app.toggleTag(n.id, tag.id);
-    expect(app.toast?.text).toBe("Tagged");
-    app.toggleTag(n.id, tag.id);
-    expect(app.toast?.text).toBe("Untagged");
-    app.setTags(n.id, [tag.id]);
-    expect(app.toast?.text).toBe("Tagged");
-  });
+	it('tag toasts say Tagged or Untagged', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		const tag = app.addTag({ name: 'x' });
+		app.toggleTag(n.id, tag.id);
+		expect(app.toast?.text).toBe('Tagged');
+		app.toggleTag(n.id, tag.id);
+		expect(app.toast?.text).toBe('Untagged');
+		app.setTags(n.id, [tag.id]);
+		expect(app.toast?.text).toBe('Tagged');
+	});
 
-  it("editTags makes several tag changes one undo step, with a toast when asked", async () => {
-    const app = await setup();
-    const a = app.addTag({ name: "a", x: 10, y: 10 });
-    const b = app.addTag({ name: "b", x: 50, y: 10 });
-    app.editTags("Moved", () => {
-      app.moveTagOnCanvas(a.id, null, null);
-      app.moveTagOnCanvas(b.id, 90, 90);
-    });
-    expect(app.toast?.text).toBe("Moved");
-    expect(app.tags.map((t) => [t.x, t.y])).toEqual([[null, null], [90, 90]]);
-    app.undo();
-    expect(app.tags.map((t) => [t.x, t.y])).toEqual([[10, 10], [50, 10]]);
-    app.editTags(null, () => app.renameTag(a.id, "z"));
-    expect(app.tags[0].name).toBe("z");
-    app.undo();
-    expect(app.tags[0].name).toBe("a");
-  });
+	it('editTags makes several tag changes one undo step, with a toast when asked', async () => {
+		const app = await setup();
+		const a = app.addTag({ name: 'a', x: 10, y: 10 });
+		const b = app.addTag({ name: 'b', x: 50, y: 10 });
+		app.editTags('Moved', () => {
+			app.moveTagOnCanvas(a.id, null, null);
+			app.moveTagOnCanvas(b.id, 90, 90);
+		});
+		expect(app.toast?.text).toBe('Moved');
+		expect(app.tags.map((t) => [t.x, t.y])).toEqual([
+			[null, null],
+			[90, 90]
+		]);
+		app.undo();
+		expect(app.tags.map((t) => [t.x, t.y])).toEqual([
+			[10, 10],
+			[50, 10]
+		]);
+		app.editTags(null, () => app.renameTag(a.id, 'z'));
+		expect(app.tags[0].name).toBe('z');
+		app.undo();
+		expect(app.tags[0].name).toBe('a');
+	});
 
-  it("placing tags is not a change: nothing to undo", async () => {
-    const app = await setup();
-    const a = app.addTag({ name: "a" });
-    app.undo();
-    app.redo();
-    app.placeTags({ [a.id]: { x: 30, y: 40 } });
-    expect(app.tags[0]).toMatchObject({ x: 30, y: 40 });
-    expect(app.canRedo).toBe(false);
-    app.undo();
-    expect(app.tags).toEqual([]);
-  });
+	it('placing tags is not a change: nothing to undo', async () => {
+		const app = await setup();
+		const a = app.addTag({ name: 'a' });
+		app.undo();
+		app.redo();
+		app.placeTags({ [a.id]: { x: 30, y: 40 } });
+		expect(app.tags[0]).toMatchObject({ x: 30, y: 40 });
+		expect(app.canRedo).toBe(false);
+		app.undo();
+		expect(app.tags).toEqual([]);
+	});
 
-  it("naming a tag just made is part of making it", async () => {
-    const app = await setup();
-    const t = app.addTag({ name: "" });
-    app.renameTag(t.id, "fresh");
-    app.undo();
-    expect(app.tags).toEqual([]);
-    expect(app.canUndo).toBe(false);
-  });
+	it('naming a tag just made is part of making it', async () => {
+		const app = await setup();
+		const t = app.addTag({ name: '' });
+		app.renameTag(t.id, 'fresh');
+		app.undo();
+		expect(app.tags).toEqual([]);
+		expect(app.canUndo).toBe(false);
+	});
 
-  it("a group just made by grouping, left unnamed, lets its tags go", async () => {
-    const app = await setup();
-    const a = app.addTag({ name: "a", x: 10, y: 10 });
-    const b = app.addTag({ name: "b", x: 60, y: 10 });
-    app.editTags(null, () => {
-      const g = app.groupTags([a.id, b.id]);
-      app.moveTagOnCanvas(g.id, 200, 200);
-    });
-    const g = app.tags.find((t) => t.group)!;
-    app.discardNewTag(g.id);
-    expect(app.tags.map((t) => [t.name, t.parent, t.x])).toEqual([
-      ["a", null, 10],
-      ["b", null, 60],
-    ]);
-    expect(app.canRedo).toBe(false);
-    app.undo();
-    expect(app.tags.map((t) => t.name)).toEqual(["a"]);
-  });
+	it('a group just made by grouping, left unnamed, lets its tags go', async () => {
+		const app = await setup();
+		const a = app.addTag({ name: 'a', x: 10, y: 10 });
+		const b = app.addTag({ name: 'b', x: 60, y: 10 });
+		app.editTags(null, () => {
+			const g = app.groupTags([a.id, b.id]);
+			app.moveTagOnCanvas(g.id, 200, 200);
+		});
+		const g = app.tags.find((t) => t.group)!;
+		app.discardNewTag(g.id);
+		expect(app.tags.map((t) => [t.name, t.parent, t.x])).toEqual([
+			['a', null, 10],
+			['b', null, 60]
+		]);
+		expect(app.canRedo).toBe(false);
+		app.undo();
+		expect(app.tags.map((t) => t.name)).toEqual(['a']);
+	});
 
-  it("a new tag recolored and filed, then left unnamed, is gone for good", async () => {
-    const app = await setup();
-    const g = app.addTag({ name: "g", group: true });
-    const t = app.addTag({ name: "" });
-    app.editTags("Recolored", () => app.recolorTag(t.id, "red"));
-    app.editTags("Filed", () => app.fileTag(t.id, g.id));
-    app.undo();
-    const staleUndo = app.toast?.undo;
-    app.discardNewTag(t.id);
-    expect(app.tags.map((x) => x.name)).toEqual(["g"]);
-    expect(app.toast).toBe(null);
-    expect(app.canRedo).toBe(false);
-    staleUndo?.();
-    expect(app.redo()).toBe(false);
-    expect(app.tags.map((x) => x.name)).toEqual(["g"]);
-    expect(app.undo()).toBe(true);
-    expect(app.tags).toEqual([]);
-  });
+	it('a new tag recolored and filed, then left unnamed, is gone for good', async () => {
+		const app = await setup();
+		const g = app.addTag({ name: 'g', group: true });
+		const t = app.addTag({ name: '' });
+		app.editTags('Recolored', () => app.recolorTag(t.id, 'red'));
+		app.editTags('Filed', () => app.fileTag(t.id, g.id));
+		app.undo();
+		const staleUndo = app.toast?.undo;
+		app.discardNewTag(t.id);
+		expect(app.tags.map((x) => x.name)).toEqual(['g']);
+		expect(app.toast).toBe(null);
+		expect(app.canRedo).toBe(false);
+		staleUndo?.();
+		expect(app.redo()).toBe(false);
+		expect(app.tags.map((x) => x.name)).toEqual(['g']);
+		expect(app.undo()).toBe(true);
+		expect(app.tags).toEqual([]);
+	});
 
-  it("placing nothing leaves the tags alone", async () => {
-    const app = await setup();
-    app.addTag({ name: "a" });
-    const before = app.tags;
-    app.placeTags({});
-    expect(app.tags).toBe(before);
-  });
+	it('placing nothing leaves the tags alone', async () => {
+		const app = await setup();
+		app.addTag({ name: 'a' });
+		const before = app.tags;
+		app.placeTags({});
+		expect(app.tags).toBe(before);
+	});
 
-  it("editTags that changes nothing leaves no step and no toast", async () => {
-    const app = await setup();
-    const a = app.addTag({ name: "a", x: 10, y: 10 });
-    app.undo();
-    app.redo();
-    app.editTags(null, () => app.moveTagOnCanvas(a.id, 10, 10));
-    app.editTags("Moved", () => {});
-    expect(app.toast).toBe(null);
-    expect(app.canRedo).toBe(false);
-    app.undo();
-    expect(app.tags).toEqual([]);
-  });
+	it('editTags that changes nothing leaves no step and no toast', async () => {
+		const app = await setup();
+		const a = app.addTag({ name: 'a', x: 10, y: 10 });
+		app.undo();
+		app.redo();
+		app.editTags(null, () => app.moveTagOnCanvas(a.id, 10, 10));
+		app.editTags('Moved', () => {});
+		expect(app.toast).toBe(null);
+		expect(app.canRedo).toBe(false);
+		app.undo();
+		expect(app.tags).toEqual([]);
+	});
 });

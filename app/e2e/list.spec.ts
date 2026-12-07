@@ -46,13 +46,17 @@ async function seed(page: Page, notes: Seed[], tags: Seed[] = []) {
 const rail = (page: Page) => page.locator('[data-rail]');
 const row = (page: Page, id: string) => rail(page).locator(`[data-id="${id}"]`);
 const ids = (page: Page) =>
-	rail(page).locator('[data-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-id')));
+	rail(page)
+		.locator('[data-id]')
+		.evaluateAll((els) => els.map((e) => e.getAttribute('data-id')));
 const tabs = (page: Page) => page.locator('[data-tabbar]');
 
 test.describe('note list', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
-	test('Recent lists live notes newest first; tagged rows are tinted with bubbles; compact is one line', async ({ page }) => {
+	test('Recent lists live notes newest first; tagged rows are tinted with bubbles; compact is one line', async ({
+		page
+	}) => {
 		await seed(
 			page,
 			[
@@ -75,15 +79,17 @@ test.describe('note list', () => {
 		expect((await row(page, 'a').boundingBox())!.height).toBeLessThan(tall - 10);
 	});
 
-	test('Projects: Stream first, then blobs; a group opens to subprojects then notes, without repeating the tag', async ({ page }) => {
+	test('Projects: Stream first, then blobs; a group opens to subprojects then notes, without repeating the tag', async ({
+		page
+	}) => {
 		await seed(
 			page,
+			[note('loose'), note('inwork', { tags: ['work'] }), note('inkid', { tags: ['kid'] })],
 			[
-				note('loose'),
-				note('inwork', { tags: ['work'] }),
-				note('inkid', { tags: ['kid'] })
-			],
-			[tag('work', { order: 1 }), tag('kid', { parent: 'work', group: false }), tag('other', { order: 2, color: 'green' })]
+				tag('work', { order: 1 }),
+				tag('kid', { parent: 'work', group: false }),
+				tag('other', { order: 2, color: 'green' })
+			]
 		);
 		await page.getByRole('button', { name: 'Projects', exact: true }).click();
 		const heads = rail(page).locator('.proj');
@@ -99,7 +105,9 @@ test.describe('note list', () => {
 		await expect(row(page, 'loose')).toBeVisible();
 	});
 
-	test('Now box sits above everything, shows the bolt, and does not repeat its notes', async ({ page }) => {
+	test('Now box sits above everything, shows the bolt, and does not repeat its notes', async ({
+		page
+	}) => {
 		await seed(page, [note('urgent', { triage: 'now' }), note('plain', { editedAt: T - 5000 })]);
 		const box = rail(page).locator('.now-box');
 		await expect(box).toContainText(/now/i);
@@ -132,10 +140,15 @@ test.describe('note list', () => {
 		await expect(rail(page).locator('.kind-i')).toHaveCount(0);
 	});
 
-	test('search reaches the Archive; tag bubbles only while focused; picking one shows a chip', async ({ page }) => {
+	test('search reaches the Archive; tag bubbles only while focused; picking one shows a chip', async ({
+		page
+	}) => {
 		await seed(
 			page,
-			[note('wifi', { content: 'wifi password', archived: true }), note('shop', { content: 'groceries', tags: ['work'] })],
+			[
+				note('wifi', { content: 'wifi password', archived: true }),
+				note('shop', { content: 'groceries', tags: ['work'] })
+			],
 			[tag('work')]
 		);
 		const q = page.getByRole('searchbox', { name: 'Search notes' });
@@ -159,7 +172,9 @@ test.describe('note list', () => {
 		await expect(panel).toBeHidden();
 	});
 
-	test('Archive: Recent and Projects, empty projects hidden, Trash at the end, Empty clears it', async ({ page }) => {
+	test('Archive: Recent and Projects, empty projects hidden, Trash at the end, Empty clears it', async ({
+		page
+	}) => {
 		await seed(
 			page,
 			[
@@ -212,8 +227,13 @@ test.describe('note list', () => {
 		expect(await digits()).toEqual([]);
 	});
 
-	test('rename in place: double-click, Enter saves, Esc cancels, F2 starts it on the open note', async ({ page }) => {
-		await seed(page, [note('a', { content: 'alpha' }), note('b', { content: 'bravo', editedAt: T - 5000 })]);
+	test('rename in place: double-click, Enter saves, Esc cancels, F2 starts it on the open note', async ({
+		page
+	}) => {
+		await seed(page, [
+			note('a', { content: 'alpha' }),
+			note('b', { content: 'bravo', editedAt: T - 5000 })
+		]);
 		await row(page, 'a').dblclick();
 		const input = rail(page).getByRole('textbox', { name: 'Note title' });
 		await input.fill('Alpha title');
@@ -267,7 +287,10 @@ test.describe('list follow-ups', () => {
 		await seed(page, [note('a', { tags: ['work'] }), note('b')], [tag('work')]);
 		const q = page.getByRole('searchbox', { name: 'Search notes' });
 		await q.focus();
-		await page.getByRole('group', { name: 'Filter by tag' }).getByRole('button', { name: 'work' }).click();
+		await page
+			.getByRole('group', { name: 'Filter by tag' })
+			.getByRole('button', { name: 'work' })
+			.click();
 		await expect(rail(page).locator('[data-id]')).toHaveCount(1);
 		await page.evaluate(() => (window as any).__seed([], []));
 		await page.evaluate((n) => (window as any).__seed(n, []), [note('a'), note('b')]);
@@ -275,7 +298,9 @@ test.describe('list follow-ups', () => {
 		await expect(rail(page).locator('[data-id]')).toHaveCount(2);
 	});
 
-	test('Projects header: Edit tags, and New project renames in place; blank removes it', async ({ page }) => {
+	test('Projects header: Edit tags, and New project renames in place; blank removes it', async ({
+		page
+	}) => {
 		await seed(page, [note('a')], [tag('work')]);
 		await page.getByRole('button', { name: 'Projects', exact: true }).click();
 		await rail(page).getByRole('button', { name: 'New project' }).click();
@@ -292,10 +317,15 @@ test.describe('list follow-ups', () => {
 		await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible();
 	});
 
-	test('Archive Projects hides Stream with no untagged archived note; one day is singular', async ({ page }) => {
+	test('Archive Projects hides Stream with no untagged archived note; one day is singular', async ({
+		page
+	}) => {
 		await seed(
 			page,
-			[note('a1', { archived: true, tags: ['work'] }), note('t1', { archived: true, trashedAt: T - 29.5 * DAY })],
+			[
+				note('a1', { archived: true, tags: ['work'] }),
+				note('t1', { archived: true, trashedAt: T - 29.5 * DAY })
+			],
 			[tag('work')]
 		);
 		await tabs(page).getByRole('button', { name: 'Archive' }).click();

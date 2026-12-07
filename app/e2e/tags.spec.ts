@@ -73,7 +73,9 @@ test.describe('tag canvas (desktop)', () => {
 			for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i], boxes[j])).toBe(false);
 	}
 
-	test('+ Tag and + Group open with the name ready; Esc or a blank name takes them back', async ({ page }) => {
+	test('+ Tag and + Group open with the name ready; Esc or a blank name takes them back', async ({
+		page
+	}) => {
 		await expect(tops(page)).toHaveCount(3);
 		await bar(page).getByRole('button', { name: '+ Tag' }).click();
 		await expect(nameField(page)).toBeFocused();
@@ -108,7 +110,9 @@ test.describe('tag canvas (desktop)', () => {
 		await expect(t(page, 'lab')).toHaveAttribute('data-top', '');
 	});
 
-	test('drop a loose tag onto another and they become a group, named on the spot', async ({ page }) => {
+	test('drop a loose tag onto another and they become a group, named on the spot', async ({
+		page
+	}) => {
 		await drag(page, t(page, 'home'), await mid(t(page, 'guv-calcs')));
 		await expect(nameField(page)).toBeFocused();
 		await page.keyboard.type('Projects');
@@ -128,7 +132,9 @@ test.describe('tag canvas (desktop)', () => {
 		const c = await box(cv(page));
 		await page.mouse.move(a.x - 20, a.y - 20);
 		await page.mouse.down();
-		await page.mouse.move(Math.max(a.x + a.width, b.x + b.width) + 20, b.y + b.height + 20, { steps: 6 });
+		await page.mouse.move(Math.max(a.x + a.width, b.x + b.width) + 20, b.y + b.height + 20, {
+			steps: 6
+		});
 		await page.mouse.up();
 		expect(a.x - 20).toBeGreaterThan(c.x);
 		await expect(t(page, 'guv-calcs')).toHaveClass(/sel/);
@@ -311,7 +317,9 @@ test.describe('tag editor (phone)', () => {
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('guv-calcs');
 		const dots = sheet(page).locator('.tp-sw button');
 		await expect(dots).toHaveCount(9);
-		const tops = await dots.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+		const tops = await dots.evaluateAll((els) =>
+			els.map((e) => Math.round(e.getBoundingClientRect().top))
+		);
 		expect(new Set(tops).size).toBe(1);
 		// the sheet slides in, then rests on the tab bar
 		const tb = await box(page.locator('[data-tabbar]'));
@@ -340,7 +348,9 @@ test.describe('tag editor (phone)', () => {
 		await expect(bub(page, 'lab')).toHaveText('bench');
 	});
 
-	test('drag a tag into a group bubble files it; into open space takes it out', async ({ page }) => {
+	test('drag a tag into a group bubble files it; into open space takes it out', async ({
+		page
+	}) => {
 		await touchDrag(page, '[data-tp="lab"]', ['[data-tp="illuminate"] .gname']);
 		await expect(bub(page, 'illuminate').locator('[data-tp="lab"]')).toBeVisible();
 		const tb = await box(page.locator('[data-tabbar]'));

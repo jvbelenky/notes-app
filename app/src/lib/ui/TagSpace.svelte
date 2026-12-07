@@ -117,7 +117,8 @@
 		e.preventDefault();
 		const v = name.trim();
 		if (!v) return;
-		const t = app.tags.find((x) => x.name.toLowerCase() === v.toLowerCase()) ?? app.addTag({ name: v });
+		const t =
+			app.tags.find((x) => x.name.toLowerCase() === v.toLowerCase()) ?? app.addTag({ name: v });
 		if (!has(t.id)) app.toggleTag(noteId, t.id);
 		naming = false;
 		name = '';
@@ -145,7 +146,9 @@
 			style:--c={cssColor(t.color)}
 			style:--dl="{delay(t)}s"
 		>
-			<span class="gname">{#if on}{@html ICON.check}{/if}{t.name}</span>
+			<span class="gname"
+				>{#if on}{@html ICON.check}{/if}{t.name}</span
+			>
 			<div class="kids">
 				{#each kids as k (k.id)}{@render bubble(k, true)}{/each}
 			</div>

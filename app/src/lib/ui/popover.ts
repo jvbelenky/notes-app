@@ -4,7 +4,8 @@ import { pushKeyLayer } from '../keys';
 export function popover(menu: HTMLElement, anchor: HTMLElement, onclose: () => void): () => void {
 	const r = anchor.getBoundingClientRect();
 	menu.style.top = r.bottom + 6 + 'px';
-	menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + 'px';
+	menu.style.left =
+		Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + 'px';
 	const off = pushKeyLayer((e) => {
 		if (e.key !== 'Escape') return false;
 		onclose();

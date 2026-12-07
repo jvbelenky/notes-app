@@ -45,7 +45,9 @@
 	const archive = $derived(view === 'archive');
 	const trash = $derived(view === 'trash');
 	const place = $derived(archive ? 'archived' : trash ? 'trashed' : 'live');
-	const tagFilter = $derived(!trash && filterTag && app.tags.some((t) => t.id === filterTag) ? filterTag : null);
+	const tagFilter = $derived(
+		!trash && filterTag && app.tags.some((t) => t.id === filterTag) ? filterTag : null
+	);
 	const filtering = $derived(!trash && (query.trim() !== '' || tagFilter !== null));
 	const flat = $derived(trash || filtering || app.ui.listView === 'recent');
 	const tagIds = $derived(
@@ -54,9 +56,7 @@
 	const pool = $derived(listNotes(app.notes, { place }));
 	const found = $derived(search(app.notes, app.tags, query));
 	const showNow = $derived(view === 'notes' && !filtering);
-	const nowNotes = $derived(
-		showNow ? pool.filter((n) => n.triage === 'now').sort(byEdited) : []
-	);
+	const nowNotes = $derived(showNow ? pool.filter((n) => n.triage === 'now').sort(byEdited) : []);
 	// rechecked on the minute tick and whenever a note changes (a restored note is due at once)
 	const due = $derived.by(() => {
 		const now = Math.max(tick, Date.now());
@@ -84,7 +84,13 @@
 	);
 	const filterName = $derived(app.tags.find((t) => t.id === tagFilter));
 	const empty = $derived(
-		trash ? 'Trash is empty' : archive && !filtering ? 'Archive is empty' : filtering ? 'No matches' : 'No notes'
+		trash
+			? 'Trash is empty'
+			: archive && !filtering
+				? 'Archive is empty'
+				: filtering
+					? 'No matches'
+					: 'No notes'
 	);
 
 	const onrename = (id: string) => (renamingId = id);
@@ -162,10 +168,20 @@
 				{/each}
 			</div>
 			<div class="viewseg dens" role="group" aria-label="Row density">
-				<button aria-label="Expanded rows" title="Expanded rows" aria-pressed={!app.ui.compact} onclick={() => app.setUi('compact', false)}>
+				<button
+					aria-label="Expanded rows"
+					title="Expanded rows"
+					aria-pressed={!app.ui.compact}
+					onclick={() => app.setUi('compact', false)}
+				>
 					{@html ICON.expanded}
 				</button>
-				<button aria-label="Compact rows" title="Compact rows" aria-pressed={app.ui.compact} onclick={() => app.setUi('compact', true)}>
+				<button
+					aria-label="Compact rows"
+					title="Compact rows"
+					aria-pressed={app.ui.compact}
+					onclick={() => app.setUi('compact', true)}
+				>
 					{@html ICON.rows}
 				</button>
 			</div>
@@ -178,12 +194,25 @@
 		{/if}
 		{#if focused}
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-			<div class="chip-panel" role="group" aria-label="Filter by tag" onmousedown={(e) => e.preventDefault()}>
+			<div
+				class="chip-panel"
+				role="group"
+				aria-label="Filter by tag"
+				onmousedown={(e) => e.preventDefault()}
+			>
 				{#each topTags(app.tags) as t (t.id)}
 					<div class="chip-line">
-						<button class="tag chip" style:--c={cssColor(t.color)} onclick={() => (filterTag = t.id)}>{t.name}</button>
+						<button
+							class="tag chip"
+							style:--c={cssColor(t.color)}
+							onclick={() => (filterTag = t.id)}>{t.name}</button
+						>
 						{#each childrenOf(app.tags, t.id) as c (c.id)}
-							<button class="tag chip" style:--c={cssColor(c.color)} onclick={() => (filterTag = c.id)}>
+							<button
+								class="tag chip"
+								style:--c={cssColor(c.color)}
+								onclick={() => (filterTag = c.id)}
+							>
 								<span class="sub">/</span>{c.name}
 							</button>
 						{/each}
@@ -228,8 +257,15 @@
 			Projects
 			{#if !archive}
 				<span class="sec-acts">
-					<button class="icon-btn" title="Edit tags" aria-label="Edit tags" onclick={() => app.setUi('screen', 'tags')}>{@html ICON.shapes}</button>
-					<button class="icon-btn" title="New project" aria-label="New project" onclick={newProject}>{@html ICON.plus}</button>
+					<button
+						class="icon-btn"
+						title="Edit tags"
+						aria-label="Edit tags"
+						onclick={() => app.setUi('screen', 'tags')}>{@html ICON.shapes}</button
+					>
+					<button class="icon-btn" title="New project" aria-label="New project" onclick={newProject}
+						>{@html ICON.plus}</button
+					>
 				</span>
 			{/if}
 		</div>

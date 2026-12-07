@@ -1,13 +1,7 @@
 export type NoteType = 'plain' | 'rich' | 'whiteboard';
 export type Triage = 'new' | 'on' | 'now';
 export type MetaField =
-	| 'tags'
-	| 'order'
-	| 'archived'
-	| 'trashedAt'
-	| 'triage'
-	| 'triageDue'
-	| 'snoozeStep';
+	'tags' | 'order' | 'archived' | 'trashedAt' | 'triage' | 'triageDue' | 'snoozeStep';
 
 export interface Note {
 	id: string;

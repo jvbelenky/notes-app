@@ -35,8 +35,14 @@
 		return { x: e.clientX - r.left + cv!.scrollLeft, y: e.clientY - r.top + cv!.scrollTop };
 	}
 
-	const itemEl = (id: string) => cv!.querySelector<HTMLElement>(`[data-top][data-g="${id}"], [data-top][data-t="${id}"]`);
-	const rectOf = (el: HTMLElement): Rect => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
+	const itemEl = (id: string) =>
+		cv!.querySelector<HTMLElement>(`[data-top][data-g="${id}"], [data-top][data-t="${id}"]`);
+	const rectOf = (el: HTMLElement): Rect => ({
+		x: el.offsetLeft,
+		y: el.offsetTop,
+		w: el.offsetWidth,
+		h: el.offsetHeight
+	});
 
 	const groupsFirst = (ts: Tag[]) => [...ts.filter((t) => t.group), ...ts.filter((t) => !t.group)];
 
@@ -158,7 +164,8 @@
 				app.moveTagOnCanvas(k, null, null);
 			})
 		);
-		if (g && g.x !== null && g.y !== null) for (const k of ids) near.set(k, { x: g.x + 250, y: g.y });
+		if (g && g.x !== null && g.y !== null)
+			for (const k of ids) near.set(k, { x: g.x + 250, y: g.y });
 	}
 
 	function remove(ids: string[]) {
@@ -174,7 +181,8 @@
 			if (e.key === 'Delete' || e.key === 'Backspace') remove(picked);
 			else if (e.key === 'F2' && picked.length === 1) rename(picked[0]);
 			// Enter on a button presses the button
-			else if (e.key === 'Enter' && !el?.closest?.('button') && picked.length === 1) rename(picked[0]);
+			else if (e.key === 'Enter' && !el?.closest?.('button') && picked.length === 1)
+				rename(picked[0]);
 			else return false;
 			return true;
 		})
@@ -184,7 +192,9 @@
 
 	const hit = (el: Element, e: PointerEvent) => {
 		const r = el.getBoundingClientRect();
-		return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+		return (
+			e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+		);
 	};
 	const groupUnder = (e: PointerEvent) =>
 		[...cv!.querySelectorAll<HTMLElement>('[data-g]:not(.unplaced)')].find((el) => hit(el, e));
@@ -241,7 +251,10 @@
 			}
 			if (tg) {
 				if (!picked.includes(id)) sel = [id];
-				dragTags(e, sel.filter((x) => !tagOf(x)?.group));
+				dragTags(
+					e,
+					sel.filter((x) => !tagOf(x)?.group)
+				);
 			} else {
 				sel = [id];
 				dragGroup(e, id);
@@ -270,7 +283,9 @@
 		if (gid) {
 			const moving = ids.filter((id) => tagOf(id)?.parent !== gid);
 			if (moving.length)
-				app.editTags('Moved to ' + (tagOf(gid)?.name ?? ''), () => moving.forEach((id) => app.fileTag(id, gid)));
+				app.editTags('Moved to ' + (tagOf(gid)?.name ?? ''), () =>
+					moving.forEach((id) => app.fileTag(id, gid))
+				);
 			return;
 		}
 		const onto = looseUnder(u, ids)?.dataset.t;
@@ -295,7 +310,11 @@
 				if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 3) return;
 				moved = true;
 				busy = true;
-				groupAt = { id, x: snap(Math.max(0, m.clientX - dx)), y: snap(Math.max(0, m.clientY - dy)) };
+				groupAt = {
+					id,
+					x: snap(Math.max(0, m.clientX - dx)),
+					y: snap(Math.max(0, m.clientY - dy))
+				};
 			},
 			(_, __, at) => {
 				if (moved && at) app.moveTagOnCanvas(id, at.x, at.y);
@@ -311,7 +330,12 @@
 				const p = toCanvas(m);
 				if (!marq && Math.hypot(p.x - p0.x, p.y - p0.y) < 4) return;
 				busy = true;
-				marq = { x: Math.min(p.x, p0.x), y: Math.min(p.y, p0.y), w: Math.abs(p.x - p0.x), h: Math.abs(p.y - p0.y) };
+				marq = {
+					x: Math.min(p.x, p0.x),
+					y: Math.min(p.y, p0.y),
+					w: Math.abs(p.x - p0.x),
+					h: Math.abs(p.y - p0.y)
+				};
 				const b = {
 					left: Math.min(m.clientX, e.clientX),
 					right: Math.max(m.clientX, e.clientX),
@@ -321,11 +345,13 @@
 				const next = new Set(base);
 				for (const el of cv!.querySelectorAll<HTMLElement>('[data-t]:not(.unplaced)')) {
 					const r = el.getBoundingClientRect();
-					if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) next.add(el.dataset.t!);
+					if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top)
+						next.add(el.dataset.t!);
 				}
 				for (const el of cv!.querySelectorAll<HTMLElement>('[data-g]:not(.unplaced)')) {
 					const r = el.getBoundingClientRect();
-					if (r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom) next.add(el.dataset.g!);
+					if (r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom)
+						next.add(el.dataset.g!);
 				}
 				sel = [...next];
 			},
@@ -338,7 +364,9 @@
 	function dblclick(e: MouseEvent) {
 		const target = e.target as HTMLElement;
 		if (target.closest('input')) return;
-		const id = target.closest<HTMLElement>('[data-t]')?.dataset.t ?? target.closest<HTMLElement>('[data-g]')?.dataset.g;
+		const id =
+			target.closest<HTMLElement>('[data-t]')?.dataset.t ??
+			target.closest<HTMLElement>('[data-g]')?.dataset.g;
 		if (id) rename(id);
 		else if (target === cv) {
 			const p = toCanvas(e);
@@ -417,7 +445,13 @@
 		{/if}
 	{/each}
 	{#if marq}
-		<div class="cv-marquee" style:left="{marq.x}px" style:top="{marq.y}px" style:width="{marq.w}px" style:height="{marq.h}px"></div>
+		<div
+			class="cv-marquee"
+			style:left="{marq.x}px"
+			style:top="{marq.y}px"
+			style:width="{marq.w}px"
+			style:height="{marq.h}px"
+		></div>
 	{/if}
 </div>
 {#if ghost}

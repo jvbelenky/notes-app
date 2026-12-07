@@ -28,7 +28,9 @@ const note = (id: string, over: Seed = {}): Seed => ({
 /** Due notes, oldest due first: `a` is a fresh note, the rest were snoozed before. */
 const dueNotes = (ids: string[]): Seed[] =>
 	ids.map((id, i) =>
-		i === 0 ? note(id, { triage: 'new', editedAt: T - 10 * HOUR }) : note(id, { triageDue: T - (5 - i) * HOUR })
+		i === 0
+			? note(id, { triage: 'new', editedAt: T - 10 * HOUR })
+			: note(id, { triageDue: T - (5 - i) * HOUR })
 	);
 
 async function seed(page: Page, notes: Seed[]) {
@@ -101,11 +103,19 @@ test.describe('triage, desktop', () => {
 	test('buttons in order, each showing its key; no counts or hints', async ({ page }) => {
 		await openTriage(page, dueNotes(['a', 'b', 'c']));
 		const acts = page.locator('.tri-acts button');
-		await expect(acts).toHaveText([/←\s*Snooze\s*3 days/, /↓\s*Let go/, /Space\s*Skip/, /↑\s*Tag/, /→\s*Now/]);
+		await expect(acts).toHaveText([
+			/←\s*Snooze\s*3 days/,
+			/↓\s*Let go/,
+			/Space\s*Skip/,
+			/↑\s*Tag/,
+			/→\s*Now/
+		]);
 		await expect(page.locator('main')).not.toContainText(/swipe|\d+ left|\d+ of/i);
 	});
 
-	test('← snoozes, ↓ lets go, → puts in Now, ↑ opens the bubbles, Space skips', async ({ page }) => {
+	test('← snoozes, ↓ lets go, → puts in Now, ↑ opens the bubbles, Space skips', async ({
+		page
+	}) => {
 		await openTriage(page, dueNotes(['a', 'b', 'c', 'd']));
 		await expect(front(page)).toHaveAttribute('data-id', 'a');
 		await expect(front(page)).toContainText('new');
@@ -147,7 +157,9 @@ test.describe('triage, desktop', () => {
 		expect(await archivedCount(page)).toBe(1);
 	});
 
-	test('leaving and coming back while a card is leaving still answers it once', async ({ page }) => {
+	test('leaving and coming back while a card is leaving still answers it once', async ({
+		page
+	}) => {
 		await openTriage(page, dueNotes(['a']));
 		await page.keyboard.press('ArrowLeft');
 		await page.keyboard.press('Escape');
@@ -181,7 +193,9 @@ test.describe('triage, desktop', () => {
 		await expect(editor(page)).toHaveCount(0);
 	});
 
-	test('dragging shows the stamp, snaps back short of the line, a still press opens the editor', async ({ page }) => {
+	test('dragging shows the stamp, snaps back short of the line, a still press opens the editor', async ({
+		page
+	}) => {
 		await openTriage(page, dueNotes(['a', 'b']));
 		const c = await center(page);
 		await page.mouse.move(c.x, c.y);
@@ -212,7 +226,9 @@ test.describe('triage, desktop', () => {
 		await expect(editor(page)).toBeVisible();
 	});
 
-	test('in-place editor: Done, Esc and Ctrl+S return to the same card with the edit', async ({ page }) => {
+	test('in-place editor: Done, Esc and Ctrl+S return to the same card with the edit', async ({
+		page
+	}) => {
 		await openTriage(page, dueNotes(['a', 'b']));
 		for (const close of ['Done', 'Escape', 'Control+s']) {
 			await front(page).click();
@@ -332,7 +348,10 @@ test.describe('triage, phone', () => {
 		const at = (y: number) => [{ x: Math.round(c.x), y: Math.round(y) }];
 		await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(c.y) });
 		for (let i = 1; i <= 10; i++) {
-			await s.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(c.y - 16 * i) });
+			await s.send('Input.dispatchTouchEvent', {
+				type: 'touchMove',
+				touchPoints: at(c.y - 16 * i)
+			});
 		}
 		await expect(page.locator('[data-tagspace]')).toBeVisible();
 		const chip = (await page.locator('.ts-chip').boundingBox())!;
@@ -344,15 +363,23 @@ test.describe('triage, phone', () => {
 		await expect(toast(page)).toHaveCount(0);
 	});
 
-	test('swiping down lets go; any swipe on the end screen returns to the list', async ({ page }) => {
+	test('swiping down lets go; any swipe on the end screen returns to the list', async ({
+		page
+	}) => {
 		await seed(page, dueNotes(['a']));
 		await page.reload();
 		await front(page).waitFor();
 		const c = await center(page);
 		const s = await page.context().newCDPSession(page);
-		await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y }] });
+		await s.send('Input.dispatchTouchEvent', {
+			type: 'touchStart',
+			touchPoints: [{ x: c.x, y: c.y }]
+		});
 		for (let i = 1; i <= 10; i++) {
-			await s.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c.x, y: c.y + 15 * i }] });
+			await s.send('Input.dispatchTouchEvent', {
+				type: 'touchMove',
+				touchPoints: [{ x: c.x, y: c.y + 15 * i }]
+			});
 		}
 		await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 		await expect(toast(page)).toContainText('Archived');

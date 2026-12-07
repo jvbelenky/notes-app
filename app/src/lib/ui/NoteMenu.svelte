@@ -6,14 +6,17 @@
 	import { placeOf } from '../model/lifecycle';
 	import type { Note } from '../model/types';
 
-	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } = $props();
+	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } =
+		$props();
 
 	let menu: HTMLElement;
 	let snoozing = $state(false);
 	const place = $derived(placeOf(note));
 	const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 	const presets = snoozePresets(Date.now());
-	const tomorrow = new Date(presets[0].at - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+	const tomorrow = new Date(presets[0].at - new Date().getTimezoneOffset() * 60_000)
+		.toISOString()
+		.slice(0, 10);
 
 	$effect(() => popover(menu, anchor, onclose));
 
@@ -53,14 +56,23 @@
 		{#each presets as p}
 			<button class="opt" role="menuitem" onclick={() => snooze(p.at)}>{p.label}</button>
 		{/each}
-		<input type="date" aria-label="Snooze date" min={tomorrow} onchange={(e) => pickDate(e.currentTarget.value)} />
+		<input
+			type="date"
+			aria-label="Snooze date"
+			min={tomorrow}
+			onchange={(e) => pickDate(e.currentTarget.value)}
+		/>
 	{:else}
 		<button class="opt" role="menuitem" onclick={() => (snoozing = true)}>
 			<span class="ic">{@html ICON.clock}</span>Snooze until…
 		</button>
-		<button class="opt" role="menuitem" onclick={copy}><span class="ic">{@html ICON.copy}</span>Copy all</button>
+		<button class="opt" role="menuitem" onclick={copy}
+			><span class="ic">{@html ICON.copy}</span>Copy all</button
+		>
 		{#if canShare}
-			<button class="opt" role="menuitem" onclick={share}><span class="ic">{@html ICON.share}</span>Share</button>
+			<button class="opt" role="menuitem" onclick={share}
+				><span class="ic">{@html ICON.share}</span>Share</button
+			>
 		{/if}
 		<div class="sep"></div>
 		{#if place === 'live'}

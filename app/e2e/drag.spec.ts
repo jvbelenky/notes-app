@@ -68,7 +68,12 @@ async function mid(l: Locator, fy = 0.5) {
 }
 
 /** Mouse drag in small steps, so HTML drag and drop sees every target on the way. */
-async function mouseDrag(page: Page, from: Locator, to: Locator | { x: number; y: number }, fy = 0.5) {
+async function mouseDrag(
+	page: Page,
+	from: Locator,
+	to: Locator | { x: number; y: number },
+	fy = 0.5
+) {
 	const a = await mid(from);
 	await page.mouse.move(a.x, a.y);
 	await page.mouse.down();
@@ -84,10 +89,16 @@ async function mouseDrag(page: Page, from: Locator, to: Locator | { x: number; y
 test.describe('drag and drop, desktop', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
-	test('dragging a row between two rows in a project reorders it, and the order sticks', async ({ page }) => {
+	test('dragging a row between two rows in a project reorders it, and the order sticks', async ({
+		page
+	}) => {
 		await seed(
 			page,
-			[note('a', { tags: ['work'], order: 3 }), note('b', { tags: ['work'], order: 2 }), note('c', { tags: ['work'], order: 1 })],
+			[
+				note('a', { tags: ['work'], order: 3 }),
+				note('b', { tags: ['work'], order: 2 }),
+				note('c', { tags: ['work'], order: 1 })
+			],
 			[tag('work')]
 		);
 		await projects(page, ['work']);
@@ -101,8 +112,14 @@ test.describe('drag and drop, desktop', () => {
 		await expect.poll(() => inBlob(page, '[data-tag="work"]')).toEqual(['a', 'c', 'b']);
 	});
 
-	test('dropping on a project tags the note, keeping its other tags; on Stream it is untagged', async ({ page }) => {
-		await seed(page, [note('a', { tags: ['home'] }), note('s')], [tag('work'), tag('home', { color: 'green' })]);
+	test('dropping on a project tags the note, keeping its other tags; on Stream it is untagged', async ({
+		page
+	}) => {
+		await seed(
+			page,
+			[note('a', { tags: ['home'] }), note('s')],
+			[tag('work'), tag('home', { color: 'green' })]
+		);
 		await projects(page, ['stream', 'work', 'home']);
 		await mouseDrag(page, row(page, 'a'), header(page, 'work'));
 		await expect.poll(() => inBlob(page, '[data-tag="work"]')).toEqual(['a']);
@@ -112,11 +129,19 @@ test.describe('drag and drop, desktop', () => {
 		await expect.poll(() => inBlob(page, '[data-tag="work"]')).toEqual([]);
 	});
 
-	test('a row from another project dropped on its rows files it into that project', async ({ page }) => {
-		await seed(page, [note('a', { tags: ['work'] }), note('h', { tags: ['home'] })], [tag('work'), tag('home', { color: 'green' })]);
+	test('a row from another project dropped on its rows files it into that project', async ({
+		page
+	}) => {
+		await seed(
+			page,
+			[note('a', { tags: ['work'] }), note('h', { tags: ['home'] })],
+			[tag('work'), tag('home', { color: 'green' })]
+		);
 		await projects(page, ['work', 'home']);
 		await mouseDrag(page, row(page, 'a'), row(page, 'h'));
-		await expect.poll(async () => (await inBlob(page, '[data-tag="home"]')).sort()).toEqual(['a', 'h']);
+		await expect
+			.poll(async () => (await inBlob(page, '[data-tag="home"]')).sort())
+			.toEqual(['a', 'h']);
 		await expect.poll(() => inBlob(page, '[data-tag="work"]')).toEqual(['a']);
 	});
 
@@ -136,7 +161,9 @@ test.describe('drag and drop, desktop', () => {
 		await expect(row(page, 'a')).toHaveCount(1);
 	});
 
-	test('while dragging, the Tag zone sits over the list; dropping there opens the bubbles', async ({ page }) => {
+	test('while dragging, the Tag zone sits over the list; dropping there opens the bubbles', async ({
+		page
+	}) => {
 		await seed(page, [note('a')], [tag('lab')]);
 		const a = await mid(row(page, 'a'));
 		await page.mouse.move(a.x, a.y);
@@ -175,7 +202,10 @@ test.describe('drag and drop, desktop', () => {
 	});
 
 	test('dragging near the bottom of the list scrolls it', async ({ page }) => {
-		await seed(page, Array.from({ length: 40 }, (_, i) => note('n' + i, { editedAt: T - i * 1000 })));
+		await seed(
+			page,
+			Array.from({ length: 40 }, (_, i) => note('n' + i, { editedAt: T - i * 1000 }))
+		);
 		const list = rail(page).locator('.list');
 		const a = await mid(row(page, 'n0'));
 		await page.mouse.move(a.x, a.y);
@@ -206,7 +236,9 @@ const tagName = (page: Page, id: string) => header(page, id).locator('.pname');
 test.describe('projects in the list, desktop', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
-	test('dragging a project among its siblings reorders it, and the order sticks', async ({ page }) => {
+	test('dragging a project among its siblings reorders it, and the order sticks', async ({
+		page
+	}) => {
 		await seed(page, [], [tag('a', { order: 0 }), tag('b', { order: 1 }), tag('c', { order: 2 })]);
 		await projects(page, []);
 		await expect.poll(() => tagIds(page)).toEqual(['a', 'b', 'c']);
@@ -220,7 +252,15 @@ test.describe('projects in the list, desktop', () => {
 	});
 
 	test('a project dropped on a group header is filed into the group', async ({ page }) => {
-		await seed(page, [], [tag('g', { group: true, color: 'green', order: 0 }), tag('k', { parent: 'g', order: 0 }), tag('p', { order: 1 })]);
+		await seed(
+			page,
+			[],
+			[
+				tag('g', { group: true, color: 'green', order: 0 }),
+				tag('k', { parent: 'g', order: 0 }),
+				tag('p', { order: 1 })
+			]
+		);
 		await projects(page, []);
 		await mouseDrag(page, header(page, 'p'), header(page, 'g'));
 		await expect(rail(page).locator('.blob:has(> [data-tag="g"]) [data-tag="p"]')).toBeVisible();
@@ -315,15 +355,24 @@ test.describe('drag and drop, phone', () => {
 		await expect(page.locator('.toast').getByRole('button', { name: 'Undo' })).toBeVisible();
 	});
 
-	test('long-press, carry into the Tag zone, then onto a bubble tags the note', async ({ page }) => {
+	test('long-press, carry into the Tag zone, then onto a bubble tags the note', async ({
+		page
+	}) => {
 		await seed(page, [note('a')], [tag('lab'), tag('home', { color: 'green' })]);
-		await touchDrag(page, '[data-rail] [data-id="a"]', ['[data-tagzone]', '[data-bub="lab"]', { hold: 150 }]);
+		await touchDrag(page, '[data-rail] [data-id="a"]', [
+			'[data-tagzone]',
+			'[data-bub="lab"]',
+			{ hold: 150 }
+		]);
 		await expect(space(page)).toHaveCount(0);
 		await expect(row(page, 'a').locator('.tag')).toHaveText('lab');
 	});
 
 	test('dragging near the bottom of the list scrolls it', async ({ page }) => {
-		await seed(page, Array.from({ length: 40 }, (_, i) => note('n' + i, { editedAt: T - i * 1000 })));
+		await seed(
+			page,
+			Array.from({ length: 40 }, (_, i) => note('n' + i, { editedAt: T - i * 1000 }))
+		);
 		const list = rail(page).locator('.list');
 		const a = await mid(row(page, 'n0'));
 		const bottom = await page.evaluate(() =>

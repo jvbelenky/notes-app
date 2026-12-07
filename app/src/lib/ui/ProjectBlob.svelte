@@ -58,7 +58,9 @@
 	const tagged = (n: Note) => n.tags.some((id) => app.tags.some((t) => t.id === id));
 	const own = $derived(
 		notes
-			.filter((n) => (stream ? !tagged(n) : n.tags.includes(tag.id)) && (archive || n.triage !== 'now'))
+			.filter(
+				(n) => (stream ? !tagged(n) : n.tags.includes(tag.id)) && (archive || n.triage !== 'now')
+			)
 			.sort(archive ? byEdited : byOrder)
 	);
 
@@ -79,7 +81,8 @@
 			aria-expanded={open}
 			draggable={arranged && !renaming && mouseDraggable()}
 			onclick={toggle}
-			ondblclick={(e) => arranged && !(e.target as HTMLElement).closest('input, button') && onrenametag(tag.id)}
+			ondblclick={(e) =>
+				arranged && !(e.target as HTMLElement).closest('input, button') && onrenametag(tag.id)}
 			onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && toggle()}
 		>
 			{#if renaming}
@@ -99,15 +102,35 @@
 				<span class="pname">{tag.name}</span>
 				{#if arranged}
 					<span class="pacts">
-						<button class="act" title="Rename" aria-label="Rename" onclick={act(() => onrenametag(tag.id))}>{@html ICON.pencil}</button>
-						<button class="act" title="Delete" aria-label="Delete" onclick={act(() => app.deleteTags([tag.id]))}>{@html ICON.trash}</button>
+						<button
+							class="act"
+							title="Rename"
+							aria-label="Rename"
+							onclick={act(() => onrenametag(tag.id))}>{@html ICON.pencil}</button
+						>
+						<button
+							class="act"
+							title="Delete"
+							aria-label="Delete"
+							onclick={act(() => app.deleteTags([tag.id]))}>{@html ICON.trash}</button
+						>
 					</span>
 				{/if}
 			{/if}
 		</div>
 		{#if open}
 			{#each stream ? [] : childrenOf(app.tags, tag.id) as c (c.id)}
-				<ProjectBlob tag={c} {notes} {archive} {renamingId} {onrename} {onrenamed} {renamingTag} {ontagrenamed} {onrenametag} />
+				<ProjectBlob
+					tag={c}
+					{notes}
+					{archive}
+					{renamingId}
+					{onrename}
+					{onrenamed}
+					{renamingTag}
+					{ontagrenamed}
+					{onrenametag}
+				/>
 			{/each}
 			{#each own as n (n.id)}
 				<NoteRow

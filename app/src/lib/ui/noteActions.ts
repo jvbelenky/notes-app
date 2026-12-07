@@ -7,7 +7,8 @@ export const isPhone = () => matchMedia('(max-width: 700px)').matches;
 
 /** Notes shown in the list for the current view, newest edit first. */
 export function visibleNotes(app: AppState): Note[] {
-	const place = app.ui.view === 'archive' ? 'archived' : app.ui.view === 'trash' ? 'trashed' : 'live';
+	const place =
+		app.ui.view === 'archive' ? 'archived' : app.ui.view === 'trash' ? 'trashed' : 'live';
 	return listNotes(app.notes, { place }).sort(byEdited);
 }
 
@@ -22,7 +23,9 @@ export function noteOnScreen(screen: string, phone: boolean): boolean {
 }
 
 export function focusEditor(): void {
-	requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-editor]')?.focus());
+	requestAnimationFrame(() =>
+		document.querySelector<HTMLTextAreaElement>('[data-editor]')?.focus()
+	);
 }
 
 /** Ctrl+N: closes menus, leaves triage or the tag editor, and opens a (reused) blank note. */
@@ -42,7 +45,10 @@ export function leaveCurrent(app: AppState, id: string, change: () => void): voi
 	if (app.ui.currentId !== id) return;
 	const after = visibleNotes(app);
 	if (after.some((n) => n.id === id)) return;
-	const next = before.slice(i + 1).concat(before.slice(0, i).reverse()).find((n) => after.some((a) => a.id === n.id));
+	const next = before
+		.slice(i + 1)
+		.concat(before.slice(0, i).reverse())
+		.find((n) => after.some((a) => a.id === n.id));
 	app.setUi('currentId', next?.id ?? null);
 	if (!next && isPhone() && app.ui.screen === 'note') app.setUi('screen', 'list');
 }
@@ -56,7 +62,8 @@ export function toggleArchive(app: AppState, id: string): void {
 	leaveCurrent(app, id, () => app.answer(id, a));
 }
 
-export const stepOn = (app: AppState, id: string): void => leaveCurrent(app, id, () => app.nextStep(id));
+export const stepOn = (app: AppState, id: string): void =>
+	leaveCurrent(app, id, () => app.nextStep(id));
 
 /** A picked snooze date at 9:00 local, or null when that time has passed. */
 export function snoozeAt(day: string, now: number): number | null {
@@ -74,7 +81,7 @@ function at9(d: Date): number {
 export function snoozePresets(now: number): { label: string; at: number }[] {
 	const d = new Date(now);
 	const tomorrow = at9(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
-	const toMonday = ((8 - d.getDay()) % 7) || 7;
+	const toMonday = (8 - d.getDay()) % 7 || 7;
 	const week = at9(new Date(d.getFullYear(), d.getMonth(), d.getDate() + toMonday));
 	const lastDay = new Date(d.getFullYear(), d.getMonth() + 2, 0).getDate();
 	const month = at9(new Date(d.getFullYear(), d.getMonth() + 1, Math.min(d.getDate(), lastDay)));

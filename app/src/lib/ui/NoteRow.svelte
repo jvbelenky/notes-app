@@ -36,7 +36,10 @@
 	const name = $derived(note.title.trim());
 	const kind = $derived(
 		app.ui.showTypeIcon && note.type !== 'plain'
-			? { icon: note.type === 'rich' ? ICON.rich : ICON.board, label: note.type === 'rich' ? 'Rich text' : 'Board' }
+			? {
+					icon: note.type === 'rich' ? ICON.rich : ICON.board,
+					label: note.type === 'rich' ? 'Rich text' : 'Board'
+				}
 			: null
 	);
 
@@ -103,25 +106,50 @@
 				{#if p}<span class="sub">{p.name} /</span>{/if}{t.name}
 			</span>
 		{/each}
-		{#if place === 'trashed'}<span class="exp">gone in {gone} {gone === 1 ? 'day' : 'days'}</span>{/if}
+		{#if place === 'trashed'}<span class="exp">gone in {gone} {gone === 1 ? 'day' : 'days'}</span
+			>{/if}
 	</div>
 	{#if now}
 		<span class="nacts">
-			<button class="act" title="Done (archive)" aria-label="Done" onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'done')))}>
+			<button
+				class="act"
+				title="Done (archive)"
+				aria-label="Done"
+				onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'done')))}
+			>
 				{@html ICON.check}
 			</button>
-			<button class="act" title="Snooze" aria-label="Snooze" onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'snooze')))}>
+			<button
+				class="act"
+				title="Snooze"
+				aria-label="Snooze"
+				onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'snooze')))}
+			>
 				{@html ICON.clock}
 			</button>
 		</span>
 	{:else if !renaming}
 		<span class="acts">
-			<button class="act" title="Rename (F2)" aria-label="Rename" onclick={stop(onrename)}>{@html ICON.pencil}</button>
+			<button class="act" title="Rename (F2)" aria-label="Rename" onclick={stop(onrename)}
+				>{@html ICON.pencil}</button
+			>
 			{#if place === 'trashed'}
-				<button class="act" title="Back to the Archive" aria-label="Back to the Archive" onclick={stop(() => toggleArchive(app, note.id))}>
+				<button
+					class="act"
+					title="Back to the Archive"
+					aria-label="Back to the Archive"
+					onclick={stop(() => toggleArchive(app, note.id))}
+				>
 					{@html ICON.restore}
 				</button>
-				<button class="act" title="Delete for good" aria-label="Delete for good" onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'deleteForGood')))}>
+				<button
+					class="act"
+					title="Delete for good"
+					aria-label="Delete for good"
+					onclick={stop(() =>
+						leaveCurrent(app, note.id, () => app.answer(note.id, 'deleteForGood'))
+					)}
+				>
 					{@html ICON.trash}
 				</button>
 			{:else}
@@ -134,7 +162,12 @@
 					{@html place === 'archived' ? ICON.restore : ICON.archive}
 				</button>
 				{#if place === 'archived'}
-					<button class="act" title="Move to Trash (Ctrl+D)" aria-label="Move to Trash" onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'trash')))}>
+					<button
+						class="act"
+						title="Move to Trash (Ctrl+D)"
+						aria-label="Move to Trash"
+						onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'trash')))}
+					>
 						{@html ICON.trash}
 					</button>
 				{/if}
@@ -168,7 +201,11 @@
 	/* swiping (swipe.ts): the row fills with the answer's color and its content slides away */
 	.item:global(.swiping) {
 		overflow: hidden;
-		background: color-mix(in srgb, var(--fate, var(--t-gray)) calc(var(--str, 0) * 30% + 8%), var(--bg)) !important;
+		background: color-mix(
+			in srgb,
+			var(--fate, var(--t-gray)) calc(var(--str, 0) * 30% + 8%),
+			var(--bg)
+		) !important;
 	}
 	.item:global(.swiping.go) {
 		background: var(--fate) !important;

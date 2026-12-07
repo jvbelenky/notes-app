@@ -6,7 +6,13 @@
 	let { onclose }: { onclose: () => void } = $props();
 
 	const DEFAULT_FORMAT = 'MMM D, h:mm A';
-	const FORMATS = ['MMM D, h:mm A', 'YYYY-MM-DD HH:mm', 'ddd D MMM, HH:mm', 'M/D/YY h:mma', 'D.M. HH:mm'];
+	const FORMATS = [
+		'MMM D, h:mm A',
+		'YYYY-MM-DD HH:mm',
+		'ddd D MMM, HH:mm',
+		'M/D/YY h:mma',
+		'D.M. HH:mm'
+	];
 	const THEMES = [
 		['system', 'System'],
 		['light', 'Light'],
@@ -39,7 +45,9 @@
 		<span>Theme</span>
 		<div class="seg">
 			{#each THEMES as [v, label]}
-				<button aria-pressed={app.ui.theme === v} onclick={() => app.setUi('theme', v)}>{label}</button>
+				<button aria-pressed={app.ui.theme === v} onclick={() => app.setUi('theme', v)}
+					>{label}</button
+				>
 			{/each}
 		</div>
 	</div>
