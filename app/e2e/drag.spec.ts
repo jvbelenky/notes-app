@@ -175,9 +175,14 @@ test.describe('drag and drop, desktop', () => {
 		const r = (await rail(page).boundingBox())!;
 		expect(z.x).toBeGreaterThanOrEqual(r.x);
 		expect(z.x + z.width).toBeLessThanOrEqual(r.x + r.width);
-		// near the zone's edge, clear of its icon and label: entering a child element resets
-		// Chromium's drop operation until that element's dragover answers, which races the drop
-		const at = { x: z.x + 12, y: z.y + z.height / 2 };
+		// right over its label: the icon and label never take the drag from the zone
+		const at = { x: z.x + z.width / 2, y: z.y + z.height / 2 };
+		expect(
+			await page.evaluate(
+				({ x, y }) => document.elementFromPoint(x, y)?.hasAttribute('data-tagzone'),
+				at
+			)
+		).toBe(true);
 		await page.mouse.move(at.x, at.y, { steps: 10 });
 		await expect(zone(page)).toHaveClass(/hot/);
 		// Chromium answers a drop with the operation from the previous dragover

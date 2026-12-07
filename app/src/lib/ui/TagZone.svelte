@@ -38,6 +38,10 @@
 		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
 		animation: zone-in 0.16s ease-out;
 	}
+	/* the icon and label never take the drag from the zone */
+	.tag-zone > :global(*) {
+		pointer-events: none;
+	}
 	.tag-zone :global(svg.i) {
 		width: 22px;
 		height: 22px;
