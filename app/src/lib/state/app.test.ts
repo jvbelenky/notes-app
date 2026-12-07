@@ -357,4 +357,44 @@ describe("AppState", () => {
     app.undo();
     expect(app.tags.map((t) => t.name)).toEqual(["a"]);
   });
+
+  it("a new tag recolored and filed, then left unnamed, is gone for good", async () => {
+    const app = await setup();
+    const g = app.addTag({ name: "g", group: true });
+    const t = app.addTag({ name: "" });
+    app.editTags("Recolored", () => app.recolorTag(t.id, "red"));
+    app.editTags("Filed", () => app.fileTag(t.id, g.id));
+    app.undo();
+    const staleUndo = app.toast?.undo;
+    app.discardNewTag(t.id);
+    expect(app.tags.map((x) => x.name)).toEqual(["g"]);
+    expect(app.toast).toBe(null);
+    expect(app.canRedo).toBe(false);
+    staleUndo?.();
+    expect(app.redo()).toBe(false);
+    expect(app.tags.map((x) => x.name)).toEqual(["g"]);
+    expect(app.undo()).toBe(true);
+    expect(app.tags).toEqual([]);
+  });
+
+  it("placing nothing leaves the tags alone", async () => {
+    const app = await setup();
+    app.addTag({ name: "a" });
+    const before = app.tags;
+    app.placeTags({});
+    expect(app.tags).toBe(before);
+  });
+
+  it("editTags that changes nothing leaves no step and no toast", async () => {
+    const app = await setup();
+    const a = app.addTag({ name: "a", x: 10, y: 10 });
+    app.undo();
+    app.redo();
+    app.editTags(null, () => app.moveTagOnCanvas(a.id, 10, 10));
+    app.editTags("Moved", () => {});
+    expect(app.toast).toBe(null);
+    expect(app.canRedo).toBe(false);
+    app.undo();
+    expect(app.tags).toEqual([]);
+  });
 });

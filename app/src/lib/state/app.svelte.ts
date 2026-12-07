@@ -61,8 +61,10 @@ export class AppState {
   canUndo = $state(false);
   canRedo = $state(false);
 
-  private addedTag: { id: string; version: number } | null = null;
+  /** The tag made last: `version` after making it, `depth` of history before. */
+  private addedTag: { id: string; version: number; depth: number } | null = null;
   private batching = false;
+  private batchDepth = 0;
   private repo: Repo | null = null;
   private now: () => number = Date.now;
   private history = createHistory();
@@ -210,21 +212,25 @@ export class AppState {
       y: null,
       ...t,
     };
+    const depth = this.stepDepth();
     this.changeTags(() => [...this.tags, tag]);
-    this.addedTag = { id: tag.id, version: this.history.version };
+    this.addedTag = { id: tag.id, version: this.history.version, depth };
     return this.tags.find((x) => x.id === tag.id)!;
   }
 
   /**
-   * Takes back a tag (or a group) just made and left unnamed, leaving no toast
-   * and nothing to undo. A group made by grouping lets its tags go again.
+   * Takes back a tag (or a group) made last and left unnamed, with every change
+   * since, leaving no toast and nothing that could bring it back. A group made by
+   * grouping lets its tags go again.
    */
   discardNewTag(id: string): void {
-    const fresh = this.isFresh(id);
+    const made = this.addedTag?.id === id ? this.addedTag : null;
     this.addedTag = null;
-    const before = fresh ? this.history.dropLast() : null;
-    if (before) this.travel(before);
-    else this.replaceTags(this.tags.filter((t) => t.id !== id));
+    const before = made ? this.history.dropTo(made.depth) : null;
+    if (before) {
+      this.travel(before);
+      this.toast = null;
+    } else this.replaceTags(this.tags.filter((t) => t.id !== id));
     this.syncHistory();
   }
 
@@ -266,8 +272,9 @@ export class AppState {
 
   groupTags(ids: string[]): Tag {
     const groupId = crypto.randomUUID();
+    const depth = this.stepDepth();
     this.changeTags(() => tagRules.groupTags(this.tags, ids, groupId));
-    this.addedTag = { id: groupId, version: this.history.version };
+    this.addedTag = { id: groupId, version: this.history.version, depth };
     return this.tags.find((t) => t.id === groupId)!;
   }
 
@@ -278,12 +285,18 @@ export class AppState {
 
   /** Lays out tags that had no place; not a change of its own, so nothing to undo. */
   placeTags(at: Record<string, { x: number; y: number }>): void {
+    if (Object.keys(at).length === 0) return;
     this.replaceTags(this.tags.map((t) => (at[t.id] ? { ...t, ...at[t.id] } : t)));
   }
 
-  /** Runs several tag changes as one step of history; with text, a toast offers Undo. */
+  /**
+   * Runs several tag changes as one step of history; with text, a toast offers
+   * Undo. A change that changes nothing leaves no step and no toast.
+   */
   editTags(text: string | null, change: () => void): void {
     if (this.batching) return change();
+    const before = JSON.stringify(this.snap());
+    this.batchDepth = this.history.depth;
     const run = () => {
       this.batching = true;
       try {
@@ -292,9 +305,15 @@ export class AppState {
         this.batching = false;
       }
     };
-    if (text !== null) return this.organise(text, run);
-    this.history.record(this.snap());
-    run();
+    if (text !== null) this.organise(text, run);
+    else {
+      this.history.record(this.snap());
+      run();
+    }
+    if (JSON.stringify(this.snap()) === before) {
+      this.history.dropLast();
+      if (text !== null) this.toast = null;
+    }
     this.syncHistory();
   }
 
@@ -329,6 +348,11 @@ export class AppState {
 
   private snap(): Snapshot {
     return snapshot($state.snapshot(this.notes), $state.snapshot(this.tags));
+  }
+
+  /** History's depth before the step being made now. */
+  private stepDepth(): number {
+    return this.batching ? this.batchDepth : this.history.depth;
   }
 
   private isFresh(id: string): boolean {

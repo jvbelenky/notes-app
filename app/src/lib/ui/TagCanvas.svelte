@@ -38,20 +38,23 @@
 	const itemEl = (id: string) => cv!.querySelector<HTMLElement>(`[data-top][data-g="${id}"], [data-top][data-t="${id}"]`);
 	const rectOf = (el: HTMLElement): Rect => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
 
+	const groupsFirst = (ts: Tag[]) => [...ts.filter((t) => t.group), ...ts.filter((t) => !t.group)];
+
 	// anything without a place is laid out in free space: groups first, then tags
 	$effect(() => {
-		const todo = [...tops.filter((t) => t.group), ...tops.filter((t) => !t.group)].filter(
-			(t) => t.x === null || t.y === null
-		);
-		if (todo.length) untrack(() => place(todo));
+		const todo = groupsFirst(tops).filter((t) => t.x === null || t.y === null);
+		if (todo.length) untrack(() => app.placeTags(layout(todo, true)));
 	});
 
-	function place(todo: Tag[]) {
-		if (!cv) return;
+	/** Free spots for `todo`, measured as drawn, clear of every other item (or of nothing). */
+	function layout(todo: Tag[], aroundOthers: boolean): Record<string, Point> {
+		if (!cv) return {};
 		const skip = new Set(todo.map((t) => t.id));
-		const rects = [...cv.querySelectorAll<HTMLElement>('[data-top]')]
-			.filter((el) => !skip.has(el.dataset.g ?? el.dataset.t ?? ''))
-			.map(rectOf);
+		const rects = aroundOthers
+			? [...cv.querySelectorAll<HTMLElement>('[data-top]')]
+					.filter((el) => !skip.has(el.dataset.g ?? el.dataset.t ?? ''))
+					.map(rectOf)
+			: [];
 		const view = { x: cv.scrollLeft, y: cv.scrollTop, w: cv.clientWidth, h: cv.clientHeight };
 		const at: Record<string, Point> = {};
 		for (const t of todo) {
@@ -63,7 +66,7 @@
 			near.delete(t.id);
 			rects.push({ ...at[t.id], w, h });
 		}
-		app.placeTags(at);
+		return at;
 	}
 
 	// ── creating and naming ───────────────────────────────────────
@@ -83,9 +86,12 @@
 	export function newGroup() {
 		create(true);
 	}
+	/** One step that re-lays everything out; already tidy, it is no step at all. */
 	export function tidy() {
-		const all = tops;
-		app.editTags(null, () => all.forEach((t) => app.moveTagOnCanvas(t.id, null, null)));
+		const at = layout(groupsFirst(tops), false);
+		app.editTags(null, () => {
+			for (const [id, p] of Object.entries(at)) app.moveTagOnCanvas(id, p.x, p.y);
+		});
 		sel = [];
 	}
 
@@ -120,6 +126,7 @@
 	}
 
 	onDestroy(() => {
+		stopTracking();
 		if (editing && nameEl) finish(editing, nameEl.value, true);
 	});
 
@@ -165,7 +172,9 @@
 			if (el?.closest?.('input, textarea, select, [contenteditable]')) return false;
 			if (e.ctrlKey || e.metaKey || e.altKey || !picked.length) return false;
 			if (e.key === 'Delete' || e.key === 'Backspace') remove(picked);
-			else if ((e.key === 'Enter' || e.key === 'F2') && picked.length === 1) rename(picked[0]);
+			else if (e.key === 'F2' && picked.length === 1) rename(picked[0]);
+			// Enter on a button presses the button
+			else if (e.key === 'Enter' && !el?.closest?.('button') && picked.length === 1) rename(picked[0]);
 			else return false;
 			return true;
 		})
@@ -184,15 +193,35 @@
 			(el) => !skip.includes(el.dataset.t!) && hit(el, e)
 		);
 
-	function track(move: (e: PointerEvent) => void, up: (e: PointerEvent) => void) {
-		const end = (e: PointerEvent) => {
-			document.removeEventListener('pointermove', move);
+	let stopTracking = () => {};
+
+	/** Follows a press to its release; a cancelled press (or leaving the canvas) just cleans up. */
+	function track(
+		move: (e: PointerEvent) => void,
+		up: (e: PointerEvent, box: Rect | null, at: typeof groupAt) => void
+	) {
+		const guarded = (e: PointerEvent) => cv && move(e);
+		const stop = () => {
+			document.removeEventListener('pointermove', guarded);
 			document.removeEventListener('pointerup', end);
+			document.removeEventListener('pointercancel', stop);
+			stopTracking = () => {};
 			busy = false;
-			up(e);
+			ghost = null;
+			dropOn = null;
+			groupAt = null;
+			marq = null;
 		};
-		document.addEventListener('pointermove', move);
+		const end = (e: PointerEvent) => {
+			const m = marq;
+			const g = groupAt;
+			stop();
+			if (cv) up(e, m, g);
+		};
+		document.addEventListener('pointermove', guarded);
 		document.addEventListener('pointerup', end);
+		document.addEventListener('pointercancel', stop);
+		stopTracking = stop;
 	}
 
 	function down(e: PointerEvent) {
@@ -231,8 +260,6 @@
 				dropOn = groupUnder(m)?.dataset.g ?? looseUnder(m, ids)?.dataset.t ?? null;
 			},
 			(u) => {
-				ghost = null;
-				dropOn = null;
 				if (moved) dropTags(ids, u);
 			}
 		);
@@ -270,9 +297,8 @@
 				busy = true;
 				groupAt = { id, x: snap(Math.max(0, m.clientX - dx)), y: snap(Math.max(0, m.clientY - dy)) };
 			},
-			() => {
-				if (moved && groupAt) app.moveTagOnCanvas(id, groupAt.x, groupAt.y);
-				groupAt = null;
+			(_, __, at) => {
+				if (moved && at) app.moveTagOnCanvas(id, at.x, at.y);
 			}
 		);
 	}
@@ -303,9 +329,8 @@
 				}
 				sel = [...next];
 			},
-			() => {
-				if (!marq) sel = base;
-				marq = null;
+			(_, box) => {
+				if (!box) sel = base;
 			}
 		);
 	}

@@ -189,8 +189,39 @@ test.describe('tag canvas (desktop)', () => {
 		await bar(page).getByRole('button', { name: 'Tidy' }).click();
 		await expectNoOverlaps(page);
 		await expect.poll(async () => (await box(t(page, 'a'))).x).not.toBe(before.x);
+		const tidied = await box(t(page, 'a'));
+		await bar(page).getByRole('button', { name: 'Tidy' }).click();
+		expect((await box(t(page, 'a'))).x).toBe(tidied.x);
 		await bar(page).getByRole('button', { name: 'Undo' }).click();
 		await expect.poll(async () => (await box(t(page, 'a'))).x).toBe(before.x);
+		await expect(bar(page).getByRole('button', { name: 'Undo' })).toBeDisabled();
+	});
+
+	test('Esc in the middle of a drag leaves cleanly', async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (e) => errors.push(e.message));
+		for (const from of [t(page, 'home'), g(page, 'illuminate'), null]) {
+			const a = from ? await mid(from) : { x: 1000, y: 600 };
+			await page.mouse.move(a.x, a.y);
+			await page.mouse.down();
+			await page.mouse.move(a.x + 60, a.y + 40, { steps: 5 });
+			await page.keyboard.press('Escape');
+			await expect(cv(page)).toHaveCount(0);
+			await page.mouse.up();
+			await page.locator('[data-tabbar]').getByRole('button', { name: 'Tags' }).click();
+			await cv(page).waitFor();
+		}
+		await expect(page.locator('.cv-ghost')).toHaveCount(0);
+		await expect(bar(page).getByRole('button', { name: 'Undo' })).toBeDisabled();
+		expect(errors).toEqual([]);
+	});
+
+	test('Enter on a focused inspector button presses it, without renaming', async ({ page }) => {
+		await t(page, 'home').click();
+		await insp(page).getByRole('button', { name: 'red' }).focus();
+		await page.keyboard.press('Enter');
+		await expect(t(page, 'home')).toHaveAttribute('style', /--t-red/);
+		await expect(nameField(page)).toHaveCount(0);
 	});
 
 	test('undo and redo buttons', async ({ page }) => {
@@ -326,6 +357,18 @@ test.describe('tag editor (phone)', () => {
 		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await expect(sheet(page)).toHaveCount(0);
 		await expect(page.locator('[data-tp]')).toHaveCount(count);
+	});
+
+	test('a new tag recolored, then left unnamed, cannot come back', async ({ page }) => {
+		const count = await page.locator('[data-tp]').count();
+		await bub(page, '@new').tap();
+		await sheet(page).getByRole('button', { name: 'red' }).tap();
+		await expect(page.locator('.toast')).toBeVisible();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await expect(page.locator('[data-tp]')).toHaveCount(count);
+		await expect(page.locator('.toast')).toHaveCount(0);
+		await expect(page.locator('.bar').getByRole('button', { name: 'Undo' })).toBeDisabled();
+		await expect(page.locator('.bar').getByRole('button', { name: 'Redo' })).toBeDisabled();
 	});
 
 	test('+ Group makes a group named in the sheet', async ({ page }) => {

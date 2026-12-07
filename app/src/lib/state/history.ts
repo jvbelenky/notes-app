@@ -64,6 +64,22 @@ export function createHistory(limit = 200) {
       if (s) version++;
       return s ?? null;
     },
+    /**
+     * Forgets every change after the first `depth`, and anything redoable;
+     * returns the state from before the earliest one forgotten.
+     */
+    dropTo(depth: number): Snapshot | null {
+      if (past.length <= depth) return null;
+      const s = past[Math.max(0, depth)];
+      past.length = Math.max(0, depth);
+      future = [];
+      version++;
+      return s;
+    },
+    /** How many changes there are to undo. */
+    get depth() {
+      return past.length;
+    },
     /** Bumps on every record, undo and redo. */
     get version() {
       return version;
