@@ -133,6 +133,15 @@ test.describe('tag bubbles', () => {
 		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
 	});
 
+	test('Ctrl+N closes the bubbles and focuses a new note', async ({ page }) => {
+		await open(page, 'tap');
+		await page.keyboard.press('Control+n');
+		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
+		const ed = page.getByRole('textbox', { name: 'Note', exact: true });
+		await expect(ed).toBeFocused();
+		await expect(ed).toHaveValue('');
+	});
+
 	test('drag mode: dropping on a bubble tags and closes; hot class while over', async ({
 		page
 	}) => {

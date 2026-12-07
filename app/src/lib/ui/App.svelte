@@ -124,7 +124,10 @@
 		};
 	});
 	$effect(() => {
-		const close = () => (settingsOpen = false);
+		const close = () => {
+			settingsOpen = false;
+			tagSpace = null;
+		};
 		window.addEventListener('notes:closepops', close);
 		return () => window.removeEventListener('notes:closepops', close);
 	});

@@ -103,6 +103,11 @@ export function inText(ms: number): string {
 	return unit(Math.round(d / 30), 'month');
 }
 
+/** The Trash countdown: "gone in 1 day", "gone in 12 days". */
+export function goneText(days: number): string {
+	return `gone in ${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
 export function counts(text: string): string {
 	const w = text.split(/\s+/).filter(Boolean).length;
 	const c = text.length;

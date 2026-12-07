@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
-	import { leaveCurrent, openNote, toggleArchive } from './noteActions';
+	import { goneText, leaveCurrent, openNote, toggleArchive } from './noteActions';
 	import { formatDate } from '../model/date';
 	import { goneInDays, placeOf } from '../model/lifecycle';
 	import { snippet } from '../model/search';
@@ -106,8 +106,7 @@
 				{#if p}<span class="sub">{p.name} /</span>{/if}{t.name}
 			</span>
 		{/each}
-		{#if place === 'trashed'}<span class="exp">gone in {gone} {gone === 1 ? 'day' : 'days'}</span
-			>{/if}
+		{#if place === 'trashed'}<span class="exp">{goneText(gone)}</span>{/if}
 	</div>
 	{#if now}
 		<span class="nacts">

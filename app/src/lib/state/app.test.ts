@@ -60,6 +60,35 @@ describe('AppState', () => {
 		expect(app.createNote().id).not.toBe(a.id);
 	});
 
+	it('a reused blank note is new again, on top of the Stream', async () => {
+		const app = await setup();
+		const blank = app.createNote();
+		const tag = app.addTag({ name: 'work' });
+		app.toggleTag(blank.id, tag.id);
+		app.answer(blank.id, 'snooze');
+		app.editContent(blank.id, { content: 'for now' });
+		t += 1000;
+		const other = app.createNote();
+		app.editContent(other.id, { content: 'other' });
+		app.editContent(blank.id, { content: '' });
+		t += 1000;
+		const reused = app.createNote();
+		expect(reused.id).toBe(blank.id);
+		expect(reused).toMatchObject({
+			order: t,
+			createdAt: t,
+			editedAt: t,
+			tags: [],
+			triage: 'new',
+			triageDue: 0,
+			snoozeStep: 0
+		});
+		expect(reused.order).toBeGreaterThan(other.order);
+		expect(reused.fieldTimes.order).toBe(t);
+		while (app.undo());
+		expect(app.notes.find((n) => n.id === blank.id)!.order).toBe(t);
+	});
+
 	it('answer snooze sets fieldTimes and a ladder toast', async () => {
 		const app = await setup();
 		const n = app.createNote();

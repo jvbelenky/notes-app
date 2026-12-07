@@ -3,7 +3,7 @@
 	import { ICON } from './icons';
 	import TagMenu from './TagMenu.svelte';
 	import NoteMenu from './NoteMenu.svelte';
-	import { inText } from './noteActions';
+	import { goneText, inText } from './noteActions';
 	import { formatDate } from '../model/date';
 	import { goneInDays, placeOf } from '../model/lifecycle';
 	import { cssColor } from '../model/tags';
@@ -66,7 +66,7 @@
 		<span class="pills">
 			{#if place === 'archived'}<span class="tag arch">Archived</span>
 			{:else if place === 'trashed'}<span class="tag arch"
-					>Trash · gone in {goneInDays(note, Date.now())} days</span
+					>Trash · {goneText(goneInDays(note, Date.now()))}</span
 				>{/if}
 			{#each pills as t (t.id)}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span
 				>{/each}

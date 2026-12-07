@@ -76,6 +76,10 @@ export function createHistory(limit = 200) {
 			version++;
 			return s;
 		},
+		/** Forgets a note's organising state in every step, so undo and redo leave it alone. */
+		forget(id: string) {
+			for (const s of [...past, ...future]) delete s.notes[id];
+		},
 		/** Forgets anything redoable. */
 		clearRedo() {
 			if (future.length === 0) return;

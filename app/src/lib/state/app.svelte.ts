@@ -84,11 +84,18 @@ export class AppState {
 
 	createNote(): Note {
 		let n = this.notes.find((x) => life.placeOf(x) === 'live' && life.isBlank(x));
-		if (!n) {
+		if (n) {
+			// a reused blank note is new again: on top of the Stream, untagged, fresh to triage
+			const now = this.now();
+			const fieldTimes = { ...n.fieldTimes };
+			for (const k of META_FIELDS) fieldTimes[k as MetaField] = now;
+			Object.assign(n, { ...newNote(n.id, now), fieldTimes });
+			this.history.forget(n.id);
+		} else {
 			this.notes.push(newNote(crypto.randomUUID(), this.now()));
 			n = this.notes[this.notes.length - 1];
-			this.saveNote(n);
 		}
+		this.saveNote(n);
 		this.setUi('currentId', n.id);
 		return n;
 	}

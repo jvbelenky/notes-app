@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { counts, inText, noteOnScreen, snoozeAt, snoozePresets } from './noteActions';
+import { counts, goneText, inText, noteOnScreen, snoozeAt, snoozePresets } from './noteActions';
 
 describe('snoozePresets', () => {
 	it('tomorrow, next Monday and next month at 9:00 local', () => {
@@ -52,5 +52,12 @@ describe('noteOnScreen', () => {
 		expect(noteOnScreen('list', true)).toBe(false);
 		expect(noteOnScreen('triage', false)).toBe(false);
 		expect(noteOnScreen('tags', true)).toBe(false);
+	});
+});
+
+describe('goneText', () => {
+	it('is singular on the last day', () => {
+		expect(goneText(1)).toBe('gone in 1 day');
+		expect(goneText(30)).toBe('gone in 30 days');
 	});
 });

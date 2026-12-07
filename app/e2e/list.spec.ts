@@ -371,6 +371,10 @@ test.describe('list follow-ups', () => {
 		await rail(page).getByRole('button', { name: 'Trash', exact: true }).click();
 		await expect(row(page, 't1')).toContainText('gone in 1 day');
 		await expect(row(page, 't1')).not.toContainText('1 days');
+		await row(page, 't1').click();
+		const pill = page.getByRole('button', { name: 'Note tags' });
+		await expect(pill).toContainText('Trash · gone in 1 day');
+		await expect(pill).not.toContainText('1 days');
 	});
 
 	test('typing in the editor updates an untitled row', async ({ page }) => {
