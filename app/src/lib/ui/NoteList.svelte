@@ -24,16 +24,28 @@
 	let focused = $state(false);
 	let filterTag = $state<string | null>(null);
 	let renamingId = $state<string | null>(null);
+	let renamingTag = $state<string | null>(null);
+	let freshTag: string | null = null;
+	let tick = $state(Date.now());
 	let root: HTMLElement;
+
+	$effect(() => {
+		const id = setInterval(() => (tick = Date.now()), 60_000);
+		return () => clearInterval(id);
+	});
+	$effect(() => {
+		if (filterTag && !app.tags.some((t) => t.id === filterTag)) filterTag = null;
+	});
 
 	const view = $derived(app.ui.view);
 	const archive = $derived(view === 'archive');
 	const trash = $derived(view === 'trash');
 	const place = $derived(archive ? 'archived' : trash ? 'trashed' : 'live');
-	const filtering = $derived(!trash && (query.trim() !== '' || filterTag !== null));
+	const tagFilter = $derived(!trash && filterTag && app.tags.some((t) => t.id === filterTag) ? filterTag : null);
+	const filtering = $derived(!trash && (query.trim() !== '' || tagFilter !== null));
 	const flat = $derived(trash || filtering || app.ui.listView === 'recent');
 	const tagIds = $derived(
-		filterTag ? [filterTag, ...childrenOf(app.tags, filterTag).map((c) => c.id)] : undefined
+		tagFilter ? [tagFilter, ...childrenOf(app.tags, tagFilter).map((c) => c.id)] : undefined
 	);
 	const pool = $derived(listNotes(app.notes, { place }));
 	const found = $derived(search(app.notes, app.tags, query));
@@ -41,7 +53,7 @@
 	const nowNotes = $derived(
 		showNow ? pool.filter((n) => n.triage === 'now').sort(byEdited) : []
 	);
-	const due = $derived(view === 'notes' && !filtering && app.notes.some((n) => isDue(n, Date.now())));
+	const due = $derived(view === 'notes' && !filtering && app.notes.some((n) => isDue(n, tick)));
 
 	const shown = $derived.by(() => {
 		let list = listNotes(app.notes, { place, tagIds });
@@ -59,7 +71,10 @@
 					.sort(byEdited)
 			: []
 	);
-	const filterName = $derived(app.tags.find((t) => t.id === filterTag));
+	const streamHas = $derived(
+		pool.some((n) => !n.tags.some((id) => app.tags.some((t) => t.id === id)))
+	);
+	const filterName = $derived(app.tags.find((t) => t.id === tagFilter));
 	const empty = $derived(
 		trash ? 'Trash is empty' : archive && !filtering ? 'Archive is empty' : filtering ? 'No matches' : 'No notes'
 	);
@@ -69,6 +84,19 @@
 		renamingId = null;
 		const n = app.notes.find((x) => x.id === id);
 		if (n && title !== null && title !== n.title) app.editContent(id, { title });
+	}
+
+	function newProject() {
+		const t = app.addTag({ name: '' });
+		freshTag = renamingTag = t.id;
+	}
+	function ontagrenamed(id: string, name: string | null) {
+		const fresh = id === freshTag;
+		renamingTag = freshTag = null;
+		const t = app.tags.find((x) => x.id === id);
+		if (!t) return;
+		if (fresh && !name) app.deleteTags([id]);
+		else if (name && name !== t.name) app.renameTag(id, name);
 	}
 
 	$effect(() => {
@@ -173,10 +201,20 @@
 			<div class="empty">{empty}</div>
 		{/if}
 	{:else}
-		<ProjectBlob tag={STREAM} stream notes={pool} {archive} {renamingId} {onrename} {onrenamed} />
-		<div class="sec">Projects</div>
+		{#if !archive || streamHas}
+			<ProjectBlob tag={STREAM} stream notes={pool} {archive} {renamingId} {onrename} {onrenamed} />
+		{/if}
+		<div class="sec">
+			Projects
+			{#if !archive}
+				<span class="sec-acts">
+					<button class="icon-btn" title="Edit tags" aria-label="Edit tags" onclick={() => app.setUi('screen', 'tags')}>{@html ICON.shapes}</button>
+					<button class="icon-btn" title="New project" aria-label="New project" onclick={newProject}>{@html ICON.plus}</button>
+				</span>
+			{/if}
+		</div>
 		{#each topTags(app.tags) as t (t.id)}
-			<ProjectBlob tag={t} notes={pool} {archive} {renamingId} {onrename} {onrenamed} />
+			<ProjectBlob tag={t} notes={pool} {archive} {renamingId} {onrename} {onrenamed} {renamingTag} {ontagrenamed} />
 		{/each}
 	{/if}
 	{#if archive && !filtering}
@@ -306,6 +344,17 @@
 		color: var(--muted);
 		font-weight: 600;
 		user-select: none;
+	}
+	.sec-acts {
+		margin-left: auto;
+		display: flex;
+	}
+	.sec-acts :global(.icon-btn) {
+		padding: 3px;
+	}
+	.sec-acts :global(svg.i) {
+		width: 14px;
+		height: 14px;
 	}
 	.empty {
 		color: var(--muted);

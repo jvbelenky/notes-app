@@ -13,7 +13,9 @@
 		archive,
 		renamingId,
 		onrename,
-		onrenamed
+		onrenamed,
+		renamingTag = null,
+		ontagrenamed = () => {}
 	}: {
 		tag: Tag;
 		stream?: boolean;
@@ -22,7 +24,21 @@
 		renamingId: string | null;
 		onrename: (id: string) => void;
 		onrenamed: (id: string, title: string | null) => void;
+		renamingTag?: string | null;
+		ontagrenamed?: (id: string, name: string | null) => void;
 	} = $props();
+
+	let done = false;
+	function field(el: HTMLInputElement) {
+		done = false;
+		el.focus();
+		el.select();
+	}
+	function finish(el: HTMLInputElement, save: boolean) {
+		if (done) return;
+		done = true;
+		ontagrenamed(tag.id, save ? el.value.trim() : null);
+	}
 
 	const has = (t: Tag): boolean =>
 		notes.some((n) => n.tags.includes(t.id)) || childrenOf(app.tags, t.id).some(has);
@@ -53,11 +69,26 @@
 			onclick={toggle}
 			onkeydown={(e) => e.key === 'Enter' && toggle()}
 		>
-			<span class="pname">{tag.name}</span>
+			{#if renamingTag === tag.id}
+				<input
+					aria-label="Project name"
+					value={tag.name}
+					use:field
+					onclick={(e) => e.stopPropagation()}
+					onkeydown={(e) => {
+						e.stopPropagation();
+						if (e.key === 'Enter') finish(e.currentTarget, true);
+						if (e.key === 'Escape') finish(e.currentTarget, false);
+					}}
+					onblur={(e) => finish(e.currentTarget, true)}
+				/>
+			{:else}
+				<span class="pname">{tag.name}</span>
+			{/if}
 		</div>
 		{#if open}
 			{#each stream ? [] : childrenOf(app.tags, tag.id) as c (c.id)}
-				<ProjectBlob tag={c} {notes} {archive} {renamingId} {onrename} {onrenamed} />
+				<ProjectBlob tag={c} {notes} {archive} {renamingId} {onrename} {onrenamed} {renamingTag} {ontagrenamed} />
 			{/each}
 			{#each own as n (n.id)}
 				<NoteRow
@@ -107,6 +138,16 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	.proj input {
+		flex: 1;
+		min-width: 0;
+		font-size: 13px;
+		font-weight: 600;
+		border: 1px solid var(--c);
+		border-radius: 5px;
+		padding: 0 5px;
+		background: var(--bg);
 	}
 	:global(.compact) .proj {
 		padding-top: 2px;

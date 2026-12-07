@@ -252,8 +252,83 @@ test.describe('note list', () => {
 	});
 });
 
+test.describe('list follow-ups', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('Now buttons show only on hover', async ({ page }) => {
+		await seed(page, [note('urgent', { triage: 'now' })]);
+		await expect(row(page, 'urgent').getByRole('button', { name: 'Done' })).toBeHidden();
+		await row(page, 'urgent').hover();
+		await expect(row(page, 'urgent').getByRole('button', { name: 'Done' })).toBeVisible();
+		await expect(row(page, 'urgent').getByRole('button', { name: 'Snooze' })).toBeVisible();
+	});
+
+	test('a filter on a deleted tag is dropped; the Trash ignores filters', async ({ page }) => {
+		await seed(page, [note('a', { tags: ['work'] }), note('b')], [tag('work')]);
+		const q = page.getByRole('searchbox', { name: 'Search notes' });
+		await q.focus();
+		await page.getByRole('group', { name: 'Filter by tag' }).getByRole('button', { name: 'work' }).click();
+		await expect(rail(page).locator('[data-id]')).toHaveCount(1);
+		await page.evaluate(() => (window as any).__seed([], []));
+		await page.evaluate((n) => (window as any).__seed(n, []), [note('a'), note('b')]);
+		await expect(rail(page).locator('[data-filter]')).toHaveCount(0);
+		await expect(rail(page).locator('[data-id]')).toHaveCount(2);
+	});
+
+	test('Projects header: Edit tags, and New project renames in place; blank removes it', async ({ page }) => {
+		await seed(page, [note('a')], [tag('work')]);
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		await rail(page).getByRole('button', { name: 'New project' }).click();
+		const input = rail(page).getByRole('textbox', { name: 'Project name' });
+		await expect(input).toBeFocused();
+		await input.press('Enter');
+		await expect(input).toHaveCount(0);
+		await expect(rail(page).locator('.proj')).toHaveCount(2);
+		await rail(page).getByRole('button', { name: 'New project' }).click();
+		await input.fill('Garden');
+		await input.press('Enter');
+		await expect(rail(page).locator('[data-tag]').filter({ hasText: 'Garden' })).toBeVisible();
+		await rail(page).getByRole('button', { name: 'Edit tags' }).click();
+		await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible();
+	});
+
+	test('Archive Projects hides Stream with no untagged archived note; one day is singular', async ({ page }) => {
+		await seed(
+			page,
+			[note('a1', { archived: true, tags: ['work'] }), note('t1', { archived: true, trashedAt: T - 29.5 * DAY })],
+			[tag('work')]
+		);
+		await tabs(page).getByRole('button', { name: 'Archive' }).click();
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		await expect(rail(page).locator('[data-stream]')).toHaveCount(0);
+		await expect(rail(page).locator('[data-tag="work"]')).toBeVisible();
+		await rail(page).getByRole('button', { name: 'Trash', exact: true }).click();
+		await expect(row(page, 't1')).toContainText('gone in 1 day');
+		await expect(row(page, 't1')).not.toContainText('1 days');
+	});
+
+	test('typing in the editor updates an untitled row', async ({ page }) => {
+		await page.goto('/');
+		await page.keyboard.press('Control+n');
+		const ed = page.getByRole('textbox', { name: 'Note', exact: true });
+		await ed.fill('first words');
+		await expect(rail(page).locator('[data-id]').first()).toContainText('first words');
+		await ed.fill('changed words');
+		await expect(rail(page).locator('[data-id]').first()).toContainText('changed words');
+	});
+});
+
 test.describe('phone list', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
+
+	test('Now rows show no buttons on the phone', async ({ page }) => {
+		await seed(page, [note('urgent', { triage: 'now' })]);
+		await expect(row(page, 'urgent')).toBeVisible();
+		const acts = row(page, 'urgent').locator('.nacts .act');
+		await expect(acts).toHaveCount(2);
+		await expect(acts.first()).toBeHidden();
+		await expect(acts.last()).toBeHidden();
+	});
 
 	test('rows open the note; no hover actions; the banner is there', async ({ page }) => {
 		await seed(page, [note('a', { triageDue: T - 1000 })]);

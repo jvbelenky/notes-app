@@ -27,6 +27,7 @@
 	} = $props();
 
 	const place = $derived(placeOf(note));
+	const gone = $derived(goneInDays(note, Date.now()));
 	const first = $derived(inBlob ? undefined : app.tags.find((t) => t.id === note.tags[0]));
 	const bubbles = $derived(
 		inBlob ? [] : note.tags.flatMap((id) => app.tags.filter((t) => t.id === id))
@@ -100,7 +101,7 @@
 				{#if p}<span class="sub">{p.name} /</span>{/if}{t.name}
 			</span>
 		{/each}
-		{#if place === 'trashed'}<span class="exp">gone in {goneInDays(note, Date.now())} days</span>{/if}
+		{#if place === 'trashed'}<span class="exp">gone in {gone} {gone === 1 ? 'day' : 'days'}</span>{/if}
 	</div>
 	{#if now}
 		<span class="nacts">
@@ -258,6 +259,9 @@
 		display: none;
 	}
 	.nacts {
+		display: none;
+	}
+	.now-row:hover .nacts {
 		display: flex;
 	}
 	.item[aria-current='true'] .acts {
@@ -270,10 +274,12 @@
 		display: flex;
 	}
 	.item:hover .s,
-	.item:hover .m,
-	.now-row .s,
-	.now-row .m {
+	.item:hover .m {
 		padding-right: 78px;
+	}
+	.now-row:hover .s,
+	.now-row:hover .m {
+		padding-right: 60px;
 	}
 	.act {
 		border: 0;
@@ -312,9 +318,30 @@
 	:global(.compact) .s {
 		font-size: 12.5px;
 	}
+	@media (pointer: coarse) {
+		.nacts {
+			display: flex;
+		}
+		.now-row .s,
+		.now-row .m {
+			padding-right: 84px;
+		}
+		.nacts .act {
+			padding: 9px;
+		}
+		.nacts .act :global(svg.i) {
+			width: 17px;
+			height: 17px;
+		}
+	}
 	@media (max-width: 700px) {
-		.acts {
+		.acts,
+		.nacts {
 			display: none !important;
+		}
+		.now-row .s,
+		.now-row .m {
+			padding-right: 0 !important;
 		}
 		.item:not(.now-row):hover .s,
 		.item:not(.now-row):hover .m {
