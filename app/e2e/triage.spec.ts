@@ -57,6 +57,29 @@ async function center(page: Page) {
 	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
+/** The note as saved. */
+async function stored(page: Page, id: string): Promise<{ triageDue: number; snoozeStep: number }> {
+	return page.evaluate(
+		(id) =>
+			new Promise((resolve, reject) => {
+				const open = indexedDB.open('notes');
+				open.onerror = () => reject(open.error);
+				open.onsuccess = () => {
+					const get = open.result.transaction('notes').objectStore('notes').get(id);
+					get.onsuccess = () => resolve(get.result);
+				};
+			}),
+		id
+	);
+}
+
+/** Snoozed exactly once from the first rung: back in 3 days. */
+async function expectSnoozedOnce(page: Page, id: string) {
+	await expect.poll(async () => (await stored(page, id)).snoozeStep).toBe(1);
+	const due = (await stored(page, id)).triageDue;
+	expect(Math.abs(due - (Date.now() + 3 * DAY))).toBeLessThan(60_000);
+}
+
 async function archivedCount(page: Page) {
 	await page.keyboard.press('Escape');
 	await tabs(page).getByRole('button', { name: 'Archive' }).click();
@@ -97,6 +120,7 @@ test.describe('triage, desktop', () => {
 		await page.keyboard.press('ArrowLeft');
 		await expect(toast(page)).toContainText('Snoozed · 3 days');
 		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		await expectSnoozedOnce(page, 'a');
 
 		await page.keyboard.press(' ');
 		await expect(front(page)).toHaveAttribute('data-id', 'c');
@@ -121,6 +145,40 @@ test.describe('triage, desktop', () => {
 		await page.waitForTimeout(600);
 		await expect(front(page)).toHaveAttribute('data-id', 'b');
 		expect(await archivedCount(page)).toBe(1);
+	});
+
+	test('leaving and coming back while a card is leaving still answers it once', async ({ page }) => {
+		await openTriage(page, dueNotes(['a']));
+		await page.keyboard.press('ArrowLeft');
+		await page.keyboard.press('Escape');
+		await tabs(page).getByRole('button', { name: 'Triage' }).click();
+		await expect(end(page)).toBeVisible();
+		await page.keyboard.press('ArrowLeft');
+		await expect(end(page)).toHaveCount(0);
+		await expectSnoozedOnce(page, 'a');
+	});
+
+	test('a card held when a key answers it does not carry into the bubbles', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b']));
+		const c = await center(page);
+		await page.mouse.move(c.x, c.y);
+		await page.mouse.down();
+		await page.mouse.move(c.x, c.y - 40, { steps: 4 });
+		await page.keyboard.press('ArrowDown');
+		await page.mouse.move(c.x, c.y - 200, { steps: 8 });
+		await page.mouse.up();
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
+		await expect(page.locator('.ts-chip')).toHaveCount(0);
+		expect(await archivedCount(page)).toBe(1);
+	});
+
+	test('Enter on a focused ‹ Notes presses it instead of opening the editor', async ({ page }) => {
+		await openTriage(page, dueNotes(['a']));
+		await leave(page).focus();
+		await page.keyboard.press('Enter');
+		await expect(front(page)).toHaveCount(0);
+		await expect(editor(page)).toHaveCount(0);
 	});
 
 	test('dragging shows the stamp, snaps back short of the line, a still press opens the editor', async ({ page }) => {
@@ -204,6 +262,11 @@ test.describe('triage, desktop', () => {
 		await openTriage(page, dueNotes(['a', 'b']));
 		const undo = page.locator('main').getByRole('button', { name: 'Undo' });
 		await expect(undo).toBeDisabled();
+		await front(page).click();
+		await expect(editor(page)).toBeVisible();
+		await expect(undo).toBeHidden();
+		await page.keyboard.press('Escape');
+		await expect(undo).toBeVisible();
 		await page.keyboard.press('ArrowDown');
 		await expect(front(page)).toHaveAttribute('data-id', 'b');
 		await undo.click();
@@ -226,6 +289,20 @@ test.describe('triage, phone', () => {
 
 		await page.evaluate((n) => (window as any).__seed(n, []), dueNotes(['a']));
 		await page.reload();
+		await expect(front(page)).toBeVisible();
+		await expect(rail(page)).toBeHidden();
+	});
+
+	test('coming back to the app with something due lands on triage', async ({ page }) => {
+		await seed(page, [note('x')]);
+		await page.reload();
+		await expect(rail(page)).toBeVisible();
+		await page.evaluate((n) => (window as any).__seed(n, []), dueNotes(['a']));
+		await expect(front(page)).toHaveCount(0);
+		await page.evaluate(() => {
+			Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+			document.dispatchEvent(new Event('visibilitychange'));
+		});
 		await expect(front(page)).toBeVisible();
 		await expect(rail(page)).toBeHidden();
 	});

@@ -25,6 +25,8 @@
 	} = $props();
 
 	const DAY = 24 * 3600_000;
+	/** The exit transition; the card has left once it ends. */
+	const LEAVE_MS = 210;
 	function agoText(t: number): string {
 		const d = Math.floor((Date.now() - t) / DAY);
 		if (d < 1) return 'today';
@@ -57,18 +59,23 @@
 		onfate?.(fate && s > 0.15 ? fate : null);
 	}
 
+	let timers: ReturnType<typeof setTimeout>[] = [];
+	$effect(() => () => {
+		timers.forEach(clearTimeout);
+		// destroyed mid-carry: the bubbles lose their chip
+		if (press?.tagging) chip(0, 0, 'cancel');
+	});
+
 	/** Shows the stamp, then sends the card off; resolves once it has left (~370 ms from a key). */
 	export function fly(d: Dir, dragged: boolean): Promise<void> {
 		show(d, 1);
-		return new Promise((done) =>
-			setTimeout(
-				() => {
-					leaving = d;
-					setTimeout(done, 210);
-				},
-				dragged ? 0 : 160
-			)
-		);
+		return new Promise((done) => {
+			const exit = () => {
+				leaving = d;
+				timers.push(setTimeout(done, LEAVE_MS));
+			};
+			timers.push(setTimeout(exit, dragged ? 0 : 160));
+		});
 	}
 
 	function down(e: PointerEvent) {
@@ -84,6 +91,7 @@
 			chip(e.clientX, e.clientY, 'move');
 			return;
 		}
+		if (locked) return; // a key or button answered while the card was held
 		dx = e.clientX - p.x0;
 		dy = e.clientY - p.y0;
 		const dist = Math.hypot(dx, dy);
@@ -118,6 +126,7 @@
 			return;
 		}
 		const d = dirOf(dx, dy);
+		if (locked) return;
 		if (!cancel && p.far < TAP_PX) {
 			dx = dy = 0;
 			ontap?.();
@@ -209,8 +218,8 @@
 	}
 	.tri-card.leaving {
 		transition:
-			transform 0.24s ease-in,
-			opacity 0.24s ease-in;
+			transform 0.21s ease-in,
+			opacity 0.21s ease-in;
 		opacity: 0;
 	}
 	.tc-top,

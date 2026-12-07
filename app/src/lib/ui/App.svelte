@@ -145,7 +145,7 @@
 					{/if}
 					<span class="spacer"></span>
 					{#if app.ui.screen === 'triage'}
-						<button class="icon-btn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!app.canUndo} onclick={() => app.undo()}>
+						<button class="icon-btn undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!app.canUndo} onclick={() => app.undo()}>
 							{@html ICON.undo}
 						</button>
 					{/if}
@@ -287,6 +287,10 @@
 		gap: 6px;
 		padding: 8px 14px 8px 10px;
 		border-bottom: 1px solid var(--line);
+	}
+	/* the note stepped into from triage has its own Done; Undo waits for the stack */
+	.main:has(:global([data-triage-editor])) .undo {
+		visibility: hidden;
 	}
 	.empty {
 		margin: 0;

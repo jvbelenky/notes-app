@@ -33,6 +33,9 @@
 
 	let editing = $state<string | null>(null);
 	const edited = $derived(editing ? app.notes.find((n) => n.id === editing) : undefined);
+	$effect(() => {
+		if (editing && !edited) editing = null;
+	});
 	// one answer at a time, until the card has left
 	let busy = $state(false);
 	let hot = $state<Dir | null>(null);
@@ -41,17 +44,27 @@
 	const home = () => app.setUi('screen', 'list');
 	const tagOpen = () => !!document.querySelector('[data-tagspace]');
 
+	let pending: { id: string; d: Dir } | null = null;
+
 	function answer(d: Dir, dragged = false) {
 		const n = top;
 		if (busy || !n || !card || d === 'u') return;
 		busy = true;
-		void card.fly(d, dragged).then(() => {
-			skipped.delete(n.id);
-			app.answer(n.id, FATE[d].answer as 'now' | 'snooze' | 'letGo');
-			hot = null;
-			busy = false;
-		});
+		pending = { id: n.id, d };
+		void card.fly(d, dragged).then(commit);
 	}
+
+	function commit() {
+		if (!pending) return;
+		const { id, d } = pending;
+		pending = null;
+		skipped.delete(id);
+		app.answer(id, FATE[d].answer as 'now' | 'snooze' | 'letGo');
+		hot = null;
+		busy = false;
+	}
+	// leaving triage while a card is in flight answers it at once, so it can't be answered twice
+	$effect(() => commit);
 
 	function skip() {
 		if (busy || !top) return;
@@ -80,11 +93,13 @@
 
 	$effect(() =>
 		pushKeyLayer((e) => {
-			if (editing || e.ctrlKey || e.metaKey || e.altKey) return false;
+			if (edited || e.ctrlKey || e.metaKey || e.altKey) return false;
 			const t = e.target as HTMLElement | null;
 			if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return false;
 			const k = e.key;
 			if (!(k in KEYS)) return false;
+			// Enter and Space press a focused button on this screen (‹ Notes, Undo, Skip) as usual
+			if ((k === 'Enter' || k === ' ') && t?.closest('[data-main] button') && !t.closest('.tri-acts')) return false;
 			if (tagOpen()) {
 				if (k !== 'ArrowUp' && k !== 'Enter') return false;
 				chip(0, 0, 'cancel'); // closes the bubbles
