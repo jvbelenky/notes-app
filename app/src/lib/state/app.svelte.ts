@@ -461,8 +461,8 @@ export class AppState {
 	/** Fire-and-forget write; a failure shows its "Not saved" message. */
 	private write(op: (r: Repo) => Promise<void>): void {
 		if (!this.repo) return;
-		const p = op(this.repo).catch((err: Error) => {
-			this.toast = { text: err.message };
+		const p = op(this.repo).catch(() => {
+			this.toast = { text: 'Not saved' };
 		});
 		this.writes.add(p);
 		p.finally(() => this.writes.delete(p));

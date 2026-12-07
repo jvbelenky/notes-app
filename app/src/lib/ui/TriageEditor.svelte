@@ -38,7 +38,6 @@
 	</div>
 	<input
 		class="te-title"
-		placeholder="Title"
 		aria-label="Title"
 		autocomplete="off"
 		value={note.title}

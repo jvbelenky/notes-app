@@ -283,6 +283,14 @@ test.describe('triage, desktop', () => {
 		await expect(front(page)).toHaveCount(0);
 	});
 
+	test('the stepped-into note has a blank title field with no placeholder', async ({ page }) => {
+		await openTriage(page, dueNotes(['a']));
+		await front(page).click();
+		const title = editor(page).getByRole('textbox', { name: 'Title' });
+		await expect(title).toHaveValue('');
+		await expect(title).not.toHaveAttribute('placeholder');
+	});
+
 	test('Undo in the triage bar reverts the last answer', async ({ page }) => {
 		await openTriage(page, dueNotes(['a', 'b']));
 		const undo = page.locator('main').getByRole('button', { name: 'Undo' });

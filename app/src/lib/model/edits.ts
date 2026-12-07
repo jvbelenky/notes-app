@@ -5,7 +5,12 @@ export function contentEdit(
 	change: { content?: string; title?: string; type?: NoteType },
 	now: number
 ): Partial<Note> {
-	return { ...change, editedAt: now, snoozeStep: 0 };
+	return {
+		...change,
+		editedAt: now,
+		snoozeStep: 0,
+		fieldTimes: { ...n.fieldTimes, snoozeStep: now }
+	};
 }
 
 export function newNote(id: string, now: number): Note {

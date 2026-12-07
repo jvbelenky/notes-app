@@ -17,7 +17,7 @@ async function guard(write: () => Promise<unknown>): Promise<void> {
 	try {
 		await write();
 	} catch (cause) {
-		throw new Error('Not saved: ' + cause, { cause });
+		throw new Error('Not saved', { cause });
 	}
 }
 

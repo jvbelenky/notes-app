@@ -18,7 +18,7 @@ async function setup(repo?: Repo) {
 }
 
 function failingRepo(inner: Repo): Repo {
-	const fail = () => Promise.reject(new Error('Not saved: quota'));
+	const fail = () => Promise.reject(new Error('quota'));
 	return { ...inner, putNote: fail, putTag: fail, deleteTag: fail, putUi: fail };
 }
 
@@ -110,12 +110,12 @@ describe('AppState', () => {
 		expect(app.toast?.text).toBe('Done');
 	});
 
-	it('editContent never touches metadata fieldTimes', async () => {
+	it('editContent stamps only the snoozeStep reset in fieldTimes', async () => {
 		const app = await setup();
 		const n = app.createNote();
 		t += 10;
 		app.editContent(n.id, { content: 'hello', title: 'T' });
-		expect(app.notes[0].fieldTimes).toEqual({});
+		expect(app.notes[0].fieldTimes).toEqual({ snoozeStep: t });
 		expect(app.notes[0].editedAt).toBe(t);
 		expect(app.canUndo).toBe(false);
 	});
@@ -158,7 +158,7 @@ describe('AppState', () => {
 		app.editContent(n.id, { content: 'kept' });
 		await app.flush();
 		expect(app.notes[0].content).toBe('kept');
-		expect(app.toast?.text).toMatch(/^Not saved/);
+		expect(app.toast?.text).toBe('Not saved');
 	});
 
 	it('redo after undo reapplies', async () => {

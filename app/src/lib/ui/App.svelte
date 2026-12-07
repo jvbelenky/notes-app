@@ -51,13 +51,12 @@
 		document.addEventListener('visibilitychange', hide);
 		void openRepo()
 			.then((repo) => app.init(repo))
-			.catch((err: unknown) => {
-				app.toast = {
-					text: 'Not saved: ' + (err instanceof Error ? err.message : 'storage unavailable')
-				};
+			.catch(() => {
+				app.toast = { text: 'Not saved' };
 			})
 			.then(() => {
-				app.ui.railWidth = Math.max(180, Math.min(560, app.ui.railWidth));
+				const w = Math.max(180, Math.min(560, app.ui.railWidth));
+				if (w !== app.ui.railWidth) app.setUi('railWidth', w);
 				if (!isPhone()) resume();
 				else if (!toStack() && app.ui.screen === 'triage') app.setUi('screen', 'list');
 				ready = true;

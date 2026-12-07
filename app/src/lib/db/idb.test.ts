@@ -62,7 +62,7 @@ describe('idb repo', () => {
 		const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => {
 			throw new Error('disk full');
 		});
-		await expect(repo.putNote({ ...note, content: 'changed' })).rejects.toThrow(/Not saved/);
+		await expect(repo.putNote({ ...note, content: 'changed' })).rejects.toThrow(/^Not saved$/);
 		spy.mockRestore();
 		expect((await repo.loadAll()).notes[0].content).toBe('hello');
 	});
