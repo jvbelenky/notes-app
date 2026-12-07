@@ -24,10 +24,14 @@ const TAGS = [
 
 async function openTags(page: Page, tags: Seed[] = TAGS) {
 	await page.goto('/');
-	await page.locator('[data-tabbar]').waitFor();
+	await page.locator('[data-main]').waitFor({ state: 'attached' });
 	await page.waitForFunction(() => '__seed' in window);
 	await page.evaluate((t) => (window as any).__seed([], t), tags);
-	await page.locator('[data-tabbar]').getByRole('button', { name: 'Tags' }).click();
+	// a reload comes back to the tag editor, which covers the tab bar on the desktop
+	const title = page.locator('[data-main] .bar b', { hasText: 'Tags' });
+	if (!(await title.isVisible()))
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Tags' }).click();
+	await title.waitFor();
 }
 
 const box = async (l: Locator) => (await l.boundingBox())!;

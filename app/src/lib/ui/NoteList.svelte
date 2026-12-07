@@ -174,19 +174,40 @@
 	/>
 {/snippet}
 
+{#snippet hide()}
+	<button
+		class="icon-btn hide"
+		aria-label="Hide list"
+		title="Hide list (Ctrl+\)"
+		onclick={() => app.setUi('railHidden', true)}
+	>
+		{@html ICON.chevL}
+	</button>
+{/snippet}
+
 {#if !trash}
 	<div class="ctl">
-		<input
-			class="search"
-			type="search"
-			placeholder="Search"
-			aria-label="Search notes"
-			autocomplete="off"
-			bind:value={query}
-			onfocus={() => (focused = true)}
-			onblur={blurred}
-			bind:this={searchEl}
-		/>
+		<div class="row">
+			<input
+				class="search"
+				type="search"
+				placeholder="Search"
+				aria-label="Search notes"
+				autocomplete="off"
+				bind:value={query}
+				onfocus={() => (focused = true)}
+				onblur={blurred}
+				onkeydown={(e) => {
+					if (e.key !== 'Escape') return;
+					e.preventDefault();
+					e.stopPropagation();
+					focused = false;
+					searchEl?.blur();
+				}}
+				bind:this={searchEl}
+			/>
+			{@render hide()}
+		</div>
 		<div class="row">
 			<div class="viewseg seg" role="group" aria-label="List view">
 				{#each ['recent', 'projects'] as const as v}
@@ -257,6 +278,7 @@
 			<button class="tool" onclick={() => app.setUi('view', 'archive')}>&lsaquo; Archive</button>
 			<span class="grow"></span>
 			{#if pool.length}<button class="tool" onclick={() => app.emptyTrash()}>Empty</button>{/if}
+			{@render hide()}
 		</div>
 	{/if}
 	{#if due}
@@ -326,7 +348,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		padding: 0 8px 6px max(8px, env(safe-area-inset-left, 0px));
+		padding: 10px 8px 6px max(8px, env(safe-area-inset-left, 0px));
 	}
 	.row {
 		display: flex;
@@ -334,6 +356,7 @@
 		align-items: center;
 	}
 	.search {
+		flex: 1;
 		min-width: 0;
 		box-sizing: border-box;
 		background: var(--bg);
@@ -512,7 +535,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 4px 2px 8px;
+		padding: 10px 2px 8px;
 		font-size: 12px;
 		color: var(--muted);
 	}
@@ -525,6 +548,17 @@
 		border-radius: 6px;
 		padding: 3px 9px;
 		font-size: 12px;
+	}
+	@media (max-width: 700px) {
+		.ctl {
+			padding-top: 0;
+		}
+		.trash-head {
+			padding-top: 4px;
+		}
+		.hide {
+			display: none;
+		}
 	}
 	:global(.compact) .sec {
 		padding-top: 7px;

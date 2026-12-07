@@ -133,7 +133,6 @@
 	});
 
 	const toggleSettings = () => (settingsOpen = !settingsOpen);
-	const title = $derived(app.ui.screen === 'triage' ? 'Triage' : 'Tags');
 </script>
 
 {#if ready}
@@ -141,6 +140,7 @@
 		class="app"
 		class:rail-hidden={app.ui.railHidden}
 		class:show-main={app.ui.screen !== 'list'}
+		class:full={app.ui.screen === 'triage' || app.ui.screen === 'tags'}
 		style:--rail-w="{app.ui.railWidth}px"
 	>
 		<Rail onsettings={toggleSettings} />
@@ -154,16 +154,10 @@
 					>
 						&lsaquo; Notes <kbd>Esc</kbd>
 					</button>
-					<b>{title}</b>
-					{#if app.ui.railHidden}
-						<button
-							class="icon-btn show"
-							aria-label="Show list"
-							title="Show list (Ctrl+\)"
-							onclick={() => app.setUi('railHidden', false)}
-						>
-							{@html ICON.panel}
-						</button>
+					{#if app.ui.screen === 'triage'}
+						<span class="tri-title">{@html ICON.cards}<b>Triage</b></span>
+					{:else}
+						<b>Tags</b>
 					{/if}
 					{#if app.ui.screen === 'tags'}
 						<button class="tool" onclick={() => tagEditor?.newGroup()}>+ Group</button>
@@ -303,8 +297,12 @@
 	.app.rail-hidden {
 		grid-template-columns: minmax(0, 1fr);
 	}
-	.app.rail-hidden :global([data-rail]) {
+	.app.rail-hidden :global([data-rail]),
+	.app.full :global([data-rail]) {
 		display: none;
+	}
+	.app.full {
+		grid-template-columns: minmax(0, 1fr);
 	}
 	.main {
 		display: flex;
@@ -323,7 +321,7 @@
 		align-items: center;
 		gap: 8px;
 		padding: 7px 12px 7px 10px;
-		border: 0;
+		border: 1px solid var(--line);
 		border-radius: 9px;
 		font-size: 14px;
 		font-weight: 600;
@@ -332,9 +330,9 @@
 		margin-right: 6px;
 	}
 	.tool {
-		border: 0;
-		border-radius: 7px;
-		padding: 6px 10px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		padding: 4px 10px;
 		font-size: 13px;
 		font-weight: 600;
 		background: transparent;
@@ -358,9 +356,23 @@
 	.bar {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		padding: 8px 14px 8px 10px;
+		gap: 8px;
+		padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px
+			max(16px, env(safe-area-inset-left, 0px));
 		border-bottom: 1px solid var(--line);
+	}
+	.bar b {
+		font-size: 15px;
+		margin-right: 8px;
+	}
+	.tri-title {
+		display: inline-flex;
+		align-items: center;
+		gap: 9px;
+	}
+	.tri-title :global(svg.i) {
+		width: 20px;
+		height: 20px;
 	}
 	/* the note stepped into from triage has its own Done; Undo waits for the stack */
 	.main:has(:global([data-triage-editor])) .undo {
@@ -394,7 +406,8 @@
 	}
 	@media (max-width: 700px) {
 		.app,
-		.app.rail-hidden {
+		.app.rail-hidden,
+		.app.full {
 			grid-template-columns: 100%;
 		}
 		.app.rail-hidden :global([data-rail]) {
@@ -404,8 +417,7 @@
 			display: none;
 			padding-bottom: var(--tabh);
 		}
-		.leave,
-		.show {
+		.leave {
 			display: none;
 		}
 		.m-gear {

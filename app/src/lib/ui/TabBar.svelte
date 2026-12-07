@@ -7,9 +7,12 @@
 	let { onsettings }: { onsettings: () => void } = $props();
 
 	const ui = $derived(app.ui);
-	const notesOn = $derived(ui.screen === 'list' && ui.view === 'notes');
+	// the phone's note screen keeps the tab it was opened from
+	const notesOn = $derived((ui.screen === 'list' || ui.screen === 'note') && ui.view === 'notes');
 	const triageOn = $derived(ui.screen === 'triage');
-	const archiveOn = $derived(ui.screen === 'list' && ui.view === 'archive');
+	const archiveOn = $derived(
+		(ui.screen === 'list' && ui.view === 'archive') || (ui.screen === 'note' && ui.view !== 'notes')
+	);
 	const tagsOn = $derived(ui.screen === 'tags');
 
 	const toNotes = $derived(ui.view !== 'notes');
@@ -124,14 +127,16 @@
 	.desk-only {
 		display: contents;
 	}
-	:global(.rail-hidden) .tabbar {
+	:global(.rail-hidden) .tabbar,
+	:global(.full) .tabbar {
 		display: none;
 	}
 	@media (max-width: 700px) {
 		:global(:root) {
 			--tabh: calc(68px + env(safe-area-inset-bottom, 0px));
 		}
-		:global(.rail-hidden) .tabbar {
+		:global(.rail-hidden) .tabbar,
+		:global(.full) .tabbar {
 			display: flex;
 		}
 		.tabbar {

@@ -20,6 +20,16 @@
 	] as const;
 
 	let fmt = $state(app.ui.dateFormat);
+	let pop: HTMLElement;
+
+	// desktop: opens from the gear outward, over the note pane
+	$effect(() => {
+		const gear = document.querySelector<HTMLElement>('[data-tabbar] [data-settings-btn]');
+		if (!gear?.offsetParent || matchMedia('(max-width: 700px)').matches) return;
+		const r = gear.getBoundingClientRect();
+		pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
+		pop.style.bottom = innerHeight - r.top + 6 + 'px';
+	});
 	const preview = $derived(formatDate(Date.now(), app.ui.dateFormat));
 
 	$effect(() => {
@@ -40,7 +50,7 @@
 	});
 </script>
 
-<div class="pop" data-settings role="dialog" aria-label="Settings">
+<div class="pop" data-settings role="dialog" aria-label="Settings" bind:this={pop}>
 	<div class="tw">
 		<span>Theme</span>
 		<div class="seg">
@@ -100,7 +110,7 @@
 		border-radius: 8px;
 		box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
 		font-size: 13px;
-		width: 270px;
+		width: 296px;
 		max-height: calc(100% - 80px);
 		overflow: auto;
 		display: flex;
@@ -167,8 +177,9 @@
 	}
 	@media (max-width: 700px) {
 		.pop {
-			left: auto;
-			bottom: auto;
+			left: auto !important;
+			bottom: auto !important;
+			width: 270px;
 			right: 8px;
 			top: calc(48px + env(safe-area-inset-top, 0px));
 			max-height: calc(100% - 60px - var(--tabh));

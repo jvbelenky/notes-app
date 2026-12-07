@@ -52,14 +52,6 @@
 			<button class="icon-btn m-gear" aria-label="Settings" data-settings-btn onclick={onsettings}>
 				{@html ICON.gear}
 			</button>
-			<button
-				class="icon-btn hide"
-				aria-label="Hide list"
-				title="Hide list (Ctrl+\)"
-				onclick={() => app.setUi('railHidden', true)}
-			>
-				{@html ICON.panel}
-			</button>
 		</div>
 	</div>
 	<NoteList />
@@ -98,7 +90,7 @@
 		font-weight: 600;
 		font-size: 15px;
 	}
-	.m-gear {
+	.top {
 		display: none;
 	}
 	.split {
@@ -129,14 +121,11 @@
 		.rail {
 			border-right: 0;
 		}
-		.split,
-		.hide {
+		.split {
 			display: none;
 		}
-		.m-gear {
-			display: inline-flex;
-		}
 		.top {
+			display: block;
 			padding-right: max(8px, env(safe-area-inset-right, 0px));
 		}
 	}

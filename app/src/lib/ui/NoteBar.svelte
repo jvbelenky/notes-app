@@ -41,7 +41,7 @@
 			title="Show list (Ctrl+\)"
 			onclick={() => app.setUi('railHidden', false)}
 		>
-			{@html ICON.panel}
+			{@html ICON.chevR}
 		</button>
 	{/if}
 	{#key note.id}

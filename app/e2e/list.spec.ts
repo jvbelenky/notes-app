@@ -172,6 +172,19 @@ test.describe('note list', () => {
 		await expect(panel).toBeHidden();
 	});
 
+	test('Esc in the search box blurs it and closes the tag chips', async ({ page }) => {
+		await seed(page, [note('a', { content: 'lamp' })], [tag('work')]);
+		const q = page.getByRole('searchbox', { name: 'Search notes' });
+		const panel = page.getByRole('group', { name: 'Filter by tag' });
+		await q.fill('lamp');
+		await expect(panel).toBeVisible();
+		await q.press('Escape');
+		await expect(q).not.toBeFocused();
+		await expect(panel).toBeHidden();
+		await expect(q).toHaveValue('lamp');
+		await expect(rail(page)).toBeVisible();
+	});
+
 	test('the tag menu offers a group as a tag, its projects under it', async ({ page }) => {
 		await seed(
 			page,
