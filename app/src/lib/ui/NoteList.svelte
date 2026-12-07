@@ -24,6 +24,33 @@
 
 	let query = $state('');
 	let focused = $state(false);
+	let pressing = false;
+	let searchEl: HTMLInputElement;
+	$effect(() => {
+		const down = () => (pressing = true);
+		const up = () => (pressing = false);
+		window.addEventListener('pointerdown', down, true);
+		window.addEventListener('pointerup', up, true);
+		window.addEventListener('pointercancel', up, true);
+		return () => {
+			window.removeEventListener('pointerdown', down, true);
+			window.removeEventListener('pointerup', up, true);
+			window.removeEventListener('pointercancel', up, true);
+		};
+	});
+	/**
+	 * A press or tap that takes focus from search keeps the chips until its click
+	 * has landed, so the rows don't jump from under it. (A tap blurs after its pointerup.)
+	 */
+	function blurred() {
+		const hide = () =>
+			setTimeout(() => {
+				if (document.activeElement !== searchEl) focused = false;
+			});
+		if (!pressing) return hide();
+		window.addEventListener('pointerup', hide, { once: true });
+		window.addEventListener('pointercancel', hide, { once: true });
+	}
 	let filterTag = $state<string | null>(null);
 	let renamingId = $state<string | null>(null);
 	let renamingTag = $state<string | null>(null);
@@ -157,7 +184,8 @@
 			autocomplete="off"
 			bind:value={query}
 			onfocus={() => (focused = true)}
-			onblur={() => (focused = false)}
+			onblur={blurred}
+			bind:this={searchEl}
 		/>
 		<div class="row">
 			<div class="viewseg seg" role="group" aria-label="List view">

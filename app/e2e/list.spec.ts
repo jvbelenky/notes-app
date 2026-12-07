@@ -172,6 +172,23 @@ test.describe('note list', () => {
 		await expect(panel).toBeHidden();
 	});
 
+	test('a search result opens with one click while the tag chips show', async ({ page }) => {
+		await seed(
+			page,
+			[note('lamp', { content: 'lamp layout' }), note('other', { editedAt: T })],
+			[tag('work'), tag('home'), tag('lab')]
+		);
+		await row(page, 'other').click();
+		const q = page.getByRole('searchbox', { name: 'Search notes' });
+		await q.fill('lamp');
+		await expect(page.getByRole('group', { name: 'Filter by tag' })).toBeVisible();
+		await row(page, 'lamp').click();
+		await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue(
+			'lamp layout'
+		);
+		await expect(page.getByRole('group', { name: 'Filter by tag' })).toBeHidden();
+	});
+
 	test('Archive: Recent and Projects, empty projects hidden, Trash at the end, Empty clears it', async ({
 		page
 	}) => {
@@ -358,6 +375,16 @@ test.describe('phone list', () => {
 		await expect(acts).toHaveCount(2);
 		await expect(acts.first()).toBeHidden();
 		await expect(acts.last()).toBeHidden();
+	});
+
+	test('a tapped search result opens while the tag chips show', async ({ page }) => {
+		await seed(page, [note('lamp', { content: 'lamp layout' })], [tag('work'), tag('home')]);
+		await page.getByRole('searchbox', { name: 'Search notes' }).fill('lamp');
+		await expect(page.getByRole('group', { name: 'Filter by tag' })).toBeVisible();
+		await row(page, 'lamp').tap();
+		await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue(
+			'lamp layout'
+		);
 	});
 
 	test('rows open the note; no hover actions; the banner is there', async ({ page }) => {
