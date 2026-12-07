@@ -10,6 +10,13 @@
 	const archiveOn = $derived(ui.screen === 'list' && ui.view === 'archive');
 	const tagsOn = $derived(ui.screen === 'tags');
 
+	const toNotes = $derived(ui.view !== 'notes');
+
+	function archive() {
+		if (toNotes && !matchMedia('(max-width: 700px)').matches) go('list', 'notes');
+		else go('list', 'archive');
+	}
+
 	function go(screen: 'list' | 'triage' | 'tags', view?: 'notes' | 'archive') {
 		if (view) app.setUi('view', view);
 		app.setUi('screen', screen);
@@ -23,8 +30,13 @@
 	<button class="tab" aria-pressed={triageOn} onclick={() => go('triage')}>
 		{@html ICON.cards}<span>Triage</span>
 	</button>
-	<button class="tab" aria-pressed={archiveOn} onclick={() => go('list', 'archive')}>
-		{@html ICON.archive}<span>Archive</span>
+	<button class="tab" aria-pressed={archiveOn || (toNotes && ui.screen !== 'list')} onclick={archive}>
+		{#if toNotes}
+			<span class="desk-only">{@html ICON.restore}</span><span class="desk-only">Notes</span>
+			<span class="m-only">{@html ICON.archive}</span><span class="m-only">Archive</span>
+		{:else}
+			{@html ICON.archive}<span>Archive</span>
+		{/if}
 	</button>
 	<button class="tab tags" aria-pressed={tagsOn} onclick={() => go('tags')}>
 		{@html ICON.tag}<span>Tags</span>
@@ -76,8 +88,12 @@
 		background: var(--hover);
 		color: var(--fg);
 	}
-	.m-tab {
+	.m-tab,
+	.m-only {
 		display: none;
+	}
+	.desk-only {
+		display: contents;
 	}
 	:global(.rail-hidden) .tabbar {
 		display: none;
@@ -97,6 +113,12 @@
 		}
 		.m-tab {
 			display: flex;
+		}
+		.m-only {
+			display: contents;
+		}
+		.desk-only {
+			display: none;
 		}
 		.tab,
 		.tab.tags {

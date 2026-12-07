@@ -163,6 +163,7 @@
 			bottom: auto;
 			right: 8px;
 			top: calc(48px + env(safe-area-inset-top, 0px));
+			max-height: calc(100% - 60px - var(--tabh));
 		}
 	}
 </style>

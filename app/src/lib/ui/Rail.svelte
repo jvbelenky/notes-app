@@ -22,11 +22,13 @@
 				Math.max(MIN, Math.min(MAX, innerWidth * 0.6, m.clientX - left))
 			);
 		};
-		el.onpointerup = () => {
-			el.onpointermove = el.onpointerup = null;
+		const end = () => {
+			if (!dragging) return;
+			el.onpointermove = el.onpointerup = el.onpointercancel = el.onlostpointercapture = null;
 			dragging = false;
 			app.setUi('railWidth', app.ui.railWidth);
 		};
+		el.onpointerup = el.onpointercancel = el.onlostpointercapture = end;
 	}
 
 	const title = $derived(

@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { app } from '../state/app.svelte';
 	import { openRepo } from '../db/idb';
-	import { installShortcuts } from '../keys';
+	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { ICON } from './icons';
 	import Rail from './Rail.svelte';
 	import SettingsPop from './SettingsPop.svelte';
@@ -22,7 +22,13 @@
 		document.addEventListener('visibilitychange', hide);
 		void openRepo()
 			.then((repo) => app.init(repo))
-			.then(() => (ready = true));
+			.catch((err: unknown) => {
+				app.toast = { text: 'Not saved: ' + (err instanceof Error ? err.message : 'storage unavailable') };
+			})
+			.then(() => {
+				app.ui.railWidth = Math.max(180, Math.min(560, app.ui.railWidth));
+				ready = true;
+			});
 		return () => {
 			off();
 			removeEventListener('pagehide', flush);
@@ -35,6 +41,15 @@
 		if (app.ui.theme === 'system') root.removeAttribute('data-theme');
 		else root.setAttribute('data-theme', app.ui.theme);
 		root.style.setProperty('--note-size', app.ui.textSize + 'px');
+	});
+
+	$effect(() => {
+		if (!ready || app.ui.screen === 'list' || app.ui.screen === 'note') return;
+		return pushKeyLayer((e) => {
+			if (e.key !== 'Escape') return false;
+			app.setUi('screen', 'list');
+			return true;
+		});
 	});
 
 	const toggleSettings = () => (settingsOpen = !settingsOpen);
@@ -50,17 +65,27 @@
 	>
 		<Rail onsettings={toggleSettings} />
 		<main class="main" data-main>
-			{#if app.ui.railHidden}
+			{#if app.ui.railHidden || app.ui.screen !== 'list'}
 				<div class="bar">
-					<button class="icon-btn" aria-label="Show list" title="Show list (Ctrl+\)" onclick={() => app.setUi('railHidden', false)}>
-						{@html ICON.panel}
+					{#if app.ui.screen === 'triage' || app.ui.screen === 'tags'}
+						<button class="leave" aria-label="Back to notes" onclick={() => app.setUi('screen', 'list')}>
+							&lsaquo; Notes <kbd>Esc</kbd>
+						</button>
+						<b>{title}</b>
+					{/if}
+					{#if app.ui.railHidden}
+						<button class="icon-btn show" aria-label="Show list" title="Show list (Ctrl+\)" onclick={() => app.setUi('railHidden', false)}>
+							{@html ICON.panel}
+						</button>
+					{/if}
+					<span class="spacer"></span>
+					<button class="icon-btn m-gear" aria-label="Settings" data-settings-btn onclick={toggleSettings}>
+						{@html ICON.gear}
 					</button>
 				</div>
 			{/if}
 			{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
 				<textarea aria-label="Note"></textarea>
-			{:else}
-				<div class="bar"><b>{title}</b></div>
 			{/if}
 		</main>
 		<TabBar onsettings={toggleSettings} />
@@ -133,6 +158,37 @@
 		min-width: 0;
 		min-height: 0;
 	}
+	.spacer {
+		flex: 1;
+	}
+	.m-gear {
+		display: none;
+	}
+	.leave {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 7px 12px 7px 10px;
+		border: 0;
+		border-radius: 9px;
+		font-size: 14px;
+		font-weight: 600;
+		background: var(--panel);
+		color: var(--fg);
+		margin-right: 6px;
+	}
+	.leave:hover {
+		background: var(--hover);
+	}
+	.leave kbd {
+		font: inherit;
+		font-size: 11px;
+		font-weight: 500;
+		color: var(--muted);
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		padding: 0 5px;
+	}
 	.bar {
 		display: flex;
 		align-items: center;
@@ -158,6 +214,17 @@
 		}
 		.main {
 			display: none;
+			padding-bottom: var(--tabh);
+		}
+		.leave,
+		.show {
+			display: none;
+		}
+		.m-gear {
+			display: inline-flex;
+		}
+		.bar {
+			padding-top: calc(8px + env(safe-area-inset-top, 0px));
 		}
 		.app.show-main :global([data-rail]) {
 			display: none;

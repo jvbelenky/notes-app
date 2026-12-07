@@ -31,6 +31,28 @@ test.describe('desktop', () => {
 	});
 });
 
+test.describe('desktop navigation', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('Archive relabels to Notes and goes back', async ({ page }) => {
+		await page.goto('/');
+		const bar = page.locator('[data-tabbar]');
+		await bar.getByRole('button', { name: 'Archive' }).click();
+		await expect(bar.getByRole('button', { name: 'Archive' })).toHaveCount(0);
+		await bar.getByRole('button', { name: 'Notes' }).click();
+		await expect(bar.getByRole('button', { name: 'Archive' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible();
+	});
+
+	test('Esc leaves Tags', async ({ page }) => {
+		await page.goto('/');
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Tags' }).click();
+		await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('textbox', { name: 'Note' })).toBeVisible();
+	});
+});
+
 test.describe('phone', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
 
@@ -52,6 +74,7 @@ test.describe('phone', () => {
 
 	test('settings opens from the gear at the top right', async ({ page }) => {
 		await page.goto('/');
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Triage' }).tap();
 		await page.getByRole('button', { name: 'Settings' }).tap();
 		await expect(page.getByRole('slider')).toBeVisible();
 		const g = (await page.getByRole('button', { name: 'Settings' }).boundingBox())!;
