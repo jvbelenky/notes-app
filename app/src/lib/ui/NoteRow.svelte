@@ -165,6 +165,51 @@
 	.item:global(.dragging) {
 		opacity: 0.4;
 	}
+	/* swiping (swipe.ts): the row fills with the answer's color and its content slides away */
+	.item:global(.swiping) {
+		overflow: hidden;
+		background: color-mix(in srgb, var(--fate, var(--t-gray)) calc(var(--str, 0) * 30% + 8%), var(--bg)) !important;
+	}
+	.item:global(.swiping.go) {
+		background: var(--fate) !important;
+	}
+	.item:global(.swiping) > .s,
+	.item:global(.swiping) > .m {
+		transform: translateX(var(--sx));
+	}
+	.item:global(.swiping.settle) > .s,
+	.item:global(.swiping.settle) > .m {
+		transition: transform 0.17s ease-in;
+	}
+	.item:global(.swiping) .acts,
+	.item:global(.swiping) .nacts {
+		display: none !important;
+	}
+	.item :global(.sw-lbl) {
+		position: absolute;
+		top: 50%;
+		transform: translateY(-50%);
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		font-weight: 700;
+		color: color-mix(in srgb, var(--fate) 80%, var(--tag-ink-base));
+		pointer-events: none;
+	}
+	.item :global(.sw-lbl[data-d='l']) {
+		right: 14px;
+	}
+	.item :global(.sw-lbl[data-d='r']) {
+		left: 14px;
+	}
+	.item :global(.sw-lbl svg.i) {
+		width: 18px;
+		height: 18px;
+	}
+	.item:global(.swiping.go) :global(.sw-lbl) {
+		color: #fff;
+	}
 	.item:global(.drop-before) {
 		box-shadow: inset 0 2px 0 var(--accent);
 	}

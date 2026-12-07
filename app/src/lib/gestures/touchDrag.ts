@@ -1,9 +1,10 @@
 // A finger in the list: long-press lifts a note row or a project header; carry it to a
 // drop, or (a note) into the Tag zone, where the same finger drives the bubbles' chip.
-// Letting go without moving renames in place.
+// Letting go without moving renames in place. Sliding a note row sideways swipes it (swipe.ts).
 import { app } from "../state/app.svelte";
 import { classify, LONG_PRESS_MS } from "./classify";
 import { chip, openTagSpace, vibrate, type Drops, type ListDragHost } from "./drops";
+import { endSwipe, moveSwipe, startSwipe, swipeFlying, type Swipe } from "./swipe";
 
 const MOVE_SLOP = 6;
 const ZONE_REACH = 10;
@@ -24,6 +25,7 @@ type Press = {
   bubbles: boolean;
   ghost?: HTMLElement;
   gy: number;
+  swipe?: Swipe | null;
 };
 
 // what's under the finger, looking through the toast, the + button and the ghost
@@ -40,7 +42,7 @@ export function installTouchDrag(list: HTMLElement, drops: Drops, host: ListDrag
 
   function touchstart(e: TouchEvent) {
     endTouch(true);
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1 || swipeFlying()) return;
     const target = e.target as Element;
     if (target.closest("input, button")) return;
     const row = target.closest<HTMLElement>(".item[data-id]");
@@ -128,12 +130,23 @@ export function installTouchDrag(list: HTMLElement, drops: Drops, host: ListDrag
       chip(x, y, "move");
       return;
     }
+    if (lp.swipe) {
+      e.preventDefault();
+      moveSwipe(lp.swipe, x - lp.x);
+      return;
+    }
     if (!lp.lifted) {
       lp.lastX = x;
       lp.lastY = y;
       const kind = lp.kind === "note" ? "row" : "project";
       const g = classify({ dx: x - lp.x, dy: y - lp.y, ms: performance.now() - lp.t0, ended: false, kind });
-      if (g === "swipe" || g === "scroll") endTouch(true);
+      if (g === "swipe") {
+        clearTimeout(lp.timer);
+        lp.swipe = startSwipe(lp.el, lp.id);
+        if (!lp.swipe) return endTouch(true);
+        e.preventDefault();
+        moveSwipe(lp.swipe, x - lp.x);
+      } else if (g === "scroll") endTouch(true);
       return;
     }
     e.preventDefault();
@@ -158,6 +171,10 @@ export function installTouchDrag(list: HTMLElement, drops: Drops, host: ListDrag
     removeEventListener("touchcancel", touchcancel);
     clearTimeout(s.timer);
     cancelAnimationFrame(s.raf);
+    if (s.swipe) {
+      endSwipe(s.swipe, !cancel);
+      return;
+    }
     if (s.bubbles) {
       chip(s.lastX, s.lastY, cancel ? "cancel" : "drop");
       return;
@@ -175,7 +192,7 @@ export function installTouchDrag(list: HTMLElement, drops: Drops, host: ListDrag
   }
 
   function touchend(e: TouchEvent) {
-    if (lp && (lp.lifted || lp.bubbles)) e.preventDefault(); // no click after a lift
+    if (lp && (lp.lifted || lp.bubbles || lp.swipe)) e.preventDefault(); // no click after a lift or swipe
     endTouch(false);
   }
   const touchcancel = () => endTouch(true);
