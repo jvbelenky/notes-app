@@ -273,14 +273,13 @@ export class AppState {
     change();
     this.syncHistory();
     const version = this.history.version;
-    const toast: Toast = {
-      text,
-      undo: () => {
-        if (this.history.version === version) this.undo();
-        else if (this.toast === toast) this.toast = null;
-      },
+    // Compare the closure, not the toast: $state hands back a proxy of the
+    // object, but functions are stored as-is.
+    const undo = () => {
+      if (this.history.version === version) this.undo();
+      else if (this.toast?.undo === undo) this.toast = null;
     };
-    this.toast = toast;
+    this.toast = { text, undo };
   }
 
   private changeTags(next: () => Tag[]): void {

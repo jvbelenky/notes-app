@@ -21,3 +21,17 @@ it("persists notes, tags and ui held in reactive state", async () => {
   expect(back.tags.map((t) => t.name)).toEqual(["work"]);
   expect(back.ui.expanded).toEqual([tag.id]);
 });
+
+it("a stale toast that is still showing just closes", async () => {
+  const repo = await openRepo(`app-browser-${crypto.randomUUID()}`);
+  const app = new AppState();
+  await app.init(repo);
+  const n = app.createNote();
+  app.answer(n.id, "letGo");
+  app.addTag({ name: "x" });
+  app.toast!.undo!();
+  expect(app.notes[0].archived).toBe(true);
+  expect(app.tags).toHaveLength(1);
+  expect(app.toast).toBe(null);
+  await app.flush();
+});
