@@ -25,7 +25,7 @@
 	let query = $state('');
 	let focused = $state(false);
 	let pressing = false;
-	let searchEl: HTMLInputElement;
+	let searchEl = $state<HTMLInputElement>();
 	$effect(() => {
 		const down = () => (pressing = true);
 		const up = () => (pressing = false);
