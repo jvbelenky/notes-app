@@ -9,5 +9,5 @@ test('desktop shows the note textbox', async ({ page }, info) => {
 test('phone shows the Notes heading', async ({ page }, info) => {
 	test.skip(info.project.name !== 'phone');
 	await page.goto('/');
-	await expect(page.getByText('Notes', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible();
 });

@@ -1,0 +1,168 @@
+<script lang="ts">
+	import { app } from '../state/app.svelte';
+	import { formatDate } from '../model/date';
+	import { pushKeyLayer } from '../keys';
+
+	let { onclose }: { onclose: () => void } = $props();
+
+	const DEFAULT_FORMAT = 'MMM D, h:mm A';
+	const FORMATS = ['MMM D, h:mm A', 'YYYY-MM-DD HH:mm', 'ddd D MMM, HH:mm', 'M/D/YY h:mma', 'D.M. HH:mm'];
+	const THEMES = [
+		['system', 'System'],
+		['light', 'Light'],
+		['dark', 'Dark']
+	] as const;
+
+	let fmt = $state(app.ui.dateFormat);
+	const preview = $derived(formatDate(Date.now(), app.ui.dateFormat));
+
+	$effect(() => {
+		const off = pushKeyLayer((e) => {
+			if (e.key !== 'Escape') return false;
+			onclose();
+			return true;
+		});
+		const away = (e: PointerEvent) => {
+			const t = e.target as Element;
+			if (!t.closest('[data-settings]') && !t.closest('[data-settings-btn]')) onclose();
+		};
+		window.addEventListener('pointerdown', away);
+		return () => {
+			off();
+			window.removeEventListener('pointerdown', away);
+		};
+	});
+</script>
+
+<div class="pop" data-settings role="dialog" aria-label="Settings">
+	<div class="tw">
+		<span>Theme</span>
+		<div class="seg">
+			{#each THEMES as [v, label]}
+				<button aria-pressed={app.ui.theme === v} onclick={() => app.setUi('theme', v)}>{label}</button>
+			{/each}
+		</div>
+	</div>
+	<div class="tw">
+		<span>Note text size <output>{app.ui.textSize}px</output></span>
+		<input
+			type="range"
+			min="11"
+			max="24"
+			step="1"
+			aria-label="Note text size"
+			value={app.ui.textSize}
+			oninput={(e) => app.setUi('textSize', +e.currentTarget.value)}
+		/>
+	</div>
+	<div class="tw">
+		<span>Date format</span>
+		<input
+			class="fmt-in"
+			list="date-formats"
+			autocomplete="off"
+			spellcheck="false"
+			aria-label="Date format"
+			bind:value={fmt}
+			oninput={() => app.setUi('dateFormat', fmt || DEFAULT_FORMAT)}
+		/>
+		<span class="fmt-prev" data-date-preview>{preview}</span>
+		<datalist id="date-formats">
+			{#each FORMATS as f}<option value={f}></option>{/each}
+		</datalist>
+	</div>
+	<label class="cb">
+		<input
+			type="checkbox"
+			checked={app.ui.showTypeIcon}
+			onchange={(e) => app.setUi('showTypeIcon', e.currentTarget.checked)}
+		/>
+		Note-type icon
+	</label>
+</div>
+
+<style>
+	.pop {
+		position: fixed;
+		z-index: 50;
+		left: 8px;
+		bottom: 52px;
+		background: var(--panel);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+		font-size: 13px;
+		width: 270px;
+		max-height: calc(100% - 80px);
+		overflow: auto;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding: 12px;
+		box-sizing: border-box;
+	}
+	.tw {
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+	}
+	.tw > span {
+		font-size: 12.5px;
+	}
+	output {
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+		margin-left: 4px;
+	}
+	.seg {
+		display: flex;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		overflow: hidden;
+	}
+	.seg button {
+		flex: 1;
+		border: 0;
+		background: transparent;
+		padding: 4px 6px;
+		font-size: 12px;
+	}
+	.seg button + button {
+		border-left: 1px solid var(--line);
+	}
+	.seg button[aria-pressed='true'] {
+		background: var(--fg);
+		color: var(--bg);
+	}
+	.fmt-in {
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		padding: 5px 8px;
+		background: var(--bg);
+		font-family: var(--font-mono);
+		font-size: 12.5px;
+	}
+	.fmt-in:focus {
+		outline: none;
+		border-color: var(--accent);
+	}
+	.fmt-prev {
+		font-size: 12px;
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+	}
+	.cb {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		font-size: 12.5px;
+	}
+	@media (max-width: 700px) {
+		.pop {
+			left: auto;
+			bottom: auto;
+			right: 8px;
+			top: calc(48px + env(safe-area-inset-top, 0px));
+		}
+	}
+</style>
