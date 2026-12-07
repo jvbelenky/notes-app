@@ -198,6 +198,45 @@ describe("AppState", () => {
     expect(app.notes[2].fieldTimes.order).toBe(t);
   });
 
+  it("reorderTag places a project between its neighbours, with Undo", async () => {
+    const app = await setup();
+    const a = app.addTag({ name: "a" });
+    const b = app.addTag({ name: "b" });
+    const c = app.addTag({ name: "c" });
+    expect([a.order, b.order, c.order]).toEqual([0, 1, 2]);
+    app.reorderTag(c.id, a.id, b.id);
+    expect(app.tags.find((x) => x.id === c.id)!.order).toBe(0.5);
+    expect(app.toast?.text).toBe("Moved");
+    app.reorderTag(a.id, null, b.id);
+    expect(app.tags.find((x) => x.id === a.id)!.order).toBe(0);
+    app.reorderTag(a.id, c.id, null);
+    expect(app.tags.find((x) => x.id === a.id)!.order).toBe(1.5);
+    app.toast!.undo!();
+    expect(app.tags.find((x) => x.id === a.id)!.order).toBe(0);
+  });
+
+  it("a new tag goes after the last, even after a delete", async () => {
+    const app = await setup();
+    const a = app.addTag({ name: "a" });
+    app.addTag({ name: "b" });
+    app.deleteTags([a.id]);
+    expect(app.addTag({ name: "c" }).order).toBe(2);
+  });
+
+  it("fileProject files a project into a group, at its end, with Undo", async () => {
+    const app = await setup();
+    const g = app.addTag({ name: "g", group: true, color: "green" });
+    app.addTag({ name: "k", parent: g.id, color: "green" });
+    const p = app.addTag({ name: "p" });
+    app.fileProject(p.id, g.id);
+    const moved = app.tags.find((x) => x.id === p.id)!;
+    expect(moved.parent).toBe(g.id);
+    expect(moved.color).toBe("green");
+    expect(app.toast?.text).toBe("Moved");
+    app.toast!.undo!();
+    expect(app.tags.find((x) => x.id === p.id)!.parent).toBe(null);
+  });
+
   it("emptyTrash deletes every trashed note in one undo step", async () => {
     const app = await setup();
     const a = app.createNote();

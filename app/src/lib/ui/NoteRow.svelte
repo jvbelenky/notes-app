@@ -250,6 +250,8 @@
 		font-weight: 500;
 	}
 	.rename {
+		user-select: text;
+		-webkit-user-select: text;
 		width: 100%;
 		box-sizing: border-box;
 		font-size: 13px;

@@ -150,6 +150,8 @@ test.describe('drag and drop, desktop', () => {
 		expect(z.x + z.width).toBeLessThanOrEqual(r.x + r.width);
 		await page.mouse.move(z.x + z.width / 2, z.y + z.height / 2, { steps: 10 });
 		await expect(zone(page)).toHaveClass(/hot/);
+		// Chromium answers a drop with the operation from the previous dragover
+		await page.mouse.move(z.x + z.width / 2 + 1, z.y + z.height / 2);
 		await page.mouse.up();
 		await expect(space(page)).toBeVisible();
 		await expect(zone(page)).toHaveCount(0);
@@ -192,6 +194,87 @@ test.describe('drag and drop, desktop', () => {
 	});
 });
 
+const tagIds = (page: Page) =>
+	rail(page)
+		.locator('[data-tag]')
+		.evaluateAll((els) => els.map((e) => e.getAttribute('data-tag')));
+const tagName = (page: Page, id: string) => header(page, id).locator('.pname');
+
+test.describe('projects in the list, desktop', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('dragging a project among its siblings reorders it, and the order sticks', async ({ page }) => {
+		await seed(page, [], [tag('a', { order: 0 }), tag('b', { order: 1 }), tag('c', { order: 2 })]);
+		await projects(page, []);
+		await expect.poll(() => tagIds(page)).toEqual(['a', 'b', 'c']);
+		await mouseDrag(page, header(page, 'c'), header(page, 'a'), 0.2);
+		await expect.poll(() => tagIds(page)).toEqual(['c', 'a', 'b']);
+		await expect(page.locator('.toast')).toContainText('Moved');
+		await page.waitForTimeout(400);
+		await page.reload();
+		await rail(page).waitFor();
+		await expect.poll(() => tagIds(page)).toEqual(['c', 'a', 'b']);
+	});
+
+	test('a project dropped on a group header is filed into the group', async ({ page }) => {
+		await seed(page, [], [tag('g', { group: true, color: 'green', order: 0 }), tag('k', { parent: 'g', order: 0 }), tag('p', { order: 1 })]);
+		await projects(page, []);
+		await mouseDrag(page, header(page, 'p'), header(page, 'g'));
+		await expect(rail(page).locator('.blob:has(> [data-tag="g"]) [data-tag="p"]')).toBeVisible();
+		await expect.poll(() => tagIds(page)).toEqual(['g', 'k', 'p']);
+	});
+
+	test('rename by the pencil or a double-click; Esc cancels', async ({ page }) => {
+		await seed(page, [], [tag('a')]);
+		await projects(page, []);
+		await header(page, 'a').hover();
+		await header(page, 'a').getByRole('button', { name: 'Rename' }).click();
+		await page.keyboard.type('Alpha');
+		await page.keyboard.press('Enter');
+		await expect(tagName(page, 'a')).toHaveText('Alpha');
+		await header(page, 'a').dblclick();
+		await expect(header(page, 'a').locator('input')).toBeFocused();
+		await page.keyboard.type('Nope');
+		await page.keyboard.press('Escape');
+		await expect(tagName(page, 'a')).toHaveText('Alpha');
+		await expect(header(page, 'a')).toHaveAttribute('aria-expanded', 'false');
+	});
+
+	test('the trash deletes a project; Undo brings it back with its notes', async ({ page }) => {
+		await seed(page, [note('n', { tags: ['a'] })], [tag('a'), tag('b')]);
+		await projects(page, []);
+		await header(page, 'a').hover();
+		await header(page, 'a').getByRole('button', { name: 'Delete' }).click();
+		await expect(header(page, 'a')).toHaveCount(0);
+		await expect(page.locator('.toast')).toContainText('Deleted');
+		await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+		await expect(header(page, 'a')).toHaveCount(1);
+		await header(page, 'a').click();
+		await expect.poll(() => inBlob(page, '[data-tag="a"]')).toEqual(['n']);
+	});
+
+	test('in the Archive, projects have no actions and do not drag', async ({ page }) => {
+		await seed(page, [note('n', { tags: ['a'], archived: true })], [tag('a')]);
+		await archiveTab(page).click();
+		await projects(page, []);
+		await header(page, 'a').hover();
+		await expect(header(page, 'a').getByRole('button')).toHaveCount(0);
+		await expect(header(page, 'a')).not.toHaveAttribute('draggable', 'true');
+	});
+
+	test('holding a trashed row does not open the bubbles', async ({ page }) => {
+		await seed(page, [note('t', { archived: true, trashedAt: T - 1000 })]);
+		await archiveTab(page).click();
+		await page.getByRole('button', { name: 'Trash' }).click();
+		const t = await mid(row(page, 't'));
+		await page.mouse.move(t.x, t.y);
+		await page.mouse.down();
+		await page.waitForTimeout(600);
+		await page.mouse.up();
+		await expect(space(page)).toHaveCount(0);
+	});
+});
+
 test.describe('drag and drop, phone', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
 
@@ -200,6 +283,7 @@ test.describe('drag and drop, phone', () => {
 		await longPress(page, '[data-rail] [data-id="a"]', 600);
 		await expect(row(page, 'a').locator('input.rename')).toBeVisible();
 		await expect(row(page, 'a').locator('input.rename')).toBeFocused();
+		await expect(row(page, 'a').locator('input.rename')).toHaveCSS('user-select', 'text');
 		await expect(page.locator('[data-main]')).toBeHidden();
 	});
 
@@ -207,6 +291,17 @@ test.describe('drag and drop, phone', () => {
 		await seed(page, [note('a')]);
 		await row(page, 'a').tap();
 		await expect(page.locator('[data-main]')).toBeVisible();
+	});
+
+	test('long-press a project and release renames it; carry it to reorder', async ({ page }) => {
+		await seed(page, [], [tag('a', { order: 0 }), tag('b', { order: 1 }), tag('c', { order: 2 })]);
+		await projects(page, []);
+		await longPress(page, '[data-rail] [data-tag="b"]', 600);
+		await expect(header(page, 'b').locator('input')).toBeFocused();
+		await page.keyboard.press('Escape');
+		const a = await mid(header(page, 'a'), 0.2);
+		await touchDrag(page, '[data-rail] [data-tag="c"]', [a, { hold: 100 }]);
+		await expect.poll(() => tagIds(page)).toEqual(['c', 'a', 'b']);
 	});
 
 	test('long-press and drag onto the Archive tab archives', async ({ page }) => {

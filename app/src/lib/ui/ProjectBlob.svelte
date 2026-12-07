@@ -2,6 +2,8 @@
 	import { app } from '../state/app.svelte';
 	import { byEdited, byOrder } from '../model/search';
 	import { childrenOf, cssColor } from '../model/tags';
+	import { mouseDraggable } from '../gestures/pointer';
+	import { ICON } from './icons';
 	import type { Note, Tag } from '../model/types';
 	import NoteRow from './NoteRow.svelte';
 	import ProjectBlob from './ProjectBlob.svelte';
@@ -15,7 +17,8 @@
 		onrename,
 		onrenamed,
 		renamingTag = null,
-		ontagrenamed = () => {}
+		ontagrenamed = () => {},
+		onrenametag = () => {}
 	}: {
 		tag: Tag;
 		stream?: boolean;
@@ -26,7 +29,15 @@
 		onrenamed: (id: string, title: string | null) => void;
 		renamingTag?: string | null;
 		ontagrenamed?: (id: string, name: string | null) => void;
+		onrenametag?: (id: string) => void;
 	} = $props();
+
+	const renaming = $derived(renamingTag === tag.id);
+	const arranged = $derived(!stream && !archive);
+	const act = (f: () => void) => (e: Event) => {
+		e.stopPropagation();
+		f();
+	};
 
 	let done = false;
 	function field(el: HTMLInputElement) {
@@ -66,10 +77,12 @@
 			role="button"
 			tabindex="0"
 			aria-expanded={open}
+			draggable={arranged && !renaming && mouseDraggable()}
 			onclick={toggle}
-			onkeydown={(e) => e.key === 'Enter' && toggle()}
+			ondblclick={(e) => arranged && !(e.target as HTMLElement).closest('input, button') && onrenametag(tag.id)}
+			onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && toggle()}
 		>
-			{#if renamingTag === tag.id}
+			{#if renaming}
 				<input
 					aria-label="Project name"
 					value={tag.name}
@@ -84,11 +97,17 @@
 				/>
 			{:else}
 				<span class="pname">{tag.name}</span>
+				{#if arranged}
+					<span class="pacts">
+						<button class="act" title="Rename" aria-label="Rename" onclick={act(() => onrenametag(tag.id))}>{@html ICON.pencil}</button>
+						<button class="act" title="Delete" aria-label="Delete" onclick={act(() => app.deleteTags([tag.id]))}>{@html ICON.trash}</button>
+					</span>
+				{/if}
 			{/if}
 		</div>
 		{#if open}
 			{#each stream ? [] : childrenOf(app.tags, tag.id) as c (c.id)}
-				<ProjectBlob tag={c} {notes} {archive} {renamingId} {onrename} {onrenamed} {renamingTag} {ontagrenamed} />
+				<ProjectBlob tag={c} {notes} {archive} {renamingId} {onrename} {onrenamed} {renamingTag} {ontagrenamed} {onrenametag} />
 			{/each}
 			{#each own as n (n.id)}
 				<NoteRow
@@ -132,8 +151,52 @@
 	.proj:hover {
 		background: color-mix(in srgb, var(--c) 12%, transparent);
 	}
+	.proj {
+		position: relative;
+		touch-action: pan-y;
+		-webkit-touch-callout: none;
+	}
 	.proj:global(.drop-into) {
 		box-shadow: inset 0 0 0 2px var(--c);
+	}
+	.proj:global(.drop-before) {
+		box-shadow: inset 0 2px 0 var(--c);
+	}
+	.proj:global(.drop-after) {
+		box-shadow: inset 0 -2px 0 var(--c);
+	}
+	.proj:global(.dragging) {
+		opacity: 0.4;
+	}
+	.pacts {
+		display: none;
+		gap: 1px;
+		margin: -3px -4px -3px 0;
+	}
+	.proj:hover .pacts {
+		display: flex;
+	}
+	.act {
+		border: 0;
+		background: transparent;
+		color: inherit;
+		opacity: 0.7;
+		border-radius: 4px;
+		padding: 4px;
+		display: inline-flex;
+	}
+	.act:hover {
+		opacity: 1;
+		background: color-mix(in srgb, var(--c) 18%, var(--bg));
+	}
+	.act :global(svg.i) {
+		width: 14px;
+		height: 14px;
+	}
+	@media (max-width: 700px) {
+		.pacts {
+			display: none !important;
+		}
 	}
 	.pname {
 		flex: 1;
@@ -143,6 +206,8 @@
 		text-overflow: ellipsis;
 	}
 	.proj input {
+		user-select: text;
+		-webkit-user-select: text;
 		flex: 1;
 		min-width: 0;
 		font-size: 13px;

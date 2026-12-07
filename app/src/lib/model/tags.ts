@@ -12,10 +12,15 @@ export const PALETTE = [
   "gray",
 ] as const;
 
+/** Projects are arranged by hand: lowest `order` first. */
+const byTagOrder = (a: Tag, b: Tag): number => a.order - b.order;
 export const childrenOf = (tags: Tag[], id: string): Tag[] =>
-  tags.filter((t) => t.parent === id);
+  tags.filter((t) => t.parent === id).sort(byTagOrder);
 export const topTags = (tags: Tag[]): Tag[] =>
-  tags.filter((t) => t.parent === null);
+  tags.filter((t) => t.parent === null).sort(byTagOrder);
+/** An order after every tag. */
+export const lastOrder = (tags: Tag[]): number =>
+  tags.reduce((m, t) => Math.max(m, t.order + 1), 0);
 
 export function nextColor(tags: Tag[]): string {
   const used = new Set(tags.map((t) => t.color));

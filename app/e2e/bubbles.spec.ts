@@ -145,6 +145,18 @@ test.describe('tag bubbles', () => {
 		expect(await onBubbles(page)).toEqual(['home']);
 	});
 
+	test('drag mode: after a drop on New, a stray drop does nothing', async ({ page }) => {
+		await open(page, 'drag');
+		const nw = await center(page, '@new');
+		const h = await center(page, 'home');
+		const first = await page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [nw.x, nw.y]);
+		const second = await page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [h.x, h.y]);
+		expect([first, second]).toEqual([false, false]);
+		await expect(page.getByRole('textbox', { name: 'New project name' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		expect(await onBubbles(page)).toEqual([]);
+	});
+
 	test('drag mode: a drop in open space closes and changes nothing', async ({ page }) => {
 		await open(page, 'drag');
 		const ok = await page.evaluate(() => (window as any).__tagSpace.drop(2, 2));

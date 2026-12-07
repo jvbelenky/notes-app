@@ -58,6 +58,8 @@
 	}
 
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
+	// a drag ends once: later drops (a stray second finger lift) do nothing
+	let dropped = false;
 	$effect(() => () => clearTimeout(closeTimer));
 
 	export function moveChip(x: number, y: number): void {
@@ -69,7 +71,8 @@
 
 	/** Returns true if the drop tagged the note. */
 	export function drop(x: number, y: number): boolean {
-		if (closing) return false;
+		if (dropped) return false;
+		dropped = true;
 		chip = null;
 		const id = hitBubble(rects(), x, y);
 		hot = null;

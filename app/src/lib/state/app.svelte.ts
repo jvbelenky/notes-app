@@ -204,7 +204,7 @@ export class AppState {
       color: tagRules.nextColor(this.tags),
       parent: null,
       group: false,
-      order: this.tags.length,
+      order: tagRules.lastOrder(this.tags),
       x: null,
       y: null,
       ...t,
@@ -236,6 +236,24 @@ export class AppState {
 
   fileTag(id: string, groupId: string | null): void {
     this.changeTags(() => tagRules.fileTag(this.tags, id, groupId));
+  }
+
+  /** Files a project into a group from the list, at the group's end. */
+  fileProject(id: string, groupId: string): void {
+    const order = tagRules.lastOrder(tagRules.childrenOf(this.tags, groupId));
+    this.organise("Moved", () =>
+      this.replaceTags(
+        tagRules.fileTag(this.tags, id, groupId).map((t) => (t.id === id ? { ...t, order } : t)),
+      ),
+    );
+  }
+
+  /** Puts a project between two siblings (listed lowest order first). */
+  reorderTag(id: string, above: string | null, below: string | null): void {
+    const at = (x: string | null) => (x === null ? null : (this.tags.find((t) => t.id === x)?.order ?? null));
+    // tags run lowest order first, the opposite of notes, so the neighbours swap
+    const order = orderBetween(at(below), at(above));
+    this.organise("Moved", () => this.replaceTags(this.tags.map((t) => (t.id === id ? { ...t, order } : t))));
   }
 
   groupTags(ids: string[]): Tag {

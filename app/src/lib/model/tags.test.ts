@@ -35,6 +35,18 @@ describe("tags", () => {
     expect(topTags(ts).map((t) => t.id)).toEqual(["g1", "t2"]);
   });
 
+  it("childrenOf and topTags come in hand-arranged order", () => {
+    const ts = [
+      tag("b", { order: 2 }),
+      tag("a", { order: 1 }),
+      tag("g", { group: true, order: 0.5 }),
+      tag("k2", { parent: "g", order: 3 }),
+      tag("k1", { parent: "g", order: -1 }),
+    ];
+    expect(topTags(ts).map((t) => t.id)).toEqual(["g", "a", "b"]);
+    expect(childrenOf(ts, "g").map((t) => t.id)).toEqual(["k1", "k2"]);
+  });
+
   it("deleteTags strips ids from notes and promotes children", () => {
     const ts = [
       tag("g1", { group: true }),

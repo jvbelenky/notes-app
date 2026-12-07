@@ -159,7 +159,9 @@
 		<SettingsPop onclose={() => (settingsOpen = false)} />
 	{/if}
 	{#if tagSpace}
-		<TagSpace bind:this={tagSpaceRef} {...tagSpace} floating onclose={() => (tagSpace = null)} />
+		{#key tagSpace}
+			<TagSpace bind:this={tagSpaceRef} {...tagSpace} floating onclose={() => (tagSpace = null)} />
+		{/key}
 	{/if}
 	<Toast />
 {/if}

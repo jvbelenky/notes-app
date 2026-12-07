@@ -117,6 +117,7 @@
 	$effect(() =>
 		installListDrag(root, {
 			rename: (id) => (renamingId = id),
+			renameTag: (id) => (renamingTag = id),
 			zone: (p) => {
 				zone = p;
 				zoneHot = false;
@@ -229,7 +230,17 @@
 			{/if}
 		</div>
 		{#each topTags(app.tags) as t (t.id)}
-			<ProjectBlob tag={t} notes={pool} {archive} {renamingId} {onrename} {onrenamed} {renamingTag} {ontagrenamed} />
+			<ProjectBlob
+				tag={t}
+				notes={pool}
+				{archive}
+				{renamingId}
+				{onrename}
+				{onrenamed}
+				{renamingTag}
+				{ontagrenamed}
+				onrenametag={(id) => (renamingTag = id)}
+			/>
 		{/each}
 	{/if}
 	{#if archive && !filtering}
