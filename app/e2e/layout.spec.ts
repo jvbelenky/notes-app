@@ -72,6 +72,22 @@ test.describe('phone', () => {
 		}
 	});
 
+	test('only the current tab is highlighted, also after the Archive', async ({ page }) => {
+		await page.goto('/');
+		const bar = page.locator('[data-tabbar]');
+		const pressed = () =>
+			bar
+				.locator('button[aria-pressed="true"]')
+				.evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText.trim()));
+		await bar.getByRole('button', { name: 'Archive' }).tap();
+		expect(await pressed()).toEqual(['Archive']);
+		await bar.getByRole('button', { name: 'Tags' }).tap();
+		await expect(page.locator('[data-main] .bar b')).toHaveText('Tags');
+		expect(await pressed()).toEqual(['Tags']);
+		await bar.getByRole('button', { name: 'Triage' }).tap();
+		expect(await pressed()).toEqual(['Triage']);
+	});
+
 	test('settings opens from the gear at the top right', async ({ page }) => {
 		await page.goto('/');
 		await page.locator('[data-tabbar]').getByRole('button', { name: 'Triage' }).tap();

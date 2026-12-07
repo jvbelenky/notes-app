@@ -2,6 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { isDue } from '../model/lifecycle';
 	import { ICON } from './icons';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	let { onsettings }: { onsettings: () => void } = $props();
 
@@ -12,6 +13,7 @@
 	const tagsOn = $derived(ui.screen === 'tags');
 
 	const toNotes = $derived(ui.view !== 'notes');
+	const phone = new MediaQuery('max-width: 700px');
 
 	let tick = $state(Date.now());
 	$effect(() => {
@@ -41,7 +43,7 @@
 	<button
 		class="tab"
 		data-archive-tab
-		aria-pressed={archiveOn || (toNotes && ui.screen !== 'list')}
+		aria-pressed={archiveOn || (!phone.current && toNotes && ui.screen !== 'list')}
 		onclick={archive}
 	>
 		{#if toNotes}
