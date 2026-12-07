@@ -1,0 +1,62 @@
+import type { MetaField, Note, Tag } from "../model/types";
+
+/** The organising fields undo restores: every MetaField plus the delete tombstone. */
+export const META_KEYS = [
+  "tags",
+  "order",
+  "archived",
+  "trashedAt",
+  "triage",
+  "triageDue",
+  "snoozeStep",
+  "deleted",
+] as const satisfies readonly (MetaField | "deleted")[];
+
+export type NoteMeta = Pick<Note, (typeof META_KEYS)[number]>;
+
+export interface Snapshot {
+  tags: Tag[];
+  notes: Record<string, NoteMeta>;
+}
+
+export function snapshot(notes: Note[], tags: Tag[]): Snapshot {
+  const metas: Record<string, NoteMeta> = {};
+  for (const n of notes) {
+    const m = {} as Record<string, unknown>;
+    for (const k of META_KEYS) m[k] = k === "tags" ? [...n.tags] : n[k];
+    metas[n.id] = m as unknown as NoteMeta;
+  }
+  return { tags: tags.map((t) => ({ ...t })), notes: metas };
+}
+
+export function createHistory(limit = 200) {
+  const past: Snapshot[] = [];
+  let future: Snapshot[] = [];
+  return {
+    /** Call with the state from before an organising change. */
+    record(before: Snapshot) {
+      past.push(before);
+      if (past.length > limit) past.shift();
+      future = [];
+    },
+    /** Returns the snapshot to apply, or null; `current` becomes redoable. */
+    undo(current: Snapshot): Snapshot | null {
+      const s = past.pop();
+      if (s) future.push(current);
+      return s ?? null;
+    },
+    redo(current: Snapshot): Snapshot | null {
+      const s = future.pop();
+      if (s) past.push(current);
+      return s ?? null;
+    },
+    get canUndo() {
+      return past.length > 0;
+    },
+    get canRedo() {
+      return future.length > 0;
+    },
+  };
+}
+
+export type History = ReturnType<typeof createHistory>;

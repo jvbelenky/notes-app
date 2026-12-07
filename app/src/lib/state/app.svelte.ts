@@ -1,0 +1,338 @@
+import type { Repo } from "../db/idb";
+import type { MetaField, Note, Tag } from "../model/types";
+import { contentEdit, newNote, orderBetween } from "../model/edits";
+import * as life from "../model/lifecycle";
+import * as tagRules from "../model/tags";
+import { createHistory, META_KEYS, snapshot, type Snapshot } from "./history";
+
+export interface UiState {
+  currentId: string | null;
+  view: "notes" | "archive" | "trash";
+  screen: "list" | "note" | "triage" | "tags";
+  listView: "recent" | "projects";
+  compact: boolean;
+  railWidth: number;
+  railHidden: boolean;
+  expanded: string[];
+  theme: "system" | "light" | "dark";
+  textSize: number;
+  dateFormat: string;
+  showTypeIcon: boolean;
+}
+
+export type Answer =
+  | "now"
+  | "snooze"
+  | "letGo"
+  | "restore"
+  | "trash"
+  | "untrash"
+  | "deleteForGood"
+  | "done";
+
+export interface Toast {
+  text: string;
+  undo?: () => void;
+}
+
+const DEFAULT_UI: UiState = {
+  currentId: null,
+  view: "notes",
+  screen: "list",
+  listView: "recent",
+  compact: false,
+  railWidth: 280,
+  railHidden: false,
+  expanded: [],
+  theme: "system",
+  textSize: 15,
+  dateFormat: "MMM D, h:mm A",
+  showTypeIcon: true,
+};
+
+const META_FIELDS = new Set<string>(META_KEYS.filter((k) => k !== "deleted"));
+const SAVE_DELAY = 300;
+
+export class AppState {
+  notes = $state<Note[]>([]);
+  tags = $state<Tag[]>([]);
+  ui = $state<UiState>({ ...DEFAULT_UI });
+  toast = $state<Toast | null>(null);
+  canUndo = $state(false);
+  canRedo = $state(false);
+
+  private repo: Repo | null = null;
+  private now: () => number = Date.now;
+  private history = createHistory();
+  private pendingSaves = new Map<string, ReturnType<typeof setTimeout>>();
+  private writes = new Set<Promise<void>>();
+
+  async init(repo: Repo, now: () => number = Date.now): Promise<void> {
+    this.repo = repo;
+    this.now = now;
+    const data = await repo.loadAll();
+    this.notes = data.notes;
+    this.tags = data.tags;
+    const ui = { ...DEFAULT_UI } as Record<string, unknown>;
+    for (const k of Object.keys(DEFAULT_UI)) {
+      if (data.ui[k] !== undefined) ui[k] = data.ui[k];
+    }
+    this.ui = ui as unknown as UiState;
+    for (const id of life.expiredTrash(this.notes, now())) {
+      const n = this.note(id)!;
+      Object.assign(n, life.deleteForGood(n));
+      this.saveNote(n);
+    }
+  }
+
+  createNote(): Note {
+    let n = this.notes.find((x) => life.placeOf(x) === "live" && life.isBlank(x));
+    if (!n) {
+      this.notes.push(newNote(crypto.randomUUID(), this.now()));
+      n = this.notes[this.notes.length - 1];
+      this.saveNote(n);
+    }
+    this.setUi("currentId", n.id);
+    return n;
+  }
+
+  editContent(id: string, change: { content?: string; title?: string }): void {
+    const n = this.note(id);
+    if (!n) return;
+    Object.assign(n, contentEdit(n, change, this.now()));
+    clearTimeout(this.pendingSaves.get(id));
+    this.pendingSaves.set(
+      id,
+      setTimeout(() => {
+        this.pendingSaves.delete(id);
+        this.saveNote(n);
+      }, SAVE_DELAY),
+    );
+  }
+
+  /** Writes debounced edits now and waits for every write in flight. */
+  async flush(): Promise<void> {
+    for (const [id, timer] of this.pendingSaves) {
+      clearTimeout(timer);
+      const n = this.note(id);
+      if (n) this.saveNote(n);
+    }
+    this.pendingSaves.clear();
+    await Promise.all(this.writes);
+  }
+
+  // ── organising ────────────────────────────────────────────────
+
+  setTags(id: string, tagIds: string[]): void {
+    this.organise("Tagged", () => this.patch(id, { tags: [...tagIds] }));
+  }
+
+  toggleTag(id: string, tagId: string): void {
+    const n = this.note(id);
+    if (!n) return;
+    const has = n.tags.includes(tagId);
+    this.setTags(id, has ? n.tags.filter((t) => t !== tagId) : [...n.tags, tagId]);
+  }
+
+  reorder(id: string, above: string | null, below: string | null): void {
+    const order = orderBetween(
+      above === null ? null : (this.note(above)?.order ?? null),
+      below === null ? null : (this.note(below)?.order ?? null),
+    );
+    this.organise("Moved", () => this.patch(id, { order }));
+  }
+
+  answer(id: string, a: Answer): void {
+    const n = this.note(id);
+    if (!n) return;
+    const now = this.now();
+    const [patch, text]: [Partial<Note>, string] =
+      a === "now" ? [life.answerNow(n), "In Now"]
+      : a === "snooze" ? [life.answerSnooze(n, now), `Snoozed · ${life.ladderLabel(n)}`]
+      : a === "letGo" ? [life.answerLetGo(n), "Archived"]
+      : a === "done" ? [life.answerLetGo(n), "Done"]
+      : a === "restore" ? [life.restore(n, now), "Restored"]
+      : a === "trash" ? [life.toTrash(n, now), "Trashed"]
+      : a === "untrash" ? [life.untrash(n), "Back in Archive"]
+      : [life.deleteForGood(n), "Deleted"];
+    this.organise(text, () => this.patch(id, patch));
+  }
+
+  snoozeUntil(id: string, at: number): void {
+    const n = this.note(id);
+    if (!n) return;
+    this.organise("Snoozed", () => this.patch(id, life.snoozeUntil(n, at)));
+  }
+
+  nextStep(id: string): void {
+    const n = this.note(id);
+    if (!n) return;
+    const text = { live: "Archived", archived: "Trashed", trashed: "Deleted", gone: "Deleted" }[
+      life.placeOf(n)
+    ];
+    this.organise(text, () => this.patch(id, life.nextStep(n, this.now())));
+  }
+
+  emptyTrash(): void {
+    const trashed = this.notes.filter((n) => life.placeOf(n) === "trashed");
+    if (trashed.length === 0) return;
+    this.organise("Trash emptied", () => {
+      for (const n of trashed) this.patch(n.id, life.deleteForGood(n));
+    });
+  }
+
+  // ── tags ──────────────────────────────────────────────────────
+
+  addTag(t: Partial<Tag> & { name: string; group?: boolean }): Tag {
+    const tag: Tag = {
+      id: crypto.randomUUID(),
+      color: tagRules.nextColor(this.tags),
+      parent: null,
+      group: false,
+      order: this.tags.length,
+      x: null,
+      y: null,
+      ...t,
+    };
+    this.changeTags(() => [...this.tags, tag]);
+    return this.tags.find((x) => x.id === tag.id)!;
+  }
+
+  renameTag(id: string, name: string): void {
+    this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, name } : t)));
+  }
+
+  recolorTag(id: string, color: string): void {
+    this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, color } : t)));
+  }
+
+  fileTag(id: string, groupId: string | null): void {
+    this.changeTags(() => tagRules.fileTag(this.tags, id, groupId));
+  }
+
+  groupTags(ids: string[]): Tag {
+    const groupId = crypto.randomUUID();
+    this.changeTags(() => tagRules.groupTags(this.tags, ids, groupId));
+    return this.tags.find((t) => t.id === groupId)!;
+  }
+
+  moveTagOnCanvas(id: string, x: number, y: number): void {
+    this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, x, y } : t)));
+  }
+
+  deleteTags(ids: string[]): void {
+    this.organise("Deleted", () => {
+      const { tags, notePatches } = tagRules.deleteTags(this.tags, this.notes, ids);
+      this.replaceTags(tags);
+      for (const [id, p] of notePatches) this.patch(id, p);
+    });
+  }
+
+  // ── history ───────────────────────────────────────────────────
+
+  undo(): boolean {
+    return this.travel(this.history.undo(this.snap()));
+  }
+
+  redo(): boolean {
+    return this.travel(this.history.redo(this.snap()));
+  }
+
+  setUi<K extends keyof UiState>(k: K, v: UiState[K]): void {
+    this.ui[k] = v;
+    this.write((r) => r.putUi(k, $state.snapshot(this.ui[k])));
+  }
+
+  // ── internals ─────────────────────────────────────────────────
+
+  private note(id: string): Note | undefined {
+    return this.notes.find((n) => n.id === id);
+  }
+
+  private snap(): Snapshot {
+    return snapshot($state.snapshot(this.notes), $state.snapshot(this.tags));
+  }
+
+  private syncHistory(): void {
+    this.canUndo = this.history.canUndo;
+    this.canRedo = this.history.canRedo;
+  }
+
+  /** Records history, runs the change, and shows a toast with Undo. */
+  private organise(text: string, change: () => void): void {
+    this.history.record(this.snap());
+    change();
+    this.syncHistory();
+    this.toast = { text, undo: () => this.undo() };
+  }
+
+  private changeTags(next: () => Tag[]): void {
+    this.history.record(this.snap());
+    this.replaceTags(next());
+    this.syncHistory();
+  }
+
+  /** Applies an organising patch, stamping fieldTimes for each MetaField it sets. */
+  private patch(id: string, p: Partial<Note>): void {
+    const n = this.note(id);
+    if (!n) return;
+    const now = this.now();
+    Object.assign(n, p);
+    for (const k of Object.keys(p)) {
+      if (META_FIELDS.has(k)) n.fieldTimes[k as MetaField] = now;
+    }
+    this.saveNote(n);
+  }
+
+  private travel(s: Snapshot | null): boolean {
+    if (!s) return false;
+    this.replaceTags(s.tags.map((t) => ({ ...t })));
+    for (const n of this.notes) {
+      const meta = s.notes[n.id];
+      if (!meta) continue;
+      const changed: Partial<Note> = {};
+      for (const k of META_KEYS) {
+        if (JSON.stringify(n[k]) !== JSON.stringify(meta[k])) {
+          (changed as Record<string, unknown>)[k] = k === "tags" ? [...meta.tags] : meta[k];
+        }
+      }
+      if (Object.keys(changed).length > 0) this.patch(n.id, changed);
+    }
+    this.syncHistory();
+    return true;
+  }
+
+  /** Swaps in a new tag list and persists only what changed. */
+  private replaceTags(next: Tag[]): void {
+    const before = new Map($state.snapshot(this.tags).map((t) => [t.id, JSON.stringify(t)]));
+    this.tags = next;
+    for (const t of this.tags) {
+      if (before.get(t.id) !== JSON.stringify(t)) this.saveTag(t);
+      before.delete(t.id);
+    }
+    for (const id of before.keys()) this.write((r) => r.deleteTag(id));
+  }
+
+  private saveNote(n: Note): void {
+    const plain = $state.snapshot(n);
+    this.write((r) => r.putNote(plain));
+  }
+
+  private saveTag(t: Tag): void {
+    const plain = $state.snapshot(t);
+    this.write((r) => r.putTag(plain));
+  }
+
+  /** Fire-and-forget write; a failure shows its "Not saved" message. */
+  private write(op: (r: Repo) => Promise<void>): void {
+    if (!this.repo) return;
+    const p = op(this.repo).catch((err: Error) => {
+      this.toast = { text: err.message };
+    });
+    this.writes.add(p);
+    p.finally(() => this.writes.delete(p));
+  }
+}
+
+export const app = new AppState();
+export default app;

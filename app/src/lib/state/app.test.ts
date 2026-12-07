@@ -1,0 +1,214 @@
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it } from "vitest";
+import { AppState } from "./app.svelte";
+import { openRepo, type Repo } from "../db/idb";
+import { newNote } from "../model/edits";
+import { DAY } from "../model/lifecycle";
+
+let dbCount = 0;
+const freshRepo = () => openRepo(`app-test-${++dbCount}`);
+
+let t = 1_000_000;
+const clock = () => t;
+
+async function setup(repo?: Repo) {
+  const app = new AppState();
+  await app.init(repo ?? (await freshRepo()), clock);
+  return app;
+}
+
+function failingRepo(inner: Repo): Repo {
+  const fail = () => Promise.reject(new Error("Not saved: quota"));
+  return { ...inner, putNote: fail, putTag: fail, deleteTag: fail, putUi: fail };
+}
+
+beforeEach(() => {
+  t = 1_000_000;
+});
+
+describe("AppState", () => {
+  it("undo restores organising fields only", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    app.editContent(n.id, { content: "first" });
+    app.answer(n.id, "letGo");
+    expect(app.notes[0].archived).toBe(true);
+    expect(app.toast?.text).toBe("Archived");
+    app.editContent(n.id, { content: "typed later" });
+    expect(app.undo()).toBe(true);
+    expect(app.notes[0].archived).toBe(false);
+    expect(app.notes[0].content).toBe("typed later");
+  });
+
+  it("toast undo uses the same history", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    app.answer(n.id, "trash");
+    app.toast!.undo!();
+    expect(app.notes[0].trashedAt).toBe(null);
+    expect(app.canRedo).toBe(true);
+  });
+
+  it("createNote reuses a blank note", async () => {
+    const app = await setup();
+    const a = app.createNote();
+    const b = app.createNote();
+    expect(b.id).toBe(a.id);
+    expect(app.notes).toHaveLength(1);
+    expect(app.ui.currentId).toBe(a.id);
+    app.editContent(a.id, { content: "x" });
+    expect(app.createNote().id).not.toBe(a.id);
+  });
+
+  it("answer snooze sets fieldTimes and a ladder toast", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    t += 5000;
+    app.answer(n.id, "snooze");
+    const ft = app.notes[0].fieldTimes;
+    expect(ft.triage).toBe(t);
+    expect(ft.triageDue).toBe(t);
+    expect(ft.snoozeStep).toBe(t);
+    expect(app.notes[0].triageDue).toBe(t + 3 * DAY);
+    expect(app.toast?.text).toBe("Snoozed · 3 days");
+  });
+
+  it("done archives with toast 'Done'", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    app.answer(n.id, "done");
+    expect(app.notes[0].archived).toBe(true);
+    expect(app.toast?.text).toBe("Done");
+  });
+
+  it("editContent never touches metadata fieldTimes", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    t += 10;
+    app.editContent(n.id, { content: "hello", title: "T" });
+    expect(app.notes[0].fieldTimes).toEqual({});
+    expect(app.notes[0].editedAt).toBe(t);
+    expect(app.canUndo).toBe(false);
+  });
+
+  it("persists reactive notes, tags and ui", async () => {
+    const repo = await freshRepo();
+    const app = await setup(repo);
+    const n = app.createNote();
+    app.editContent(n.id, { content: "saved" });
+    const tag = app.addTag({ name: "work" });
+    app.toggleTag(n.id, tag.id);
+    app.setUi("compact", true);
+    await app.flush();
+    expect(app.toast?.text ?? "").not.toMatch(/^Not saved/);
+    const back = await setup(repo);
+    expect(back.notes[0].content).toBe("saved");
+    expect(back.notes[0].tags).toEqual([tag.id]);
+    expect(back.tags.map((x) => x.name)).toEqual(["work"]);
+    expect(back.ui.compact).toBe(true);
+    expect(back.ui.view).toBe("notes");
+  });
+
+  it("init purges trash older than 30 days", async () => {
+    const repo = await freshRepo();
+    const old = { ...newNote("old", 0), content: "a", trashedAt: t - 31 * DAY };
+    const recent = { ...newNote("recent", 0), content: "b", trashedAt: t - DAY };
+    await repo.putNote(old);
+    await repo.putNote(recent);
+    const app = await setup(repo);
+    expect(app.notes.find((n) => n.id === "old")!.deleted).toBe(true);
+    expect(app.notes.find((n) => n.id === "recent")!.deleted).toBe(false);
+    await app.flush();
+    const { notes } = await repo.loadAll();
+    expect(notes.find((n) => n.id === "old")!.deleted).toBe(true);
+  });
+
+  it("storage failure keeps state and shows 'Not saved'", async () => {
+    const app = await setup(failingRepo(await freshRepo()));
+    const n = app.createNote();
+    app.editContent(n.id, { content: "kept" });
+    await app.flush();
+    expect(app.notes[0].content).toBe("kept");
+    expect(app.toast?.text).toMatch(/^Not saved/);
+  });
+
+  it("redo after undo reapplies", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    app.answer(n.id, "now");
+    app.undo();
+    expect(app.notes[0].triage).toBe("new");
+    expect(app.redo()).toBe(true);
+    expect(app.notes[0].triage).toBe("now");
+    expect(app.redo()).toBe(false);
+  });
+
+  it("a new action clears redo", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    app.answer(n.id, "now");
+    app.undo();
+    expect(app.canRedo).toBe(true);
+    app.answer(n.id, "letGo");
+    expect(app.canRedo).toBe(false);
+    expect(app.redo()).toBe(false);
+  });
+
+  it("undo brings back a note deleted for good", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    app.answer(n.id, "trash");
+    app.answer(n.id, "deleteForGood");
+    expect(app.notes[0].deleted).toBe(true);
+    app.undo();
+    expect(app.notes[0].deleted).toBe(false);
+    expect(app.notes[0].trashedAt).toBe(t);
+  });
+
+  it("tag changes are undoable, including deletes", async () => {
+    const app = await setup();
+    const n = app.createNote();
+    const a = app.addTag({ name: "a" });
+    app.setTags(n.id, [a.id]);
+    app.deleteTags([a.id]);
+    expect(app.tags).toHaveLength(0);
+    expect(app.notes[0].tags).toEqual([]);
+    app.undo();
+    expect(app.tags.map((x) => x.id)).toEqual([a.id]);
+    expect(app.notes[0].tags).toEqual([a.id]);
+    app.undo();
+    expect(app.notes[0].tags).toEqual([]);
+    app.undo();
+    expect(app.tags).toHaveLength(0);
+  });
+
+  it("reorder places a note between neighbours", async () => {
+    const app = await setup();
+    const a = app.createNote();
+    app.editContent(a.id, { content: "a" });
+    const b = app.createNote();
+    app.editContent(b.id, { content: "b" });
+    const c = app.createNote();
+    app.editContent(c.id, { content: "c" });
+    app.notes[0].order = 30;
+    app.notes[1].order = 20;
+    app.notes[2].order = 10;
+    app.reorder(c.id, a.id, b.id);
+    expect(app.notes[2].order).toBe(25);
+    expect(app.notes[2].fieldTimes.order).toBe(t);
+  });
+
+  it("emptyTrash deletes every trashed note in one undo step", async () => {
+    const app = await setup();
+    const a = app.createNote();
+    app.editContent(a.id, { content: "a" });
+    const b = app.createNote();
+    app.editContent(b.id, { content: "b" });
+    app.answer(a.id, "trash");
+    app.answer(b.id, "trash");
+    app.emptyTrash();
+    expect(app.notes.every((n) => n.deleted)).toBe(true);
+    app.undo();
+    expect(app.notes.every((n) => !n.deleted)).toBe(true);
+  });
+});
