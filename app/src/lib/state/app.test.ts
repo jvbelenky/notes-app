@@ -299,4 +299,62 @@ describe("AppState", () => {
     app.setTags(n.id, [tag.id]);
     expect(app.toast?.text).toBe("Tagged");
   });
+
+  it("editTags makes several tag changes one undo step, with a toast when asked", async () => {
+    const app = await setup();
+    const a = app.addTag({ name: "a", x: 10, y: 10 });
+    const b = app.addTag({ name: "b", x: 50, y: 10 });
+    app.editTags("Moved", () => {
+      app.moveTagOnCanvas(a.id, null, null);
+      app.moveTagOnCanvas(b.id, 90, 90);
+    });
+    expect(app.toast?.text).toBe("Moved");
+    expect(app.tags.map((t) => [t.x, t.y])).toEqual([[null, null], [90, 90]]);
+    app.undo();
+    expect(app.tags.map((t) => [t.x, t.y])).toEqual([[10, 10], [50, 10]]);
+    app.editTags(null, () => app.renameTag(a.id, "z"));
+    expect(app.tags[0].name).toBe("z");
+    app.undo();
+    expect(app.tags[0].name).toBe("a");
+  });
+
+  it("placing tags is not a change: nothing to undo", async () => {
+    const app = await setup();
+    const a = app.addTag({ name: "a" });
+    app.undo();
+    app.redo();
+    app.placeTags({ [a.id]: { x: 30, y: 40 } });
+    expect(app.tags[0]).toMatchObject({ x: 30, y: 40 });
+    expect(app.canRedo).toBe(false);
+    app.undo();
+    expect(app.tags).toEqual([]);
+  });
+
+  it("naming a tag just made is part of making it", async () => {
+    const app = await setup();
+    const t = app.addTag({ name: "" });
+    app.renameTag(t.id, "fresh");
+    app.undo();
+    expect(app.tags).toEqual([]);
+    expect(app.canUndo).toBe(false);
+  });
+
+  it("a group just made by grouping, left unnamed, lets its tags go", async () => {
+    const app = await setup();
+    const a = app.addTag({ name: "a", x: 10, y: 10 });
+    const b = app.addTag({ name: "b", x: 60, y: 10 });
+    app.editTags(null, () => {
+      const g = app.groupTags([a.id, b.id]);
+      app.moveTagOnCanvas(g.id, 200, 200);
+    });
+    const g = app.tags.find((t) => t.group)!;
+    app.discardNewTag(g.id);
+    expect(app.tags.map((t) => [t.name, t.parent, t.x])).toEqual([
+      ["a", null, 10],
+      ["b", null, 60],
+    ]);
+    expect(app.canRedo).toBe(false);
+    app.undo();
+    expect(app.tags.map((t) => t.name)).toEqual(["a"]);
+  });
 });

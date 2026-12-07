@@ -58,9 +58,11 @@ export function createHistory(limit = 200) {
       }
       return s ?? null;
     },
-    /** Forgets the latest recorded change, as if it never happened. */
-    dropLast() {
-      if (past.pop()) version++;
+    /** Forgets the latest recorded change, as if it never happened; returns the state before it. */
+    dropLast(): Snapshot | null {
+      const s = past.pop();
+      if (s) version++;
+      return s ?? null;
     },
     /** Bumps on every record, undo and redo. */
     get version() {

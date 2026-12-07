@@ -1,0 +1,339 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { touchDrag } from './touch';
+
+type Seed = Record<string, unknown>;
+
+const tag = (id: string, over: Seed = {}): Seed => ({
+	id,
+	name: id,
+	color: 'blue',
+	parent: null,
+	group: false,
+	order: 0,
+	x: null,
+	y: null,
+	...over
+});
+
+const TAGS = [
+	tag('illuminate', { group: true, color: 'purple', order: 0, x: 40, y: 40 }),
+	tag('lab', { parent: 'illuminate', color: 'purple', order: 0 }),
+	tag('guv-calcs', { color: 'orange', order: 1, x: 400, y: 60 }),
+	tag('home', { color: 'green', order: 2, x: 400, y: 200 })
+];
+
+async function openTags(page: Page, tags: Seed[] = TAGS) {
+	await page.goto('/');
+	await page.locator('[data-tabbar]').waitFor();
+	await page.waitForFunction(() => '__seed' in window);
+	await page.evaluate((t) => (window as any).__seed([], t), tags);
+	await page.locator('[data-tabbar]').getByRole('button', { name: 'Tags' }).click();
+}
+
+const box = async (l: Locator) => (await l.boundingBox())!;
+const mid = async (l: Locator) => {
+	const b = await box(l);
+	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+	a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+test.describe('tag canvas (desktop)', () => {
+	test.beforeEach(async ({ page }, info) => {
+		test.skip(info.project.name !== 'desktop');
+		await openTags(page);
+		await cv(page).waitFor();
+	});
+
+	const cv = (page: Page) => page.locator('[data-canvas]');
+	const t = (page: Page, id: string) => cv(page).locator(`[data-t="${id}"]`);
+	const g = (page: Page, id: string) => cv(page).locator(`[data-g="${id}"]`);
+	const nameField = (page: Page) => cv(page).getByRole('textbox', { name: 'Name' });
+	const insp = (page: Page) => page.locator('[data-insp]');
+	const bar = (page: Page) => page.locator('.bar');
+	const tops = (page: Page) => cv(page).locator('[data-top]');
+
+	async function drag(page: Page, from: Locator, to: { x: number; y: number }) {
+		const a = await mid(from);
+		await page.mouse.move(a.x, a.y);
+		await page.mouse.down();
+		await page.mouse.move(a.x + 10, a.y + 10, { steps: 3 });
+		await page.mouse.move(to.x, to.y, { steps: 8 });
+		await page.mouse.up();
+	}
+
+	async function expectNoOverlaps(page: Page) {
+		const boxes = await tops(page).evaluateAll((els) =>
+			els.map((e) => {
+				const r = e.getBoundingClientRect();
+				return { x: r.x, y: r.y, width: r.width, height: r.height };
+			})
+		);
+		for (let i = 0; i < boxes.length; i++)
+			for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i], boxes[j])).toBe(false);
+	}
+
+	test('+ Tag and + Group open with the name ready; Esc or a blank name takes them back', async ({ page }) => {
+		await expect(tops(page)).toHaveCount(3);
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		await expect(nameField(page)).toBeFocused();
+		await expect(tops(page)).toHaveCount(4);
+		await page.keyboard.press('Escape');
+		await expect(tops(page)).toHaveCount(3);
+		await expect(cv(page)).toBeVisible();
+
+		await bar(page).getByRole('button', { name: '+ Group' }).click();
+		await expect(nameField(page)).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(tops(page)).toHaveCount(3);
+		await expect(bar(page).getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		await page.keyboard.type('reading');
+		await page.keyboard.press('Enter');
+		await expect(cv(page).locator('[data-t]', { hasText: 'reading' })).toBeVisible();
+		await expectNoOverlaps(page);
+	});
+
+	test('drag a tag into a group box files it in the group color', async ({ page }) => {
+		await drag(page, t(page, 'home'), await mid(g(page, 'illuminate')));
+		await expect(g(page, 'illuminate').locator('[data-t="home"]')).toBeVisible();
+		await expect(t(page, 'home')).toHaveAttribute('style', /--t-purple/);
+		await expect(page.locator('.toast')).toContainText('illuminate');
+	});
+
+	test('drag a filed tag onto empty canvas takes it out of its group', async ({ page }) => {
+		await drag(page, t(page, 'lab'), { x: 900, y: 500 });
+		await expect(g(page, 'illuminate').locator('[data-t="lab"]')).toHaveCount(0);
+		await expect(t(page, 'lab')).toHaveAttribute('data-top', '');
+	});
+
+	test('drop a loose tag onto another and they become a group, named on the spot', async ({ page }) => {
+		await drag(page, t(page, 'home'), await mid(t(page, 'guv-calcs')));
+		await expect(nameField(page)).toBeFocused();
+		await page.keyboard.type('Projects');
+		await page.keyboard.press('Enter');
+		const grp = cv(page).locator('[data-g]', { hasText: 'Projects' });
+		await expect(grp.locator('[data-t="home"]')).toBeVisible();
+		await expect(grp.locator('[data-t="guv-calcs"]')).toBeVisible();
+		await expectNoOverlaps(page);
+		await bar(page).getByRole('button', { name: 'Undo' }).click();
+		await expect(cv(page).locator('[data-g]', { hasText: 'Projects' })).toHaveCount(0);
+		await expect(t(page, 'home')).toHaveAttribute('data-top', '');
+	});
+
+	test('box-select two tags, then Group them', async ({ page }) => {
+		const a = await box(t(page, 'guv-calcs'));
+		const b = await box(t(page, 'home'));
+		const c = await box(cv(page));
+		await page.mouse.move(a.x - 20, a.y - 20);
+		await page.mouse.down();
+		await page.mouse.move(Math.max(a.x + a.width, b.x + b.width) + 20, b.y + b.height + 20, { steps: 6 });
+		await page.mouse.up();
+		expect(a.x - 20).toBeGreaterThan(c.x);
+		await expect(t(page, 'guv-calcs')).toHaveClass(/sel/);
+		await expect(t(page, 'home')).toHaveClass(/sel/);
+		await insp(page).getByRole('button', { name: 'Group them' }).click();
+		await expect(nameField(page)).toBeFocused();
+		await page.keyboard.type('Side');
+		await page.keyboard.press('Enter');
+		const grp = cv(page).locator('[data-g]', { hasText: 'Side' });
+		await expect(grp.locator('[data-t]')).toHaveCount(2);
+	});
+
+	test('inspector recolors, renames, ungroups and deletes', async ({ page }) => {
+		await t(page, 'home').click();
+		await expect(insp(page)).toBeVisible();
+		await expect(insp(page).locator('button[aria-label]')).toHaveCount(9);
+		await expect(insp(page).getByLabel('Custom color')).toBeAttached();
+		const ib = await box(insp(page));
+		const hb = await box(t(page, 'home'));
+		expect(ib.y).toBeGreaterThan(hb.y + hb.height - 1);
+		await insp(page).getByRole('button', { name: 'red' }).click();
+		await expect(t(page, 'home')).toHaveAttribute('style', /--t-red/);
+
+		await insp(page).getByRole('button', { name: 'Rename' }).click();
+		await expect(nameField(page)).toBeFocused();
+		await page.keyboard.press('Control+A');
+		await page.keyboard.type('house');
+		await page.keyboard.press('Enter');
+		await expect(t(page, 'home')).toHaveText('house');
+
+		await t(page, 'lab').click();
+		await insp(page).getByRole('button', { name: 'Ungroup' }).click();
+		await expect(g(page, 'illuminate').locator('[data-t="lab"]')).toHaveCount(0);
+		await expect(t(page, 'lab')).toHaveAttribute('data-top', '');
+		await expectNoOverlaps(page);
+
+		await t(page, 'lab').click();
+		await insp(page).getByRole('button', { name: 'Delete' }).click();
+		await expect(t(page, 'lab')).toHaveCount(0);
+		await expect(page.locator('.toast')).toContainText('Deleted');
+	});
+
+	test('a group in the inspector ungroups its children', async ({ page }) => {
+		await g(page, 'illuminate').locator('.cv-gh').click();
+		await insp(page).getByRole('button', { name: 'Ungroup' }).click();
+		await expect(t(page, 'lab')).toHaveAttribute('data-top', '');
+		await expectNoOverlaps(page);
+	});
+
+	test('Tidy lays everything out apart, and undo puts it back', async ({ page }) => {
+		await openTags(page, [
+			tag('a', { x: 300, y: 300 }),
+			tag('b', { x: 310, y: 305 }),
+			tag('grp', { group: true, x: 290, y: 290 }),
+			tag('c', { parent: 'grp' })
+		]);
+		const before = await box(t(page, 'a'));
+		await bar(page).getByRole('button', { name: 'Tidy' }).click();
+		await expectNoOverlaps(page);
+		await expect.poll(async () => (await box(t(page, 'a'))).x).not.toBe(before.x);
+		await bar(page).getByRole('button', { name: 'Undo' }).click();
+		await expect.poll(async () => (await box(t(page, 'a'))).x).toBe(before.x);
+	});
+
+	test('undo and redo buttons', async ({ page }) => {
+		const undo = bar(page).getByRole('button', { name: 'Undo' });
+		const redo = bar(page).getByRole('button', { name: 'Redo' });
+		await expect(undo).toBeDisabled();
+		await expect(redo).toBeDisabled();
+		await t(page, 'home').dblclick();
+		await page.keyboard.press('Control+A');
+		await page.keyboard.type('house');
+		await page.keyboard.press('Enter');
+		await expect(t(page, 'home')).toHaveText('house');
+		await undo.click();
+		await expect(t(page, 'home')).toHaveText('home');
+		await expect(redo).toBeEnabled();
+		await redo.click();
+		await expect(t(page, 'home')).toHaveText('house');
+	});
+
+	test('the Delete key deletes the selection, but not while typing a name', async ({ page }) => {
+		await t(page, 'home').dblclick();
+		await expect(nameField(page)).toBeFocused();
+		await page.keyboard.press('Delete');
+		await page.keyboard.press('Escape');
+		await expect(t(page, 'home')).toBeVisible();
+		await t(page, 'guv-calcs').click();
+		await page.keyboard.press('Delete');
+		await expect(t(page, 'guv-calcs')).toHaveCount(0);
+		await expect(t(page, 'home')).toBeVisible();
+	});
+
+	test('‹ Notes and Esc leave', async ({ page }) => {
+		await page.getByRole('button', { name: 'Back to notes' }).click();
+		await expect(cv(page)).toHaveCount(0);
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Tags' }).click();
+		await expect(cv(page)).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(cv(page)).toHaveCount(0);
+	});
+
+	test('nothing spawns on top of anything', async ({ page }) => {
+		await openTags(page, [
+			tag('placed', { x: 30, y: 30 }),
+			tag('g1', { group: true, x: 30, y: 80 }),
+			tag('k', { parent: 'g1' }),
+			...['one', 'two', 'three', 'four', 'five'].map((id, i) => tag(id, { order: i + 1 })),
+			tag('g2', { group: true, order: 9 })
+		]);
+		await expect(tops(page)).toHaveCount(8);
+		await expectNoOverlaps(page);
+		await bar(page).getByRole('button', { name: '+ Group' }).click();
+		await page.keyboard.type('new group');
+		await page.keyboard.press('Enter');
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		await page.keyboard.type('new tag');
+		await page.keyboard.press('Enter');
+		await expect(tops(page)).toHaveCount(10);
+		await expectNoOverlaps(page);
+	});
+});
+
+test.describe('tag editor (phone)', () => {
+	test.beforeEach(async ({ page }, info) => {
+		test.skip(info.project.name !== 'phone');
+		await openTags(page, [
+			tag('illuminate', { group: true, color: 'purple' }),
+			tag('sub', { parent: 'illuminate', color: 'purple' }),
+			tag('guv-calcs', { color: 'orange', order: 1 }),
+			tag('lab', { color: 'green', order: 2 })
+		]);
+		await bub(page, 'guv-calcs').waitFor();
+	});
+
+	const bub = (page: Page, id: string) => page.locator(`[data-tp="${id}"]`);
+	const sheet = (page: Page) => page.locator('[data-sheet]');
+
+	test('bubbles hold still', async ({ page }) => {
+		const anims = await page
+			.locator('.bub')
+			.evaluateAll((els) => els.map((e) => getComputedStyle(e).animationName));
+		expect(anims.length).toBeGreaterThan(3);
+		for (const a of anims) expect(a).toBe('none');
+	});
+
+	test('tap a tag for its sheet, and file it from the In group chips', async ({ page }) => {
+		await bub(page, 'guv-calcs').tap();
+		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('guv-calcs');
+		const dots = sheet(page).locator('.tp-sw button');
+		await expect(dots).toHaveCount(9);
+		const tops = await dots.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+		expect(new Set(tops).size).toBe(1);
+		// the sheet slides in, then rests on the tab bar
+		const tb = await box(page.locator('[data-tabbar]'));
+		await expect
+			.poll(async () => {
+				const sb = await box(sheet(page));
+				return Math.round(sb.y + sb.height - tb.y);
+			})
+			.toBe(0);
+		await expect(sheet(page).getByText('In group')).toBeVisible();
+		await sheet(page).getByRole('button', { name: 'illuminate' }).tap();
+		await expect(bub(page, 'illuminate').locator('[data-tp="guv-calcs"]')).toBeVisible();
+		await expect(page.locator('.toast')).toContainText('illuminate');
+		await page.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
+		await expect(bub(page, 'illuminate').locator('[data-tp="guv-calcs"]')).toHaveCount(0);
+	});
+
+	test('recolor and rename from the sheet', async ({ page }) => {
+		await bub(page, 'lab').tap();
+		await sheet(page).getByRole('button', { name: 'red' }).tap();
+		await expect(bub(page, 'lab')).toHaveAttribute('style', /--t-red/);
+		const name = sheet(page).getByRole('textbox', { name: 'Name' });
+		await name.fill('bench');
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await expect(sheet(page)).toHaveCount(0);
+		await expect(bub(page, 'lab')).toHaveText('bench');
+	});
+
+	test('drag a tag into a group bubble files it; into open space takes it out', async ({ page }) => {
+		await touchDrag(page, '[data-tp="lab"]', ['[data-tp="illuminate"] .gname']);
+		await expect(bub(page, 'illuminate').locator('[data-tp="lab"]')).toBeVisible();
+		const tb = await box(page.locator('[data-tabbar]'));
+		await touchDrag(page, '[data-tp="lab"]', [{ x: 195, y: tb.y - 60 }]);
+		await expect(bub(page, 'illuminate').locator('[data-tp="lab"]')).toHaveCount(0);
+		await expect(bub(page, 'lab')).toBeVisible();
+	});
+
+	test('+ Tag left unnamed disappears on Done', async ({ page }) => {
+		const count = await page.locator('[data-tp]').count();
+		await bub(page, '@new').tap();
+		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toBeFocused();
+		await expect(page.locator('[data-tp]')).toHaveCount(count + 1);
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await expect(sheet(page)).toHaveCount(0);
+		await expect(page.locator('[data-tp]')).toHaveCount(count);
+	});
+
+	test('+ Group makes a group named in the sheet', async ({ page }) => {
+		await page.locator('.bar').getByRole('button', { name: '+ Group' }).tap();
+		const name = sheet(page).getByRole('textbox', { name: 'Name' });
+		await expect(name).toBeFocused();
+		await name.fill('Home');
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await expect(page.locator('.bub.grp', { hasText: 'Home' })).toBeVisible();
+	});
+});

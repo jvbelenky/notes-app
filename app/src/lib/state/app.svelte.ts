@@ -62,6 +62,7 @@ export class AppState {
   canRedo = $state(false);
 
   private addedTag: { id: string; version: number } | null = null;
+  private batching = false;
   private repo: Repo | null = null;
   private now: () => number = Date.now;
   private history = createHistory();
@@ -214,17 +215,24 @@ export class AppState {
     return this.tags.find((x) => x.id === tag.id)!;
   }
 
-  /** Removes a tag just made and left unnamed, leaving no toast and nothing to undo. */
+  /**
+   * Takes back a tag (or a group) just made and left unnamed, leaving no toast
+   * and nothing to undo. A group made by grouping lets its tags go again.
+   */
   discardNewTag(id: string): void {
-    const fresh = this.addedTag?.id === id && this.addedTag.version === this.history.version;
+    const fresh = this.isFresh(id);
     this.addedTag = null;
-    this.replaceTags(this.tags.filter((t) => t.id !== id));
-    if (fresh) this.history.dropLast();
+    const before = fresh ? this.history.dropLast() : null;
+    if (before) this.travel(before);
+    else this.replaceTags(this.tags.filter((t) => t.id !== id));
     this.syncHistory();
   }
 
+  /** Naming a tag just made is part of making it: one step of history. */
   renameTag(id: string, name: string): void {
-    this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, name } : t)));
+    const next = () => this.tags.map((t) => (t.id === id ? { ...t, name } : t));
+    if (this.isFresh(id)) this.replaceTags(next());
+    else this.changeTags(next);
   }
 
   /** Recoloring a group recolors the tags filed in it. */
@@ -259,11 +267,35 @@ export class AppState {
   groupTags(ids: string[]): Tag {
     const groupId = crypto.randomUUID();
     this.changeTags(() => tagRules.groupTags(this.tags, ids, groupId));
+    this.addedTag = { id: groupId, version: this.history.version };
     return this.tags.find((t) => t.id === groupId)!;
   }
 
-  moveTagOnCanvas(id: string, x: number, y: number): void {
+  /** null takes it off the canvas, to be laid out again in free space. */
+  moveTagOnCanvas(id: string, x: number | null, y: number | null): void {
     this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, x, y } : t)));
+  }
+
+  /** Lays out tags that had no place; not a change of its own, so nothing to undo. */
+  placeTags(at: Record<string, { x: number; y: number }>): void {
+    this.replaceTags(this.tags.map((t) => (at[t.id] ? { ...t, ...at[t.id] } : t)));
+  }
+
+  /** Runs several tag changes as one step of history; with text, a toast offers Undo. */
+  editTags(text: string | null, change: () => void): void {
+    if (this.batching) return change();
+    const run = () => {
+      this.batching = true;
+      try {
+        change();
+      } finally {
+        this.batching = false;
+      }
+    };
+    if (text !== null) return this.organise(text, run);
+    this.history.record(this.snap());
+    run();
+    this.syncHistory();
   }
 
   deleteTags(ids: string[]): void {
@@ -299,6 +331,10 @@ export class AppState {
     return snapshot($state.snapshot(this.notes), $state.snapshot(this.tags));
   }
 
+  private isFresh(id: string): boolean {
+    return this.addedTag?.id === id && this.addedTag.version === this.history.version;
+  }
+
   private syncHistory(): void {
     this.canUndo = this.history.canUndo;
     this.canRedo = this.history.canRedo;
@@ -309,6 +345,7 @@ export class AppState {
    * only reverts this change: if history moved on since, it just clears the toast.
    */
   private organise(text: string, change: () => void): void {
+    if (this.batching) return change();
     this.history.record(this.snap());
     change();
     this.syncHistory();
@@ -323,6 +360,7 @@ export class AppState {
   }
 
   private changeTags(next: () => Tag[]): void {
+    if (this.batching) return this.replaceTags(next());
     this.history.record(this.snap());
     this.replaceTags(next());
     this.syncHistory();

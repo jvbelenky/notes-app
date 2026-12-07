@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { flushSync, onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { app } from '../state/app.svelte';
 	import { openRepo } from '../db/idb';
 	import { installShortcuts, pushKeyLayer } from '../keys';
@@ -14,6 +15,8 @@
 	import Rail from './Rail.svelte';
 	import SettingsPop from './SettingsPop.svelte';
 	import TabBar from './TabBar.svelte';
+	import TagCanvas from './TagCanvas.svelte';
+	import TagSheet from './TagSheet.svelte';
 	import TagSpace from './TagSpace.svelte';
 	import Toast from './Toast.svelte';
 	import Triage from './Triage.svelte';
@@ -22,6 +25,8 @@
 	let settingsOpen = $state(false);
 	let tagSpace = $state<{ noteId: string; mode: 'drag' | 'tap' } | null>(null);
 	let tagSpaceRef = $state<{ moveChip(x: number, y: number): void; drop(x: number, y: number): boolean }>();
+	let tagEditor = $state<{ newGroup(): void; newTag?(): void; tidy?(): void }>();
+	const phone = new MediaQuery('max-width: 700px');
 
 	onMount(() => {
 		if (import.meta.env.DEV) {
@@ -143,10 +148,22 @@
 							{@html ICON.panel}
 						</button>
 					{/if}
+					{#if app.ui.screen === 'tags'}
+						<button class="tool" onclick={() => tagEditor?.newGroup()}>+ Group</button>
+						{#if !phone.current}
+							<button class="tool" onclick={() => tagEditor?.newTag?.()}>+ Tag</button>
+							<button class="tool" onclick={() => tagEditor?.tidy?.()}>Tidy</button>
+						{/if}
+					{/if}
 					<span class="spacer"></span>
-					{#if app.ui.screen === 'triage'}
+					{#if app.ui.screen === 'triage' || app.ui.screen === 'tags'}
 						<button class="icon-btn undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!app.canUndo} onclick={() => app.undo()}>
 							{@html ICON.undo}
+						</button>
+					{/if}
+					{#if app.ui.screen === 'tags'}
+						<button class="icon-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!app.canRedo} onclick={() => app.redo()}>
+							{@html ICON.redo}
 						</button>
 					{/if}
 					<button class="icon-btn m-gear" aria-label="Settings" data-settings-btn onclick={toggleSettings}>
@@ -156,6 +173,12 @@
 			{/if}
 			{#if app.ui.screen === 'triage'}
 				<Triage />
+			{:else if app.ui.screen === 'tags'}
+				{#if phone.current}
+					<TagSheet bind:this={tagEditor} />
+				{:else}
+					<TagCanvas bind:this={tagEditor} />
+				{/if}
 			{/if}
 			{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
 				{#if current}
@@ -268,6 +291,18 @@
 		background: var(--panel);
 		color: var(--fg);
 		margin-right: 6px;
+	}
+	.tool {
+		border: 0;
+		border-radius: 7px;
+		padding: 6px 10px;
+		font-size: 13px;
+		font-weight: 600;
+		background: transparent;
+		white-space: nowrap;
+	}
+	.tool:hover {
+		background: var(--hover);
 	}
 	.leave:hover {
 		background: var(--hover);
