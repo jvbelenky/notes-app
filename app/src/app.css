@@ -33,3 +33,4 @@
   --arch-bg: #4a3720; --arch-fg: #f0c99a;
   --tag-tint: 24%; --tag-edge: 42%; --tag-ink: 48%; --tag-ink-base: #fff;
   color-scheme: dark }
+[hidden] { display: none !important; }
