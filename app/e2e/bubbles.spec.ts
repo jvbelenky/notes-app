@@ -124,6 +124,27 @@ test.describe('tag bubbles', () => {
 		expect(await onBubbles(page)).toEqual(['home']);
 	});
 
+	test('drag mode: a second drop while closing is ignored; one buzz per new bubble', async ({ page }) => {
+		await open(page, 'drag');
+		await page.evaluate(() => {
+			(window as any).__buzz = 0;
+			navigator.vibrate = () => ((window as any).__buzz++, true);
+		});
+		const h = await center(page, 'home');
+		const w = await center(page, 'work');
+		const buzz = () => page.evaluate(() => (window as any).__buzz);
+		await page.evaluate(([x, y]) => (window as any).__tagSpace.moveChip(x, y), [h.x, h.y]);
+		await page.evaluate(([x, y]) => (window as any).__tagSpace.moveChip(x + 1, y), [h.x, h.y]);
+		expect(await buzz()).toBe(1);
+		await page.evaluate(([x, y]) => (window as any).__tagSpace.moveChip(x, y), [w.x, w.y]);
+		expect(await buzz()).toBe(2);
+		const first = await page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [h.x, h.y]);
+		const second = await page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [w.x, w.y]);
+		expect([first, second]).toEqual([true, false]);
+		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
+		expect(await onBubbles(page)).toEqual(['home']);
+	});
+
 	test('drag mode: a drop in open space closes and changes nothing', async ({ page }) => {
 		await open(page, 'drag');
 		const ok = await page.evaluate(() => (window as any).__tagSpace.drop(2, 2));

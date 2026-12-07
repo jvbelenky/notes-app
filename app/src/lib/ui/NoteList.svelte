@@ -4,6 +4,8 @@
 	import NoteRow from './NoteRow.svelte';
 	import NowBox from './NowBox.svelte';
 	import ProjectBlob from './ProjectBlob.svelte';
+	import TagZone from './TagZone.svelte';
+	import { installListDrag, type ZonePlace } from '../gestures/pointer';
 	import { byEdited, listNotes, search } from '../model/search';
 	import { isDue } from '../model/lifecycle';
 	import { childrenOf, cssColor, topTags } from '../model/tags';
@@ -28,6 +30,8 @@
 	let freshTag: string | null = null;
 	let tick = $state(Date.now());
 	let root: HTMLElement;
+	let zone = $state<ZonePlace | false>(false);
+	let zoneHot = $state(false);
 
 	$effect(() => {
 		const id = setInterval(() => (tick = Date.now()), 60_000);
@@ -109,6 +113,17 @@
 		window.addEventListener('notes:rename', ask);
 		return () => window.removeEventListener('notes:rename', ask);
 	});
+
+	$effect(() =>
+		installListDrag(root, {
+			rename: (id) => (renamingId = id),
+			zone: (p) => {
+				zone = p;
+				zoneHot = false;
+			},
+			zoneHot: (h) => (zoneHot = h)
+		})
+	);
 </script>
 
 {#snippet row(n: Note, hit = false)}
@@ -223,6 +238,9 @@
 		</button>
 	{/if}
 </div>
+{#if zone !== false}
+	<TagZone place={zone} hot={zoneHot} />
+{/if}
 
 <style>
 	.ctl {
@@ -431,5 +449,17 @@
 	}
 	:global(.compact) .sec {
 		padding-top: 7px;
+	}
+	:global(.touch-ghost) {
+		position: fixed !important;
+		z-index: 60;
+		margin: 0 !important;
+		pointer-events: none;
+		box-sizing: border-box;
+		border-radius: 9px;
+		background: color-mix(in srgb, var(--c, var(--t-gray)) 16%, var(--panel)) !important;
+		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+		transform: scale(1.03);
+		opacity: 1 !important;
 	}
 </style>

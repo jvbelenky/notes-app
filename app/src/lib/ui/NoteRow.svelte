@@ -6,6 +6,7 @@
 	import { goneInDays, placeOf } from '../model/lifecycle';
 	import { snippet } from '../model/search';
 	import { cssColor } from '../model/tags';
+	import { mouseDraggable } from '../gestures/pointer';
 	import type { Note } from '../model/types';
 
 	let {
@@ -67,6 +68,7 @@
 	tabindex="0"
 	data-id={note.id}
 	data-now={now ? '' : null}
+	draggable={!renaming && place !== 'trashed' && mouseDraggable()}
 	aria-current={note.id === app.ui.currentId}
 	style:--c={first ? cssColor(first.color) : null}
 	onclick={() => !renaming && openNote(app, note.id)}
@@ -153,8 +155,21 @@
 		cursor: pointer;
 		min-width: 0;
 	}
+	.item {
+		touch-action: pan-y;
+		-webkit-touch-callout: none;
+	}
 	.item:hover {
 		background: var(--hover);
+	}
+	.item:global(.dragging) {
+		opacity: 0.4;
+	}
+	.item:global(.drop-before) {
+		box-shadow: inset 0 2px 0 var(--accent);
+	}
+	.item:global(.drop-after) {
+		box-shadow: inset 0 -2px 0 var(--accent);
 	}
 	.item[aria-current='true'] {
 		background: var(--sel);
@@ -319,6 +334,9 @@
 		font-size: 12.5px;
 	}
 	@media (pointer: coarse) {
+		.item {
+			user-select: none;
+		}
 		.nacts {
 			display: flex;
 		}

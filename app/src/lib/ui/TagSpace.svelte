@@ -57,14 +57,19 @@
 		}));
 	}
 
+	let closeTimer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => () => clearTimeout(closeTimer));
+
 	export function moveChip(x: number, y: number): void {
 		chip = { x, y };
+		const was = hot;
 		hot = hitBubble(rects(), x, y);
-		if (hot && navigator.vibrate) navigator.vibrate(5);
+		if (hot && hot !== was && navigator.vibrate) navigator.vibrate(5);
 	}
 
 	/** Returns true if the drop tagged the note. */
 	export function drop(x: number, y: number): boolean {
+		if (closing) return false;
 		chip = null;
 		const id = hitBubble(rects(), x, y);
 		hot = null;
@@ -83,7 +88,7 @@
 		}
 		app.toggleTag(noteId, id);
 		closing = id;
-		setTimeout(onclose, 260);
+		closeTimer = setTimeout(onclose, 260);
 		return true;
 	}
 

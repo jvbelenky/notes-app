@@ -132,6 +132,9 @@
 	.proj:hover {
 		background: color-mix(in srgb, var(--c) 12%, transparent);
 	}
+	.proj:global(.drop-into) {
+		box-shadow: inset 0 0 0 2px var(--c);
+	}
 	.pname {
 		flex: 1;
 		min-width: 0;

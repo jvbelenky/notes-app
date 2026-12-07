@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { flushSync, onMount } from 'svelte';
 	import { app } from '../state/app.svelte';
 	import { openRepo } from '../db/idb';
 	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { placeOf, isBlank } from '../model/lifecycle';
 	import { byEdited } from '../model/search';
 	import type { Note, Tag } from '../model/types';
+	import type { ChipPhase } from '../gestures/pointer';
 	import { isPhone, newNote } from './noteActions';
 	import NoteBar from './NoteBar.svelte';
 	import PlainEditor from './PlainEditor.svelte';
@@ -83,6 +84,25 @@
 	const current = $derived(
 		app.notes.find((n) => n.id === app.ui.currentId && placeOf(n) !== 'gone')
 	);
+	// the list opens the bubbles, and a finger carried into them drives the chip
+	$effect(() => {
+		const open = (e: Event) => {
+			tagSpace = (e as CustomEvent<{ noteId: string; mode: 'drag' | 'tap' }>).detail;
+			flushSync();
+		};
+		const drive = (e: Event) => {
+			const { x, y, phase } = (e as CustomEvent<{ x: number; y: number; phase: ChipPhase }>).detail;
+			if (phase === 'move') tagSpaceRef?.moveChip(x, y);
+			else if (phase === 'drop') tagSpaceRef?.drop(x, y);
+			else tagSpace = null;
+		};
+		window.addEventListener('notes:tagspace', open);
+		window.addEventListener('notes:chip', drive);
+		return () => {
+			window.removeEventListener('notes:tagspace', open);
+			window.removeEventListener('notes:chip', drive);
+		};
+	});
 	$effect(() => {
 		const close = () => (settingsOpen = false);
 		window.addEventListener('notes:closepops', close);

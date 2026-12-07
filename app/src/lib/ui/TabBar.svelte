@@ -30,7 +30,7 @@
 	<button class="tab" aria-pressed={triageOn} onclick={() => go('triage')}>
 		{@html ICON.cards}<span>Triage</span>
 	</button>
-	<button class="tab" aria-pressed={archiveOn || (toNotes && ui.screen !== 'list')} onclick={archive}>
+	<button class="tab" data-archive-tab aria-pressed={archiveOn || (toNotes && ui.screen !== 'list')} onclick={archive}>
 		{#if toNotes}
 			<span class="desk-only">{@html ICON.restore}</span><span class="desk-only">Notes</span>
 			<span class="m-only">{@html ICON.archive}</span><span class="m-only">Archive</span>
@@ -87,6 +87,12 @@
 	.tab[aria-pressed='true'] {
 		background: var(--hover);
 		color: var(--fg);
+	}
+	.tab:global(.drop-target) {
+		background: var(--arch-bg);
+		color: var(--arch-fg);
+		outline: 2px dashed var(--arch-fg);
+		outline-offset: -2px;
 	}
 	.m-tab,
 	.m-only {
