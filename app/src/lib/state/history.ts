@@ -58,6 +58,10 @@ export function createHistory(limit = 200) {
       }
       return s ?? null;
     },
+    /** Forgets the latest recorded change, as if it never happened. */
+    dropLast() {
+      if (past.pop()) version++;
+    },
     /** Bumps on every record, undo and redo. */
     get version() {
       return version;

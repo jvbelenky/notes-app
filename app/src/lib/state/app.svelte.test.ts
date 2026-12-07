@@ -35,3 +35,17 @@ it("a stale toast that is still showing just closes", async () => {
   expect(app.toast).toBe(null);
   await app.flush();
 });
+
+it("a new tag discarded unnamed leaves no toast, no undo and no stored tag", async () => {
+  const repo = await openRepo(`app-browser-${crypto.randomUUID()}`);
+  const app = new AppState();
+  await app.init(repo);
+  const t = app.addTag({ name: "" });
+  app.discardNewTag(t.id);
+  expect(app.toast).toBe(null);
+  expect(app.canUndo).toBe(false);
+  expect(app.undo()).toBe(false);
+  await app.flush();
+  expect(app.tags).toEqual([]);
+  expect((await repo.loadAll()).tags).toEqual([]);
+});

@@ -263,7 +263,7 @@ test.describe('list follow-ups', () => {
 		await expect(row(page, 'urgent').getByRole('button', { name: 'Snooze' })).toBeVisible();
 	});
 
-	test('a filter on a deleted tag is dropped; the Trash ignores filters', async ({ page }) => {
+	test('a filter on a deleted tag is dropped', async ({ page }) => {
 		await seed(page, [note('a', { tags: ['work'] }), note('b')], [tag('work')]);
 		const q = page.getByRole('searchbox', { name: 'Search notes' });
 		await q.focus();

@@ -95,7 +95,7 @@
 		renamingTag = freshTag = null;
 		const t = app.tags.find((x) => x.id === id);
 		if (!t) return;
-		if (fresh && !name) app.deleteTags([id]);
+		if (fresh && !name) app.discardNewTag(id);
 		else if (name && name !== t.name) app.renameTag(id, name);
 	}
 

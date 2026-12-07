@@ -61,6 +61,7 @@ export class AppState {
   canUndo = $state(false);
   canRedo = $state(false);
 
+  private addedTag: { id: string; version: number } | null = null;
   private repo: Repo | null = null;
   private now: () => number = Date.now;
   private history = createHistory();
@@ -209,7 +210,17 @@ export class AppState {
       ...t,
     };
     this.changeTags(() => [...this.tags, tag]);
+    this.addedTag = { id: tag.id, version: this.history.version };
     return this.tags.find((x) => x.id === tag.id)!;
+  }
+
+  /** Removes a tag just made and left unnamed, leaving no toast and nothing to undo. */
+  discardNewTag(id: string): void {
+    const fresh = this.addedTag?.id === id && this.addedTag.version === this.history.version;
+    this.addedTag = null;
+    this.replaceTags(this.tags.filter((t) => t.id !== id));
+    if (fresh) this.history.dropLast();
+    this.syncHistory();
   }
 
   renameTag(id: string, name: string): void {

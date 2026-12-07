@@ -323,7 +323,9 @@
 			display: flex;
 		}
 		.now-row .s,
-		.now-row .m {
+		.now-row .m,
+		.now-row:hover .s,
+		.now-row:hover .m {
 			padding-right: 84px;
 		}
 		.nacts .act {
