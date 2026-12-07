@@ -172,6 +172,25 @@ test.describe('note list', () => {
 		await expect(panel).toBeHidden();
 	});
 
+	test('the tag menu offers a group as a tag, its projects under it', async ({ page }) => {
+		await seed(
+			page,
+			[note('a', { tags: ['lab'] })],
+			[tag('lab', { group: true }), tag('uv', { parent: 'lab', order: 1 })]
+		);
+		await row(page, 'a').click();
+		await page.getByRole('button', { name: 'Note tags' }).click();
+		const menu = page.getByRole('menu', { name: 'Tags' });
+		const opts = menu.getByRole('menuitemcheckbox');
+		await expect(opts).toHaveText([/lab/, /uv/]);
+		await expect(opts.first()).toHaveAttribute('aria-checked', 'true');
+		await opts.first().click();
+		await expect(menu.getByRole('menuitemradio', { name: /Stream/ })).toHaveAttribute(
+			'aria-checked',
+			'true'
+		);
+	});
+
 	test('a search result opens with one click while the tag chips show', async ({ page }) => {
 		await seed(
 			page,

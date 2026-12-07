@@ -62,12 +62,8 @@
 	</button>
 	<div class="sep"></div>
 	{#each topTags(app.tags) as t (t.id)}
-		{#if t.group}
-			<div class="grp">{t.name}</div>
-			{#each childrenOf(app.tags, t.id) as c (c.id)}{@render opt(c, 1)}{/each}
-		{:else}
-			{@render opt(t, 0)}
-		{/if}
+		{@render opt(t, 0)}
+		{#each childrenOf(app.tags, t.id) as c (c.id)}{@render opt(c, 1)}{/each}
 	{/each}
 	<input
 		type="text"
@@ -164,11 +160,6 @@
 		color: var(--accent);
 		flex: none;
 		display: inline-flex;
-	}
-	.grp {
-		color: var(--muted);
-		font-size: 11px;
-		padding: 6px 6px 2px;
 	}
 	.sep {
 		height: 1px;
