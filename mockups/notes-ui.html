@@ -1,0 +1,2227 @@
+<title>Notes UI Mockup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: two-pane app — resizable, hideable list (Stream + Projects tree, or an Outline) on the left; note fills the rest; phones get two screens. */
+:root {
+  --bg: #ffffff;
+  --rail: #f6f6f7;
+  --fg: #1f2023;
+  --muted: #8a8c92;
+  --soft: #5d6067;
+  --line: #e4e4e7;
+  --hover: #ececee;
+  --sel: #e2e3e7;
+  --accent: #1f2023;
+  --accent-fg: #ffffff;
+  --warn: #a5651a;
+  --panel: #ffffff;
+  --arch-bg: #f3e3cf; --arch-fg: #7a4610;
+  /* tag colors: the Sorbet palette */
+  --t-blue: #3d8bff; --t-purple: #9b5cff; --t-cyan: #00b3b0; --t-orange: #ff7a2e; --t-pink: #ff4fa3; --t-green: #22b866; --t-red: #ff4d5e; --t-yellow: #f5b000; --t-gray: #8a90a0;
+  --tag-tint: 14%; --tag-edge: 30%; --tag-ink: 74%; --tag-ink-base: #000;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-note: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --rail-w: 280px;
+  --note-size: 15px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #1c1d20; --rail: #232428; --fg: #e7e7ea; --muted: #85878e; --soft: #b3b5bb; --line: #35363b;
+  --hover: #2d2e33; --sel: #363841; --accent: #e7e7ea; --accent-fg: #15171a; --warn: #dba864; --panel: #27282c;
+  --arch-bg: #4a3720; --arch-fg: #f0c99a;
+  --tag-tint: 24%; --tag-edge: 42%; --tag-ink: 48%; --tag-ink-base: #fff;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #1c1d20; --rail: #232428; --fg: #e7e7ea; --muted: #85878e; --soft: #b3b5bb; --line: #35363b;
+  --hover: #2d2e33; --sel: #363841; --accent: #e7e7ea; --accent-fg: #15171a; --warn: #dba864; --panel: #27282c;
+  --arch-bg: #4a3720; --arch-fg: #f0c99a;
+  --tag-tint: 24%; --tag-edge: 42%; --tag-ink: 48%; --tag-ink-base: #fff;
+  color-scheme: dark }
+
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-ui); overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button, [role="button"], a, label { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+
+.app { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); height: 100%; }
+.app.rail-hidden { grid-template-columns: minmax(0, 1fr); }
+.app.rail-hidden .rail { display: none; }
+
+/* ---------- rail ---------- */
+.rail { position: relative; background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.split { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 6; touch-action: none; }
+.split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .12s; }
+.split:hover::after, .split.active::after { background: var(--accent); }
+body.resizing { cursor: col-resize; user-select: none; }
+.rail-top { display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 6px max(8px, env(safe-area-inset-left, 0px)); }
+.row { display: flex; gap: 4px; align-items: center; }
+.m-row { display: none; }
+.rail-title { flex: 1; font-weight: 600; font-size: 15px; }
+.icon-btn { background: transparent; border: 0; border-radius: 6px; padding: 6px; color: var(--muted); display: inline-flex; }
+.icon-btn:hover { background: var(--hover); color: var(--fg); }
+.icon-btn[aria-pressed="true"] { background: var(--sel); color: var(--fg); }
+.icon-btn:disabled { opacity: .35; cursor: default; background: transparent; }
+.viewseg { display: flex; background: var(--hover); border-radius: 7px; padding: 2px; gap: 2px; }
+.viewseg button { flex: 1; border: 0; background: transparent; border-radius: 5px; padding: 3px 6px; font-size: 12px; color: var(--soft); }
+.viewseg button:hover:not(:disabled) { color: var(--fg); }
+.viewseg button[aria-pressed="true"] { background: var(--bg); color: var(--fg); font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+.viewseg button:disabled { opacity: .4; cursor: default; }
+#viewSeg { flex: 1; }
+.viewseg.dens button { flex: none; width: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 3px 0; }
+.viewseg.dens svg.i { width: 14px; height: 14px; }
+.search { flex: 1; min-width: 0; box-sizing: border-box; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font-size: 13px; }
+.chip-panel { display: flex; flex-direction: column; gap: 5px; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.chip-line { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.active-filter { display: flex; gap: 4px; align-items: center; }
+.active-filter button { border: 0; background: transparent; color: var(--muted); padding: 0 4px; font-size: 14px; line-height: 1; }
+
+/* tag bubble: tinted fill, hairline edge and text all in the tag's hue */
+.tag { --c: var(--t-gray); display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 0 7px; height: 19px; font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; border: 0; flex: none;
+  background: color-mix(in srgb, var(--c) var(--tag-tint), transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) var(--tag-edge), transparent);
+  color: color-mix(in srgb, var(--c) var(--tag-ink), var(--tag-ink-base)); }
+.tag .sub { opacity: .7; font-weight: 500; }
+.tag.arch { --c: var(--t-orange); }
+button.tag { cursor: pointer; }
+.chip-panel .tag { height: 22px; font-size: 11.5px; }
+.chip-panel .tag:hover { box-shadow: inset 0 0 0 1.5px var(--c); }
+
+.list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 4px 8px max(4px, env(safe-area-inset-left, 0px)); min-height: 0; }
+.sec { display: flex; align-items: center; gap: 4px; padding: 12px 8px 4px; min-height: 18px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; user-select: none; border-radius: 5px; }
+.sec .sec-acts { margin-left: auto; display: flex; gap: 0; }
+.sec .sec-acts .icon-btn { padding: 3px; }
+.sec .sec-acts svg.i { width: 14px; height: 14px; }
+.sec.drop-into { background: var(--sel); color: var(--fg); }
+/* project blob: a colored pill when closed; opened, it grows down to hold its subprojects and notes */
+.blob { --c: var(--t-gray); background: color-mix(in srgb, var(--c) var(--tag-tint), transparent); border-radius: 11px; margin: 4px 0; transition: background .12s; }
+.blob .blob { margin: 3px 5px; }
+.blob.open { padding-bottom: 4px; }
+.proj { position: relative; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 11px; font-size: 13px; font-weight: 600; cursor: pointer; user-select: none; min-width: 0; color: color-mix(in srgb, var(--c) var(--tag-ink), var(--tag-ink-base)); }
+.proj:hover { background: color-mix(in srgb, var(--c) 12%, transparent); }
+.proj .pname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proj .pacts { display: none; gap: 1px; margin: -3px -4px -3px 0; }
+.proj:hover .pacts { display: flex; }
+.proj .pacts .act { color: inherit; opacity: .7; }
+.proj .pacts .act:hover { opacity: 1; background: color-mix(in srgb, var(--c) 18%, var(--bg)); }
+.proj.drop-into { box-shadow: inset 0 0 0 2px var(--c); }
+.proj.drop-before { box-shadow: inset 0 2px 0 var(--c); }
+.proj.drop-after { box-shadow: inset 0 -2px 0 var(--c); }
+.proj input { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; border: 1px solid var(--c); border-radius: 5px; padding: 0 5px; background: var(--bg); color: var(--fg); }
+
+.item { position: relative; display: block; width: 100%; box-sizing: border-box; text-align: left; border-radius: 7px; margin: 1px 0; padding: 6px 8px 6px calc(8px + var(--lvl, 0) * 14px); cursor: pointer; min-width: 0; }
+.item:hover { background: var(--hover); }
+.item[aria-current="true"] { background: var(--sel); }
+/* color coding: tagged rows are tinted with their tag's color; rows inside a project blob take the blob's */
+.item.tinted { background: color-mix(in srgb, var(--c) 11%, transparent); }
+.blob .item { padding-left: 12px; }
+.item.tinted:hover, .blob .item:hover { background: color-mix(in srgb, var(--c) 18%, transparent); }
+.item.tinted[aria-current="true"], .blob .item[aria-current="true"] { background: color-mix(in srgb, var(--c) 30%, transparent); }
+.item.tinted .acts, .blob .item .acts { background: color-mix(in srgb, var(--c) 22%, var(--bg)) !important; }
+.item.dragging, .proj.dragging { opacity: .4; }
+.touch-ghost { position: fixed !important; z-index: 60; margin: 0 !important; pointer-events: none; box-sizing: border-box; border-radius: 9px; background: color-mix(in srgb, var(--c, var(--t-gray)) 16%, var(--panel)) !important; box-shadow: 0 10px 28px rgba(0,0,0,.22); transform: scale(1.03); opacity: 1 !important; }
+@media (pointer: coarse) { .item, .proj { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+.item.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.item.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.item .s { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .s.named { font-weight: 600; }
+.item .s { display: flex; align-items: center; gap: 6px; }
+.item .s .st { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .kind-i { flex: none; display: inline-flex; margin-left: auto; color: var(--muted); }
+.item .kind-i svg.i { width: 14px; height: 14px; }
+.item.arch-hit .s, .item.arch-hit .m { opacity: .55; }
+.item.arch-hit:hover .s, .item.arch-hit:hover .m, .item.arch-hit[aria-current="true"] .s { opacity: 1; }
+.item:hover .s, .item:hover .m { padding-right: 78px; }
+.list.arch-view .item:hover .s, .list.arch-view .item:hover .m { padding-right: 104px; }
+.item .m { font-size: 11px; color: var(--muted); display: flex; gap: 5px; align-items: center; margin-top: 3px; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; white-space: nowrap; }
+.item .m .exp { color: var(--warn); }
+.item .m .tag { height: 16px; font-size: 10px; padding: 0 6px; border-radius: 5px; }
+.item.fading .s { opacity: .7; }
+/* scraps fade steadily across their 30 days, down to about a third */
+.item.transient .s, .item.transient .m { opacity: var(--fade, 1); }
+.item.transient:hover .s, .item.transient:hover .m, .item.transient[aria-current="true"] .s, .item.transient[aria-current="true"] .m { opacity: 1; }
+/* Now list: what you owe something soon, always on top */
+.now-box { margin: 6px 0 8px; border-radius: 12px; padding: 2px 4px 4px; background: color-mix(in srgb, var(--t-orange) 14%, var(--bg)); border: 1.5px solid color-mix(in srgb, var(--t-orange) 70%, transparent); }
+.now-head { display: flex; align-items: center; gap: 5px; padding: 7px 6px 4px; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: color-mix(in srgb, var(--t-orange) 80%, var(--tag-ink-base)); }
+.now-head svg.i { width: 15px; height: 15px; fill: currentColor; }
+.now-box .item.now-row { background: var(--bg) !important; margin: 3px 0; box-shadow: inset 3px 0 0 var(--t-orange); }
+.now-box .item.now-row .s { color: var(--fg); font-weight: 650; opacity: 1; }
+.now-box .item.now-row[aria-current="true"] { background: color-mix(in srgb, var(--t-orange) 10%, var(--bg)) !important; }
+.now-row .nacts { background: var(--bg) !important; }
+.tri-banner { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; text-align: left; margin: 6px 0 8px; padding: 10px 12px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-fg); cursor: pointer; font-size: 13px; line-height: 1.3; }
+.tri-banner .sub { opacity: .75; font-size: 12px; }
+.tri-mrow { display: none; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+/* swiping a row: the row fills with the answer's color and its content slides away */
+.list .item { touch-action: pan-y; }
+.item.swiping { position: relative; overflow: hidden; background: color-mix(in srgb, var(--fate, var(--t-gray)) calc(var(--str, 0) * 30% + 8%), var(--bg)) !important; }
+.item.swiping.go { background: var(--fate) !important; }
+.item.swiping > .s, .item.swiping > .m { transform: translateX(var(--sx)); }
+.item.swiping.settle > .s, .item.swiping.settle > .m { transition: transform .17s ease-in; }
+.item.swiping .acts, .item.swiping .nacts { display: none !important; }
+.sw-lbl { position: absolute; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: color-mix(in srgb, var(--fate) 80%, var(--tag-ink-base)); pointer-events: none; }
+.sw-lbl[data-d="l"] { right: 14px; } .sw-lbl[data-d="r"] { left: 14px; }
+.sw-lbl svg.i { width: 18px; height: 18px; }
+.item.swiping.go .sw-lbl { color: #fff; }
+.tag-space.float { position: fixed; inset: 0; z-index: 34; }
+.tag-zone { position: fixed; z-index: 45; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); width: min(340px, calc(100% - 24px)); height: 64px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; gap: 9px; border-radius: 18px; border: 2px dashed var(--t-blue); font-size: 16px; font-weight: 700;
+  background: color-mix(in srgb, var(--t-blue) 14%, var(--panel)); color: color-mix(in srgb, var(--t-blue) 75%, var(--tag-ink-base)); box-shadow: 0 8px 24px rgba(0,0,0,.14); animation: zone-in .16s ease-out; }
+.tag-zone[hidden] { display: none; }
+.tag-zone svg.i { width: 22px; height: 22px; }
+.tag-zone.hot { border-style: solid; background: color-mix(in srgb, var(--t-blue) 30%, var(--panel)); }
+@keyframes zone-in { from { transform: translate(-50%, -24px); opacity: 0; } }
+.tri-end { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 40px; color: var(--fg); touch-action: none; user-select: none; }
+.tri-end .te-check { width: 64px; height: 64px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--t-green) 18%, var(--panel)); color: var(--t-green); }
+.tri-end .te-check svg.i { width: 32px; height: 32px; stroke-width: 2.4; }
+.tri-end b { font-size: 18px; }
+.te-done.tri-home { position: static; }
+.tri-home .key { font-size: 11px; opacity: .6; font-weight: 500; margin-left: 2px; }
+.tri-legend { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); }
+.tri-skip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 999px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.tri-skip svg.i { width: 18px; height: 18px; }
+.tri-skip:active { background: var(--hover); }
+/* which stack you're in: the header names it, and the Archive stack wears the Archive's warm color */
+.tri-title { display: inline-flex; align-items: center; gap: 9px; }
+.tri-title svg.i { width: 20px; height: 20px; }
+
+.tri-title b { font-size: 15px; }
+.tri-title small { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.tri-wrap.arch-mode { background: color-mix(in srgb, var(--arch-bg) 45%, var(--bg)); }
+.tri-wrap.arch-mode .tri-bar { background: var(--arch-bg); border-bottom-color: color-mix(in srgb, var(--arch-fg) 25%, var(--line)); }
+.tri-wrap.arch-mode .tri-title, .tri-wrap.arch-mode .tri-title small { color: var(--arch-fg); }
+.tri-card .tc-arch { position: absolute; top: 14px; right: 14px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 999px; background: var(--arch-bg); color: var(--arch-fg); font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
+.tri-card .tc-arch svg.i { width: 13px; height: 13px; }
+.tri-wrap.arch-mode .tri-card .tc-top { padding-right: 96px; }
+/* phone tag editor */
+#tagPhone { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.tp-cloud { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 14px 10px; padding: 18px 14px 24px; }
+.bub.still { animation: none; }
+#tpCloud .bub:not(.grp):not(.new) { touch-action: none; }
+.tri-mrow { margin-bottom: 12px; }
+.bub.sel { outline: 3px solid var(--c); outline-offset: 3px; }
+.bub.lifted { opacity: .35; }
+.bub i { font-weight: 500; opacity: .7; }
+.tp-emptyg { font-size: 12.5px; font-weight: 500; color: var(--muted); padding: 8px 6px; }
+.tp-hint { padding: 12px 16px 14px; font-size: 13px; color: var(--muted); text-align: center; border-top: 1px solid var(--line); }
+.tp-sheet { display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 14px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.08); animation: sheet-in .18s ease-out; }
+@keyframes sheet-in { from { transform: translateY(30px); opacity: 0; } }
+#tpName { font: inherit; font-size: 18px; font-weight: 600; padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); outline: none; }
+#tpName:focus { border-color: var(--accent); }
+.tp-sw { display: flex; flex-wrap: wrap; gap: 6px; }
+.tp-sw button { width: 32px; height: 32px; border-radius: 50%; background: var(--c); border: 3px solid var(--panel); box-shadow: 0 0 0 1px var(--line); padding: 0; cursor: pointer; }
+.tp-sw button[aria-pressed="true"] { box-shadow: 0 0 0 2.5px var(--fg); }
+.tp-row { display: flex; flex-direction: column; gap: 8px; }
+.tp-row .lbl { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.tp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tp-chips .tag { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 999px; cursor: pointer; }
+.tp-chips .tag[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--c, var(--fg)); font-weight: 700; }
+.tp-acts { display: flex; align-items: center; gap: 10px; }
+.tp-del { display: inline-flex; align-items: center; gap: 6px; color: var(--t-red); padding: 10px 12px; font-size: 14px; }
+.tp-del svg.i { width: 17px; height: 17px; }
+.tri-banner.quiet { background: var(--panel); color: var(--fg); border: 1px solid var(--line); }
+.trash-link { display: flex; align-items: center; gap: 8px; width: 100%; margin: 14px 0 6px; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; text-align: left; }
+.trash-link:hover { background: var(--hover); color: var(--fg); }
+.trash-link .sub { margin-left: auto; font-size: 11.5px; }
+.trash-link svg.i { width: 16px; height: 16px; }
+.trash-head { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; font-size: 12px; color: var(--muted); }
+.trash-head .sub { flex: 1; min-width: 0; }
+.m-tab { display: none !important; }
+#tweakBtnM svg.i { width: 20px; height: 20px; }
+.tri-banner > span:nth-child(2) { flex: 1; min-width: 0; }
+.tri-banner svg.i { width: 20px; height: 20px; flex: none; }
+.tri-banner .go svg.i { width: 16px; height: 16px; }
+.now-row .nacts { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); display: flex; gap: 1px; border-radius: 6px; padding: 1px; background: color-mix(in srgb, var(--c, var(--t-gray)) 22%, var(--bg)); }
+.now-row .nacts { display: none; }
+.now-row:hover .nacts { display: flex; }
+.now-row:hover .s, .now-row:hover .m { padding-right: 60px; }
+@media (pointer: coarse) { .now-row .nacts { display: flex; } .now-row .s, .now-row .m { padding-right: 96px; } .now-row .nacts .act { padding: 9px; } .now-row .nacts .act svg.i { width: 17px; height: 17px; } .now-row .s, .now-row .m { padding-right: 84px; } }
+.now-row:hover .acts { display: none; }
+.now-row .nacts .act { padding: 5px; }
+.kind { font-family: var(--font-mono); font-size: 9.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; flex: none; }
+.acts { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); display: none; gap: 1px; background: var(--hover); border-radius: 6px; padding: 1px; }
+.item[aria-current="true"] .acts { background: var(--sel); }
+.act { border: 0; background: transparent; color: var(--muted); border-radius: 4px; padding: 4px; display: inline-flex; }
+.act:hover { color: var(--fg); background: var(--bg); }
+.act[aria-pressed="true"] { color: var(--accent); }
+.act svg.i { width: 14px; height: 14px; }
+.item:hover .acts { display: flex; }
+.rename { width: 100%; box-sizing: border-box; font-size: 13px; font-weight: 600; border: 1px solid var(--accent); border-radius: 4px; padding: 1px 5px; background: var(--bg); }
+.empty { color: var(--muted); font-size: 13px; padding: 14px 10px; }
+
+/* compressed list */
+body.compact .item { padding-top: 3px; padding-bottom: 3px; }
+body.compact .item .m { display: none; }
+body.compact .item .s { font-size: 12.5px; }
+body.compact .proj { padding-top: 2px; padding-bottom: 2px; }
+body.compact .sec { padding-top: 7px; }
+
+/* outline */
+.outline a { display: block; text-decoration: none; color: var(--fg); font-size: 13px; padding: 4px 8px 4px calc(8px + var(--lvl, 0) * 14px); border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.outline a:hover { background: var(--hover); }
+.outline a.h1 { font-weight: 600; }
+.outline a.h3 { color: var(--soft); font-size: 12.5px; }
+
+.rail-foot { border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px)); display: flex; gap: 2px; align-items: center; }
+.arch-btn { flex: 1; min-width: 0; white-space: nowrap; text-align: left; border: 0; background: transparent; padding: 6px 8px; border-radius: 5px; color: var(--muted); font-size: 12.5px; display: flex; gap: 7px; align-items: center; }
+.arch-btn .count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.arch-btn.tags-btn { flex: none; }
+.arch-btn.tri-btn { flex: none; position: relative; }
+.arch-btn.tri-btn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t-red); margin-left: -2px; }
+.arch-btn:hover, .arch-btn[aria-pressed="true"] { background: var(--hover); color: var(--fg); }
+.arch-btn.drop-target { background: var(--arch-bg); color: var(--arch-fg); outline: 2px dashed var(--arch-fg); outline-offset: -2px; }
+
+/* ---------- note pane ---------- */
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.bar { display: flex; align-items: center; gap: 6px; padding: 8px max(14px, env(safe-area-inset-right, 0px)) 8px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.back { display: none; }
+.tool { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: 13px; }
+.tool:hover { background: var(--hover); }
+.mobile-only { display: none; }
+.title-in { flex: 1 1 160px; min-width: 80px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 4px 8px; font-size: 15px; font-weight: 600; outline: none; }
+.title-in:hover { border-color: color-mix(in srgb, var(--fg) 25%, var(--line)); }
+.title-in:focus { border-color: var(--accent); background: var(--bg); }
+.meta { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.typeseg { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 1px; gap: 1px; }
+.typeseg button { border: 0; background: transparent; border-radius: 5px; width: 30px; height: 26px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); padding: 0; }
+.typeseg button:hover { color: var(--fg); background: var(--hover); }
+.typeseg button[aria-checked="true"] { background: var(--fg); color: var(--bg); }
+.tag-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--bg); border-radius: 7px; padding: 0 6px 0 5px; height: 28px; min-width: 0; max-width: 40%; overflow: hidden; color: var(--muted); }
+.tag-btn:hover { background: var(--hover); }
+.tag-btn .pills { display: flex; gap: 4px; overflow: hidden; align-items: center; }
+.tag-btn .chev { font-size: 9px; margin-left: 1px; }
+
+.banner { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 7px 14px; background: var(--arch-bg); color: var(--arch-fg); font-size: 13px; border-bottom: 1px solid var(--line); }
+.banner span { flex: 1; min-width: 160px; }
+.banner .tool { background: var(--bg); color: var(--fg); }
+
+/* rich-text toolbar: flush under the note bar */
+.rtb { display: flex; flex-wrap: wrap; gap: 1px; align-items: center; background: var(--rail); border-bottom: 1px solid var(--line); padding: 3px max(14px, env(safe-area-inset-right, 0px)) 3px 14px; }
+.rtb:empty { display: none; }
+.rtb button { width: 30px; height: 28px; border: 0; background: transparent; border-radius: 7px; color: var(--soft); display: inline-flex; align-items: center; justify-content: center; padding: 0; transition: background .1s, color .1s; }
+.rtb button svg.i { width: 16px; height: 16px; }
+.rtb button:hover { background: var(--hover); color: var(--fg); }
+.rtb button[aria-pressed="true"] { background: var(--bg); color: var(--accent); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.06); }
+.rtb .sep { width: 1px; height: 16px; background: var(--line); margin: 0 5px; }
+.rtb .spacer { flex: 1; }
+.rtb .style-wrap { position: relative; display: inline-flex; }
+.rtb select { appearance: none; -webkit-appearance: none; border: 0; border-radius: 7px; background: transparent; height: 28px; padding: 0 24px 0 9px; font-size: 13px; font-weight: 500; cursor: pointer; color: var(--fg); }
+.rtb select:hover { background: var(--hover); }
+.rtb .style-wrap::after { content: ""; position: absolute; right: 10px; top: 10px; width: 5px; height: 5px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); pointer-events: none; }
+.rtb .linkbox input { border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; background: var(--bg); width: 220px; max-width: 60vw; font-size: 13px; }
+
+.editor-wrap { flex: 1; min-height: 0; overflow: auto; padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(80px + env(safe-area-inset-bottom, 0px)) 22px; }
+textarea.plain { width: 100%; height: 100%; min-height: 300px; box-sizing: border-box; border: 0; resize: none; background: transparent; outline: none; font-family: var(--font-note); font-size: var(--note-size); line-height: 1.55; }
+.rich { font-family: var(--font-note); font-size: var(--note-size); line-height: 1.6; outline: none; min-height: 300px; }
+.rich h1 { font-size: 1.45em; margin: .2em 0 .4em; text-wrap: balance; }
+.rich h2 { font-size: 1.25em; margin: .7em 0 .3em; }
+.rich h3 { font-size: 1.08em; margin: .7em 0 .3em; }
+.rich img { border-radius: 6px; border: 1px solid var(--line); display: block; margin: 10px 0; max-width: 100%; }
+.rich blockquote { border-left: 3px solid var(--line); margin: .6em 0; padding-left: 12px; color: var(--soft); }
+.rich pre { font-family: var(--font-mono); background: var(--rail); padding: 10px 12px; border-radius: 6px; font-size: .88em; white-space: pre-wrap; }
+.rich code { font-family: var(--font-mono); background: var(--rail); padding: 1px 4px; border-radius: 4px; font-size: .9em; }
+.rich a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 2px; }
+.rich hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
+.rich sup.fnref { color: var(--accent); cursor: pointer; font-size: .72em; font-weight: 600; padding: 0 1px; }
+.rich section.footnotes { border-top: 1px solid var(--line); margin-top: 2.2em; padding-top: .5em; font-size: .88em; color: var(--soft); }
+.rich section.footnotes ol { margin: 0; padding-left: 1.6em; }
+.rich section.footnotes li.flash { background: color-mix(in srgb, var(--accent) 15%, transparent); border-radius: 4px; }
+
+.board { position: relative; height: 100%; min-height: 420px; border: 1px dashed var(--line); border-radius: 8px; background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px; overflow: hidden; }
+.board .shape { position: absolute; border: 2px solid var(--fg); border-radius: 8px; padding: 8px 10px; background: var(--panel); font-size: 13px; cursor: grab; user-select: none; touch-action: none; white-space: pre-wrap; max-width: 60%; }
+.board .shape.card { width: 200px; max-width: none; border-width: 1.5px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.board .shape .split-btn { position: absolute; top: -12px; right: -12px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--soft); display: none; align-items: center; justify-content: center; padding: 0; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.board .shape:hover .split-btn { display: inline-flex; }
+.board .shape .split-btn:hover { color: var(--accent); }
+.board .shape .split-btn svg.i { width: 13px; height: 13px; }
+.board .imgshape { padding: 4px; }
+.board .imgshape img { display: block; max-width: 260px; pointer-events: none; }
+.board svg.lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--fg); }
+
+.fab { position: fixed; right: max(20px, calc(env(safe-area-inset-right, 0px) + 12px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-fg); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.18); z-index: 15; }
+.fab:hover { filter: brightness(1.08); }
+.fab svg.i { width: 20px; height: 20px; stroke-width: 2.2; }
+
+.toast { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 7px 14px; border-radius: 6px; font-size: 13px; z-index: 40; display: flex; gap: 12px; align-items: center; }
+.toast button { background: transparent; border: 0; color: var(--bg); text-decoration: underline; font-size: 13px; padding: 0; }
+
+/* popovers */
+.pop { position: fixed; z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.14); padding: 6px; font-size: 13px; }
+.menu { width: 300px; display: flex; flex-direction: column; max-height: calc(100% - 80px); overflow: auto; }
+.menu .opt { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; text-align: left; padding: 4px 6px; border-radius: 5px; padding-left: calc(6px + var(--lvl, 0) * 16px); }
+.menu .opt:hover { background: var(--hover); }
+.menu .opt .check { width: 14px; color: var(--accent); flex: none; }
+.menu .sep { height: 1px; background: var(--line); margin: 4px 0; }
+.menu input[type=text] { margin: 4px 2px 2px; border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; background: var(--bg); }
+.menu .swrow { display: flex; gap: 5px; padding: 2px 6px 4px; }
+.menu .swrow button { width: 16px; height: 16px; border-radius: 4px; border: 2px solid transparent; background: var(--c); padding: 0; }
+.menu .swrow button[aria-pressed="true"] { border-color: var(--fg); }
+/* "custom color" swatch: a rainbow chip that opens the system color picker */
+label.custom { position: relative; flex: none; box-sizing: border-box; border: 2px solid transparent; overflow: hidden; cursor: pointer; background: conic-gradient(#ff4d5e, #f5b000, #22b866, #00b3b0, #3d8bff, #9b5cff, #ff4fa3, #ff4d5e); }
+label.custom.on { border-color: var(--fg); }
+label.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.menu .swrow label.custom { width: 16px; height: 16px; border-radius: 4px; }
+.swatches label.custom { width: 22px; height: 22px; border-radius: 50%; }
+.cv-insp .swrow label.custom { width: 18px; height: 18px; border-radius: 5px; }
+
+.tweaks { width: 270px; max-height: calc(100% - 80px); overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+.tweaks h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+.tw { display: flex; flex-direction: column; gap: 5px; }
+.tw > span { font-size: 12.5px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { flex: 1; border: 0; background: transparent; padding: 4px 6px; font-size: 12px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.swatches { display: flex; gap: 6px; }
+.swatches button { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; }
+.swatches button[aria-pressed="true"] { border-color: var(--fg); }
+.tw > span output { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.fmt-in { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--bg); font-family: var(--font-mono); font-size: 12.5px; }
+.fmt-in:focus { outline: none; border-color: var(--accent); }
+.fmt-prev { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cb { display: flex; gap: 8px; align-items: center; font-size: 12.5px; }
+
+/* ---------- tag canvas ---------- */
+/* triage: one card at a time; swipe or arrow keys */
+.tri-wrap { position: fixed; inset: 0; z-index: 26; background: var(--bg); display: flex; flex-direction: column; }
+.tri-body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 18px; overflow: hidden; }
+.tri-stack { position: relative; width: min(440px, 100%); height: min(330px, 52vh); }
+.tri-card { --c: var(--t-gray); position: absolute; inset: 0; box-sizing: border-box; border-radius: 16px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; cursor: grab; touch-action: none; user-select: none;
+  background: color-mix(in srgb, var(--c) 13%, var(--panel)); border: 1px solid color-mix(in srgb, var(--c) 35%, var(--line)); box-shadow: 0 8px 26px rgba(0,0,0,.12); transition: transform .22s, opacity .22s; }
+.tri-card.back1 { transform: translateY(10px) scale(.96); pointer-events: none; }
+.tri-card.back2 { transform: translateY(20px) scale(.92); pointer-events: none; }
+.tri-card.back2 > * { visibility: hidden; }
+.tri-acts { position: relative; z-index: 2; }
+/* stepping into a note from the stack */
+.tri-edit { --c: var(--t-gray); flex: 1; min-height: 0; width: min(640px, 100%); box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; border-radius: 16px; padding: 16px 18px 70px;
+  background: color-mix(in srgb, var(--c) 8%, var(--panel)); border: 1px solid color-mix(in srgb, var(--c) 30%, var(--line)); animation: te-in .22s ease-out; }
+@keyframes te-in { from { transform: scale(.93); opacity: .4; border-radius: 22px; } to { transform: none; opacity: 1; } }
+.tri-edit .te-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.tri-edit .te-title { border: 0; background: transparent; font-size: 19px; font-weight: 650; color: var(--fg); padding: 2px 0; outline: none; }
+.tri-edit .te-text { flex: 1; min-height: 0; border: 0; background: transparent; resize: none; outline: none; font: inherit; font-size: var(--note-size, 15px); line-height: 1.5; color: var(--fg); overflow: auto; padding: 0; }
+.tri-edit .te-board { overflow: hidden; }
+.tri-edit .te-board .board { height: 100%; min-height: 0; }
+.tri-card .tc-board { flex: 1; min-height: 0; position: relative; overflow: hidden; border-radius: 10px; pointer-events: none; }
+.tri-card .tc-board .board { position: absolute; left: 0; top: 0; width: 182%; height: 182%; min-height: 0; transform: scale(.55); transform-origin: 0 0; background-color: var(--panel); }
+.te-done { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 3; display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 999px; padding: 12px 20px 12px 16px; background: var(--accent); color: var(--accent-fg); font-size: 15px; font-weight: 650; box-shadow: 0 6px 18px rgba(0,0,0,.22); cursor: pointer; }
+.te-done svg.i { width: 18px; height: 18px; }
+.tri-wrap.editing #triUndo { visibility: hidden; }
+.tri-body { position: relative; }
+.tri-card { --str: 0; --fate: var(--c); }
+.tri-card > .tc-top, .tri-card > .tc-title, .tri-card > .tc-body, .tri-card > .tc-open { opacity: calc(1 - var(--str) * .55); }
+.tri-card .tc-tint { position: absolute; inset: 0; border-radius: inherit; background: var(--fate); opacity: calc(var(--str) * .28); pointer-events: none; }
+.tri-card { border-color: color-mix(in srgb, var(--fate) calc(35% + var(--str) * 65%), var(--line)); }
+.tri-card .tc-fate { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(calc(.55 + var(--str) * .45)); opacity: var(--str); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; color: color-mix(in srgb, var(--fate) 80%, var(--tag-ink-base)); transition: transform .08s; }
+.tri-card .tc-fate .fi { width: 76px; height: 76px; border-radius: 50%; border: 3px solid currentColor; display: inline-flex; align-items: center; justify-content: center; background: var(--panel); transition: background .12s, color .12s; }
+.tri-card .tc-fate .fi svg.i { width: 36px; height: 36px; stroke-width: 2.2; }
+.tri-card .tc-fate.go .fi { background: var(--fate); color: #fff; border-color: var(--fate); }
+.tri-card .tc-fate.go .fi svg.i { color: #fff; }
+.tri-card .tc-fate .fl { font-size: 22px; font-weight: 750; letter-spacing: .01em; }
+.tri-card .tc-fate .fs { font-size: 13px; font-weight: 600; opacity: .85; }
+.tri-acts button.hot { color: var(--fate-hot, var(--fg)); }
+.tri-acts button[data-a="snooze"] { --fate-hot: var(--t-purple); } .tri-acts button[data-a="archive"] { --fate-hot: var(--t-red); } .tri-acts button[data-a="now"] { --fate-hot: var(--t-orange); } .tri-acts button[data-a="tag"] { --fate-hot: var(--t-blue); } .tri-acts button[data-a="keep"] { --fate-hot: var(--t-purple); } .tri-acts button[data-a="trash"] { --fate-hot: var(--t-red); } .tri-acts button[data-a="back"] { --fate-hot: var(--t-orange); }
+.tri-acts button.hot .ic, .tri-acts button.hot .lbl { color: var(--fate-hot); }
+.tri-acts button.hot .ic { transform: scale(1.15); }
+.tri-acts button .ic { transition: transform .1s; }
+
+.tri-card.dragging { transition: none; cursor: grabbing; }
+.tri-card.carried { opacity: 0; }
+.ts-chip { --c: var(--t-gray); position: fixed; z-index: 40; transform: translate(-50%, calc(-100% - 26px)) rotate(-3deg); max-width: 170px; padding: 9px 12px; border-radius: 12px; pointer-events: none;
+  background: color-mix(in srgb, var(--c) 16%, var(--panel)); border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line)); box-shadow: 0 10px 28px rgba(0,0,0,.28); font-size: 13px; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; animation: chip-in .15s ease-out; }
+@keyframes chip-in { from { transform: translate(-50%, -50%) scale(2.2); opacity: .4; } }
+.ts-chip b { font-weight: 600; }
+.tag-space { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px 14px 16px; box-sizing: border-box;
+  background: color-mix(in srgb, var(--bg) 84%, transparent); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: ts-in .18s ease-out; overflow-y: auto; }
+@keyframes ts-in { from { opacity: 0; } }
+.ts-head { font-size: 13px; font-weight: 600; color: var(--muted); }
+.ts-cloud { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; align-content: flex-start; gap: 16px 12px; width: min(560px, 100%); }
+.tag-space.drag .ts-cloud { margin-bottom: auto; }
+.bub { --c: var(--t-gray); display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 15px 20px; font: inherit; font-size: 15px; font-weight: 650; cursor: pointer;
+  background: color-mix(in srgb, var(--c) 16%, var(--panel)); border: 2px solid color-mix(in srgb, var(--c) 50%, var(--line)); color: color-mix(in srgb, var(--c) var(--tag-ink), var(--tag-ink-base));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--c) 18%, transparent); animation: bob 3s ease-in-out var(--dl, 0s) infinite alternate; transition: transform .14s, background .14s; }
+@keyframes bob { from { translate: 0 -4px; } to { translate: 0 4px; } }
+.bub svg.i { width: 15px; height: 15px; stroke-width: 2.6; }
+.bub.grp { flex-direction: column; border-radius: 30px; padding: 10px 12px 12px; gap: 8px; cursor: pointer; }
+.bub.grp .gname { display: inline-flex; align-items: center; gap: 5px; }
+.bub.grp .kids { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.bub.kid { padding: 11px 15px; font-size: 13.5px; animation: none; box-shadow: none; }
+.bub.on { background: color-mix(in srgb, var(--c) 34%, var(--panel)); border-color: var(--c); }
+.bub.grp.on .kids .bub:not(.on) { background: color-mix(in srgb, var(--c) 16%, var(--panel)); }
+.bub.hot { transform: scale(1.16); background: color-mix(in srgb, var(--c) 42%, var(--panel)); border-color: var(--c); }
+.bub.grp.hot { transform: scale(1.06); }
+.bub.gulp { transform: scale(1.3); background: var(--c); color: #fff; transition: transform .2s cubic-bezier(.3,1.8,.5,1), background .1s; }
+.bub.new { border-style: dashed; color: var(--muted); background: var(--panel); box-shadow: none; }
+.bub.new.naming { padding: 8px 10px; animation: none; border-style: solid; border-color: var(--c); }
+.bub.new input { border: 0; outline: none; background: transparent; font: inherit; font-size: 15px; width: 150px; color: var(--fg); }
+.ts-foot { margin-top: auto; width: min(560px, 100%); display: flex; align-items: center; gap: 10px; }
+.ts-note { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+.ts-note .ts-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.te-done.ts-done { position: static; }
+.tri-card .tc-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.tri-card .tc-title { font-size: 17px; font-weight: 650; }
+.tri-card .tc-body { flex: 1; min-height: 0; overflow: hidden; font-size: 14px; line-height: 1.45; white-space: pre-wrap; color: var(--soft, var(--fg)); -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.tri-card .tc-open { align-self: flex-start; border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 0; text-decoration: underline; cursor: pointer; }
+.tri-card .tc-hint-unused { position: absolute; top: 14px; padding: 4px 10px; border-radius: 7px; font-weight: 700; font-size: 13px; opacity: 0; background: var(--fg); color: var(--bg); pointer-events: none; }
+.tri-card .tc-hint.l { left: 14px; } .tri-card .tc-hint.r { right: 14px; } .tri-card .tc-hint.u { left: 50%; transform: translateX(-50%); } .tri-card .tc-hint.d { left: 50%; transform: translateX(-50%); }
+.tri-acts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: min(520px, 100%); }
+.tri-acts button { border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 10px; padding: 8px 4px; font-size: 12.5px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; min-width: 0; }
+.tri-acts button:hover { background: var(--hover); }
+.tri-acts button .k { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.tri-acts button .key { font-size: 11px; color: var(--muted); }
+.tri-acts button .ic { display: none; }
+.tri-wrap, .tri-card { overscroll-behavior: none; }
+/* leaving triage or the tag editor: a big, labeled button where "back" always is, top left */
+.leave { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px 7px 10px; border-radius: 9px; font-size: 14px; font-weight: 600; background: var(--panel); color: var(--fg); cursor: pointer; margin-right: 6px; }
+.leave:hover { background: var(--hover); }
+.leave kbd { font: inherit; font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+/* phone: a full-height card, thumb-sized answer bar pinned to the bottom, back button instead of a close X */
+@media (max-width: 700px) {
+  .tri-bar .back, .cv-bar .leave { display: none; }
+  .tri-bar b { font-size: 16px; }
+  .tri-body { justify-content: flex-start; padding: 14px 14px 0; gap: 12px; }
+  .tri-stack { flex: 1; width: 100%; height: auto; min-height: 0; margin-bottom: 18px; }
+  .tri-card { padding: 18px; border-radius: 20px; }
+  .tri-card .tc-title { font-size: 19px; }
+  .tri-card .tc-body { font-size: 16px; line-height: 1.5; }
+  .tri-card .tc-open { display: none; }
+  .tri-card .tc-hint { font-size: 15px; padding: 6px 12px; }
+  .tri-help { font-size: 12px; position: relative; z-index: 2; background: var(--bg); width: calc(100% + 28px); padding-top: 6px; }
+  .tri-acts { width: calc(100% + 28px); margin: 0 -14px; gap: 0; border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--rail); }
+  .tri-acts button { border: 0; background: transparent; border-radius: 12px; min-height: 58px; padding: 6px 2px; gap: 3px; justify-content: center; }
+  .tri-acts button:active { background: var(--hover); }
+  .tri-acts button .key, .tri-acts button .k.opt { display: none; }
+  .tri-acts button .ic { display: inline-flex; }
+  .tri-acts button .ic svg.i { width: 22px; height: 22px; }
+  .tri-acts button .lbl { font-size: 12px; font-weight: 600; }
+  .tri-acts button .k { font-size: 10.5px; margin-top: -2px; }
+  .tri-empty { margin: auto; }
+  .tri-edit { width: 100%; margin-bottom: 14px; border-radius: 18px; }
+  .tri-edit .te-text { font-size: 17px; }
+
+  .tri-stack { order: 0; } .tri-help { order: 1; } .tri-acts { order: 2; }
+  .tag-space { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+}
+.tri-acts button .k:last-child { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tri-acts button .lbl { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tri-empty { text-align: center; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.tri-empty b { color: var(--fg); font-weight: 600; }
+.tri-help { font-size: 12px; color: var(--muted); text-align: center; }
+@media (pointer: coarse) { .tri-help .keys { display: none; } }
+@media (pointer: fine) { .tri-help .swipes { display: none; } }
+.canvas-wrap { position: fixed; inset: 0; z-index: 25; background: var(--bg); display: flex; flex-direction: column; }
+.cv-bar { display: flex; gap: 8px; align-items: center; padding: calc(10px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); }
+.cv-bar b { font-size: 15px; margin-right: 8px; }
+.cv-bar .tool { white-space: nowrap; }
+.cv-bar .spacer { flex: 1; }
+.cv-bar .icon-btn svg.i { width: 17px; height: 17px; }
+.cv { position: relative; flex: 1; overflow: auto; background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 20px 20px; touch-action: none; }
+.cv-group { --c: var(--t-gray); position: absolute; min-width: 200px; max-width: 340px; border-radius: 12px; background: color-mix(in srgb, var(--c) 8%, var(--bg)); border: 1.5px solid color-mix(in srgb, var(--c) 35%, transparent); }
+.cv-group.sel { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 20%, transparent); }
+.cv-group.drop { border-style: dashed; border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--bg)); }
+.cv-gh { display: flex; gap: 7px; align-items: center; padding: 8px 10px 6px; font-weight: 600; font-size: 13px; cursor: grab; user-select: none; color: color-mix(in srgb, var(--c) 60%, var(--fg)); }
+.cv-gh .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.cv-gh .cnt, .cv-tag small { font-weight: 400; color: var(--muted); font-size: 10.5px; margin-left: 2px; }
+.cv-kids { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 10px 12px; min-height: 26px; }
+.cv-tag { height: 24px !important; font-size: 12px !important; padding: 0 9px !important; cursor: grab; user-select: none; touch-action: none; }
+.cv-tag.sel { box-shadow: inset 0 0 0 2px var(--c), 0 0 0 2px color-mix(in srgb, var(--c) 25%, transparent) !important; }
+.cv-tag.lifted { opacity: .3; }
+.cv-tag.drop { box-shadow: inset 0 0 0 2px var(--c), 0 0 0 4px color-mix(in srgb, var(--c) 25%, transparent) !important; }
+.cv-group { cursor: grab; }
+.cv-name { border: 0; padding: 0; margin: 0; background: transparent; color: inherit; font: inherit; outline: none; box-shadow: 0 1.5px 0 currentColor; min-width: 3ch; }
+.cv-marquee { position: absolute; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 3px; pointer-events: none; }
+.cv-ghost { position: fixed; z-index: 50; pointer-events: none; display: flex; flex-direction: column; gap: 4px; }
+.cv-ghost .tag { height: 24px; font-size: 12px; padding: 0 9px; box-shadow: 0 4px 12px rgba(0,0,0,.15); background: var(--panel); }
+.cv-insp { position: fixed; z-index: 30; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); padding: 6px 8px; font-size: 13px; max-width: calc(100% - 16px); box-sizing: border-box; }
+.cv-insp .swrow { display: flex; gap: 5px; }
+.cv-insp .swrow button { width: 18px; height: 18px; border-radius: 5px; border: 2px solid transparent; background: var(--c); padding: 0; }
+.cv-insp .swrow button[aria-pressed="true"] { border-color: var(--fg); }
+
+/* phone: list and note are separate screens */
+@media (max-width: 700px) {
+  .app, .app.rail-hidden { grid-template-columns: 100%; }
+  .app.rail-hidden .rail { display: flex; }
+  .rail { border-right: 0; }
+  .split { display: none; }
+  .main { display: none; }
+  .app.show-note .rail { display: none !important; }
+  .app.show-note .main { display: flex; }
+  .back, .mobile-only { display: inline-flex; }
+  .m-row { display: flex; align-items: center; }
+  /* phone: the footer is a real tab bar: four equal, thumb-sized targets above the gesture area; settings moves to the header */
+  .m-tab { display: flex !important; }
+  :root { --tabh: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  .rail-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 36; box-sizing: border-box; height: var(--tabh); padding: 4px 6px calc(8px + env(safe-area-inset-bottom, 0px)); gap: 2px; background: var(--rail); }
+  .list { padding-bottom: calc(var(--tabh) + 84px); }
+  /* triage and the tag editor end where the tab bar starts, so the bar never moves */
+  .tri-wrap, .canvas-wrap { bottom: var(--tabh); }
+  .tri-acts, .tri-help { display: none !important; }
+  .tri-mrow { display: flex !important; }
+  .tri-end { flex: 1; justify-content: center; }
+  .tag-space.float { bottom: var(--tabh); }
+  /* Now rows on the phone: no buttons, swipe only (← done, → snooze) */
+  .now-row .nacts { display: none !important; }
+  .now-row .s, .now-row .m { padding-right: 0 !important; }
+  .cv-bar #cvTag, .cv-bar #cvTidy, .cv-bar #cvClose { display: none; }
+  #cv, #cvInsp { display: none !important; }
+  #tagPhone { display: flex !important; }
+  .rail-foot .arch-btn { min-height: 0; height: 100%; flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 2px; border-radius: 14px; font-size: 11.5px; font-weight: 600; text-align: center; }
+  .rail-foot .arch-btn svg.i { width: 23px; height: 23px; }
+  .rail-foot .arch-btn[aria-pressed="true"] { color: var(--accent); background: transparent; }
+  .rail-foot .arch-btn[aria-pressed="true"] svg.i { background: var(--hover); border-radius: 999px; padding: 3px 14px; box-sizing: content-box; margin: -3px 0; }
+  .rail-foot .arch-btn:active { background: var(--hover); }
+  .rail-foot .arch-btn.tri-btn .dot { position: absolute; top: 9px; left: calc(50% + 9px); width: 9px; height: 9px; margin: 0; border: 2px solid var(--rail); }
+  .rail-foot #tweakBtn { display: none; }
+  .desk-only, .item:hover .acts { display: none !important; }
+  .item:hover .s, .item:hover .m { padding-right: 0; }
+  .rail-top { padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .item .s { font-size: 14px; }
+  .tag-btn { max-width: 100%; }
+  .fab { bottom: calc(var(--tabh) + 16px); width: 54px; height: 54px; }
+  .fab svg.i { width: 24px; height: 24px; }
+  .toast { bottom: calc(var(--tabh) + 14px); max-width: calc(100% - 120px); }
+  /* note bar: row 1 = back, outline, title; row 2 = type, tags … copy, share */
+  .bar { row-gap: 8px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+  .bar .meta { display: none; }
+  .title-in { flex: 1 1 0; order: 0; }
+  .typeseg, .tag-btn, .bar-gap, #copyBtn, #shareBtn { order: 1; }
+  .typeseg { margin-left: 0; }
+  .bar::after { content: ""; order: 0; flex-basis: 100%; height: 0; }
+  .bar-gap { flex: 1; }
+  #copyBtn svg.i, #shareBtn svg.i { width: 19px; height: 19px; }
+  .tag-btn { max-width: 45%; }
+  /* rich toolbar: one row that scrolls sideways */
+  .rtb { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .rtb > * { flex: none; }
+  .rtb .spacer { flex: 1 0 8px; }
+  .list { padding-bottom: 76px; }
+  .cv-bar { gap: 6px; }
+  .cv-bar b { margin-right: 2px; }
+}
+</style>
+
+<div class="app" id="app">
+  <aside class="rail" id="rail">
+    <div class="rail-top">
+      <div class="row m-row"><span class="rail-title">Notes</span><button class="icon-btn" id="tweakBtnM" aria-label="Settings" title="Settings"></button></div>
+      <div class="row">
+        <input class="search" id="q" type="search" placeholder="Search" aria-label="Search notes" autocomplete="off">
+        <button class="icon-btn desk-only" id="railHide" aria-label="Hide list" title="Hide list (Ctrl+\)"></button>
+      </div>
+      <div class="row"><div class="viewseg" id="viewSeg" role="group" aria-label="List view"><button data-v="recent">Recent</button><button data-v="projects">Projects</button></div><div class="viewseg dens" id="densSeg" role="group" aria-label="Row density"><button data-d="0" title="Expanded rows" aria-label="Expanded rows"></button><button data-d="1" title="Compact rows" aria-label="Compact rows"></button></div></div>
+      <div class="active-filter" id="activeFilter" hidden></div>
+      <div class="chip-panel" id="chipPanel" hidden></div>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="rail-foot">
+      <button class="arch-btn m-tab" id="notesTab" aria-pressed="true"></button>
+      <button class="arch-btn tri-btn" id="triBtn" title="Triage (T)"></button>
+      <button class="arch-btn" id="archiveBtn" aria-pressed="false"></button>
+      <button class="arch-btn tags-btn" id="tagsBtn" title="Edit tags"></button>
+      <button class="icon-btn" id="tweakBtn" title="Settings" aria-label="Settings"></button>
+    </div>
+    <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Resize list"></div>
+  </aside>
+
+  <main class="main">
+    <div class="bar">
+      <button class="tool back" id="backBtn">‹ Notes</button>
+      <button class="icon-btn desk-only" id="railShow" aria-label="Show list" title="Show list (Ctrl+\)" hidden></button>
+      <button class="icon-btn" id="outlineBtn" aria-label="Outline" title="Outline" aria-pressed="false"></button>
+      <input class="title-in" id="titleIn" aria-label="Note title" autocomplete="off">
+      <span class="meta" id="meta"></span>
+      <div class="typeseg" id="typeSeg" role="radiogroup" aria-label="Note type"></div>
+      <button class="tag-btn" id="tagBtn" aria-haspopup="menu" aria-label="Tags"><span id="tagPills" class="pills"></span><span class="chev">▾</span></button>
+      <span class="bar-gap mobile-only"></span>
+      <button class="icon-btn mobile-only" id="copyBtn" aria-label="Copy all" title="Copy all"></button>
+      <button class="icon-btn mobile-only" id="shareBtn" aria-label="Share" title="Share"></button>
+    </div>
+    <div class="banner" id="banner" role="alert" hidden></div>
+    <div class="rtb" id="rtb" role="toolbar" aria-label="Formatting"></div>
+    <div class="editor-wrap" id="editor"></div>
+  </main>
+</div>
+
+<button class="fab" id="fab" aria-label="New note" title="New note (Ctrl+N)"></button>
+
+<div class="pop menu" id="tagPop" role="menu" hidden></div>
+
+<div class="pop tweaks" id="tweaks" hidden>
+  <div class="tw"><span>Theme</span><div class="seg" data-k="theme">
+    <button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <div class="tw"><span>Note text size <output id="sizeOut"></output></span><input type="range" id="sizeR" min="11" max="24" step="1" aria-label="Note text size"></div>
+  <div class="tw"><span>Date format</span><input class="fmt-in" id="dateFmt" list="dateFmts" autocomplete="off" spellcheck="false" aria-label="Date format"><span class="fmt-prev" id="datePrev"></span>
+    <datalist id="dateFmts"><option value="MMM D, h:mm A"><option value="YYYY-MM-DD HH:mm"><option value="ddd D MMM, HH:mm"><option value="M/D/YY h:mma"><option value="D.M. HH:mm"></datalist></div>
+  <label class="cb"><input type="checkbox" id="cKind"> Note-type icon</label>
+</div>
+
+<div class="canvas-wrap" id="tagCanvas" hidden>
+  <div class="cv-bar">
+    <button class="tool back leave" id="cvBack" title="Back to notes (Esc)">‹ Notes<kbd class="desk-only">Esc</kbd></button>
+    <b>Tags</b>
+    <button class="tool" id="cvGroup">+ Group</button>
+    <button class="tool" id="cvTag">+ Tag</button>
+    <button class="tool" id="cvTidy">Tidy</button>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="cvUndo" aria-label="Undo" title="Undo (Ctrl+Z)"></button>
+    <button class="icon-btn" id="cvRedo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"></button>
+    <button class="icon-btn" id="cvClose" aria-label="Close" title="Close (Esc)" hidden></button>
+  </div>
+  <div class="cv" id="cv"></div>
+  <div class="tp" id="tagPhone"></div>
+  <div class="cv-insp" id="cvInsp" hidden></div>
+</div>
+
+<div class="tri-wrap" id="triage" hidden>
+  <div class="cv-bar tri-bar">
+    <button class="tool back leave" id="triBack" title="Back to notes (Esc)">‹ Notes<kbd class="desk-only">Esc</kbd></button>
+    <span class="tri-title" id="triTitle"></span>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="triUndo" aria-label="Undo" title="Undo (Ctrl+Z)"></button>
+    <button class="icon-btn" id="triClose" aria-label="Close" title="Close (Esc)" hidden></button>
+  </div>
+  <div class="tri-body" id="triBody"></div>
+</div>
+
+<div class="tag-zone" id="tagZone" hidden></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const DAY = 864e5, now = Date.now();
+const ago = (d, h = 0) => now - d * DAY - h * 36e5;
+const $ = id => document.getElementById(id);
+const svg = (d, style = '') => `<svg class="i" viewBox="0 0 24 24"${style ? ` style="${style}"` : ''}>${d}</svg>`;
+const ICON = {
+  pencil: svg('<path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>'),
+  archive: svg('<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>'),
+  restore: svg('<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>'),
+  infinity: svg('<path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"/>'),
+  tag: svg('<path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1"/>'),
+  plus: svg('<path d="M12 5v14"/><path d="M5 12h14"/>'),
+  x: svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+  plain: svg('<path d="M17 6H3"/><path d="M21 12H3"/><path d="M15 18H3"/>'),
+  rich: svg('<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>'),
+  board: svg('<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>'),
+  expanded: svg('<rect width="18" height="7" x="3" y="3" rx="1.5"/><rect width="18" height="7" x="3" y="14" rx="1.5"/>'),
+  rows: svg('<path d="M3 5h18"/><path d="M3 10h18"/><path d="M3 15h18"/><path d="M3 20h18"/>'),
+  outline: svg('<path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/>'),
+  panel: svg('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>'),
+  shapes: svg('<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/>'),
+  chevL: svg('<path d="m15 18-6-6 6-6"/>'),
+  chevR: svg('<path d="m9 18 6-6-6-6"/>'),
+  trash: svg('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>'),
+  undo: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+  redo: svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),
+  copy: svg('<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
+  share: svg('<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/>'),
+  scissors: svg('<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>'),
+  skip: svg('<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>'),
+  bolt: svg('<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>'),
+  check: svg('<path d="M20 6 9 17l-5-5"/>'),
+  clock: svg('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),
+  cards: svg('<rect width="14" height="16" x="7" y="4" rx="2"/><path d="M4 8v10a2 2 0 0 0 2 2h9"/>'),
+  gear: svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>', 'width:17px;height:17px'),
+};
+const TAG_COLORS = ['blue', 'purple', 'cyan', 'orange', 'pink', 'green', 'red', 'yellow', 'gray'];
+const SORBET = { blue: '#3d8bff', purple: '#9b5cff', cyan: '#00b3b0', orange: '#ff7a2e', pink: '#ff4fa3', green: '#22b866', red: '#ff4d5e', yellow: '#f5b000', gray: '#8a90a0' };
+
+// ---------- data ----------
+// Tags: two levels. A group (supercategory) is itself a tag; notes can sit directly in it ("unsorted") or in a child.
+let tags = [
+  { id: 'g1', name: 'illuminate', color: 'blue', group: true },
+  { id: 't1', name: 'export', color: 'blue', parent: 'g1' },
+  { id: 't2', name: 'docs', color: 'blue', parent: 'g1' },
+  { id: 't3', name: 'guv-calcs', color: 'green' },
+  { id: 't4', name: 'lab', color: 'purple' },
+  { id: 't5', name: 'personal', color: 'orange' },
+];
+const imgSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="420" height="150"><rect width="420" height="150" fill="#e3e6ec"/><g fill="none" stroke="#3d5f99" stroke-width="2"><path d="M20 130 Q 120 20 210 75 T 400 40"/></g><text x="20" y="28" font-family="sans-serif" font-size="13" fill="#3d5f99">fluence vs. height (pasted screenshot)</text></svg>');
+const mk = (id, d, h, extra) => ({ id, type: 'plain', updated: ago(d, h), order: ago(d, h), archived: false, tags: [], title: '', body: '', triage: 'new', due: 0, step: 0, ...extra });
+// triage: 'new' (never answered: joins the stack once left alone for IDLE), 'on' (snoozed, comes up at `due`), 'now' (in the Now list)
+const tri = (state, dueDays, step = 0) => ({ triage: state, due: now + dueDays * DAY, step });
+let notes = [
+  mk(1, 0, 0.3, { body: 'ssh -L 8000:localhost:8000 vivian@lab-box\nthen open localhost:8000/docs' }),
+  mk(2, 0, 2, { ...tri('now', 0), tags: ['t1'], title: 'Email to Sam', body: 'Hi Sam, the CSV export drops the last row when the room has an odd number of planes. Fix is in, will deploy tonight.' }),
+  mk(3, 1, 3, { ...tri('on', 2), type: 'rich', tags: ['t3'], body: '<h1>Fluence check, 222 nm</h1><p>Average fluence at 1.9 m came out 11% lower than last week.<sup class="fnref" data-fn="f1" contenteditable="false">1</sup> Pasted plot below.</p><img alt="Pasted plot" src="' + imgSvg + '"><h2>Likely causes</h2><ul><li>New lamp tilt default</li><li>Reflectance table changed</li></ul><h2>Next steps</h2><p>Rerun with the old tilt and compare.</p><section class="footnotes"><ol><li data-fn="f1">Same room, same 12 lamps, grid at 0.5 m spacing.</li></ol></section>' }),
+  mk(4, 2, 5, { archived: true, body: 'Wifi at the cabin\nnetwork: pinecone-5g\npw: (ask)' }),
+  mk(5, 4, 0, { ...tri('on', -1), type: 'whiteboard', tags: ['g1'], title: 'Lamp layout, room 2', drawing: true, shapes: [{ text: 'Lamp A (ceiling)', x: 60, y: 40 }, { text: 'Lamp B (wall, 30° tilt)', x: 250, y: 150 }, { text: 'Desk zone, 0.75 m', x: 60, y: 210 }] }),
+  mk(6, 6, 0, { body: 'Tracking number 1Z 999 AA1 01 2345 6784 arrives Thursday' }),
+  mk(7, 12, 0, { ...tri('on', -3, 2), tags: ['t5'], body: 'Gift ideas\n- the good scissors\n- a nice notebook (ironic)\n- tickets?' }),
+  mk(8, 19, 0, { archived: true, tags: ['t4'], body: 'git rebase --onto main feature~3 feature' }),
+  mk(9, 25, 0, { ...tri('on', 5, 2), body: 'Conference abstract word count: 248 / 250, submit by the 15th' }),
+  mk(10, 28, 4, { archived: true, tags: ['t4'], body: 'TLV for 254 nm, 8 h: 6 mJ/cm²\n(check against the new table)' }),
+  mk(11, 3, 0, { archived: true, body: 'Pasted log snippet from the CI failure\nError: ENOENT: no such file or directory' }),
+  mk(12, 55, 0, { archived: true, body: 'Dentist moved to 10:30' }),
+  mk(13, 73, 0, { archived: true, tags: ['g1'], body: 'Old draft of the README intro' }),
+  mk(14, 9, 0, { ...tri('on', 20, 3), tags: ['g1'], title: 'Roadmap', body: '# Q1\n- photometry import\n- room presets\n# Q2\n- report templates' }),
+  mk(15, 15, 0, { ...tri('on', -6, 1), tags: ['t2'], body: 'Installing on Windows: python 3.12, then uv sync, then run start.bat' }),
+  mk(16, 7, 0, { ...tri('now', 0), tags: ['t1'], body: 'PDF export margins are off by 6 mm on A4' }),
+  mk(19, 40, 0, { archived: true, trashed: now - 12 * DAY, body: 'Packing list from the March trip\n- chargers\n- the good socks' }),
+  mk(18, 0, 5, { body: 'Meeting link for Thursday\nhttps://meet.example.com/uvx-planning' }),
+  mk(17, 21, 0, { ...tri('on', -10, 4), tags: ['g1'], body: 'User asked for a dark theme in the 3D view' }),
+];
+let nextId = 100, currentId = 1, view = 'inbox', filterTag = null, query = '', renamingId = null, renamingTag = null, freshTag = null, railMode = 'notes';
+let expanded = new Set(['stream', 'g1', 't3']);
+
+// ---------- undo / redo for organizing (tags, projects, filing, archiving) ----------
+const hist = { past: [], future: [] };
+const snapState = () => JSON.stringify({ tags, notes: notes.map(n => ({ id: n.id, tags: n.tags, order: n.order, archived: n.archived, updated: n.updated, deleted: !!n.deleted, trashed: n.trashed || 0, triage: n.triage, due: n.due, step: n.step, rdue: n.rdue || 0, rstep: n.rstep || 0 })) });
+function record(s = snapState()) { hist.past.push(s); hist.future = []; if (hist.past.length > 200) hist.past.shift(); syncHist(); }
+function applyState(s) { const o = JSON.parse(s); tags = o.tags; o.notes.forEach(x => { const n = notes.find(y => y.id === x.id); if (n) Object.assign(n, x); }); }
+function histUndo() { if (!hist.past.length) return false; $('toast').hidden = true; hist.future.push(snapState()); applyState(hist.past.pop()); refreshAll(); return true; }
+function histRedo() { if (!hist.future.length) return false; $('toast').hidden = true; hist.past.push(snapState()); applyState(hist.future.pop()); refreshAll(); return true; }
+function syncHist() { $('cvUndo').disabled = !hist.past.length; $('cvRedo').disabled = !hist.future.length; }
+function refreshAll() {
+  if (filterTag && !tagById(filterTag)) filterTag = null;
+  renderList(); renderMeta();
+  if (!$('triage').hidden) renderTriage();
+  if (!$('tagCanvas').hidden) { sel = new Set([...sel].filter(id => tagById(id))); if (tpSel && !tagById(tpSel)) tpSel = null; renderCanvas(); placeUnplaced(); renderInsp(); renderTagPhone(); }
+  syncHist();
+}
+
+// ---------- settings ----------
+const defaults = { theme: 'system', size: 15, rail: 280, compact: false, railHidden: false, listView: 'projects', datefmt: 'MMM D, h:mm A', expiry: true, kind: true };
+let T = { ...defaults };
+try { Object.assign(T, JSON.parse(localStorage.getItem('notes-mock-tweaks-v5') || '{}')); } catch (e) {}
+const saveT = () => { try { localStorage.setItem('notes-mock-tweaks-v5', JSON.stringify(T)); } catch (e) {} };
+function isDark() { const a = document.documentElement.getAttribute('data-theme'); return a ? a === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+function applyTweaks() {
+  const r = document.documentElement;
+  if (T.theme === 'system') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', T.theme);
+  r.style.setProperty('--note-size', T.size + 'px');
+  r.style.setProperty('--rail-w', T.rail + 'px');
+  document.body.classList.toggle('compact', T.compact);
+  $('app').classList.toggle('rail-hidden', T.railHidden);
+  $('railShow').hidden = !T.railHidden;
+  document.querySelectorAll('.tweaks .seg').forEach(s => s.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(T[s.dataset.k] === b.dataset.v))));
+  document.querySelectorAll('#densSeg button').forEach(b => b.setAttribute('aria-pressed', String(T.compact === (b.dataset.d === '1'))));
+  $('sizeR').value = T.size; $('sizeOut').textContent = T.size + 'px'; $('cKind').checked = T.kind;
+  if (document.activeElement !== $('dateFmt')) $('dateFmt').value = T.datefmt;
+  $('datePrev').textContent = fmt(Date.now());
+}
+document.querySelectorAll('.tweaks .seg').forEach(s => s.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  T[s.dataset.k] = b.dataset.v; saveT(); applyTweaks(); renderList(); renderMeta();
+}));
+$('sizeR').oninput = () => { T.size = +$('sizeR').value; saveT(); applyTweaks(); };
+[['cKind', 'kind']].forEach(([id, k]) => $(id).onchange = e => { T[k] = e.target.checked; saveT(); applyTweaks(); renderList(); });
+$('dateFmt').oninput = e => { T.datefmt = e.target.value || defaults.datefmt; saveT(); applyTweaks(); renderList(); renderMeta(); };
+$('dateFmt').onblur = applyTweaks;
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTweaks);
+const toggleRail = () => { T.railHidden = !T.railHidden; saveT(); applyTweaks(); };
+$('railHide').onclick = toggleRail;
+$('railShow').onclick = toggleRail;
+
+// ---------- resizable split ----------
+const split = $('split');
+split.onpointerdown = e => {
+  e.preventDefault(); split.setPointerCapture(e.pointerId); split.classList.add('active'); document.body.classList.add('resizing');
+  const left = $('app').getBoundingClientRect().left;
+  split.onpointermove = m => { T.rail = Math.round(Math.max(180, Math.min(560, innerWidth * 0.6, m.clientX - left))); document.documentElement.style.setProperty('--rail-w', T.rail + 'px'); };
+  split.onpointerup = () => { split.onpointermove = null; split.classList.remove('active'); document.body.classList.remove('resizing'); saveT(); };
+};
+split.ondblclick = () => { T.rail = defaults.rail; saveT(); applyTweaks(); };
+
+// ---------- helpers ----------
+const col = c => c && c[0] === '#' ? c : `var(--t-${c || 'gray'})`;
+const hexOf = c => c && c[0] === '#' ? c : SORBET[c] || '#888888';
+const tagById = id => tags.find(t => t.id === id);
+const childrenOf = id => tags.filter(t => t.parent === id);
+const topTags = () => tags.filter(t => !t.parent);
+const tagged = n => n.tags.length > 0;
+const ageDays = n => (Date.now() - n.updated) / DAY;
+const isArchived = n => n.archived && !n.trashed; // nothing archives itself: only what you let go
+const archivedNotes = () => notes.filter(n => !n.deleted && isArchived(n));
+// Trash: a recycling bin. Things wait there TRASH_DAYS, then go for good (computed, like everything else here)
+const TRASH_DAYS = 30;
+const trashedNotes = () => notes.filter(n => !n.deleted && n.trashed);
+const goneIn = n => Math.max(1, Math.ceil(TRASH_DAYS - (Date.now() - n.trashed) / DAY));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function tagHTML(id) {
+  const t = tagById(id); if (!t) return '';
+  const p = t.parent && tagById(t.parent);
+  return `<span class="tag" style="--c:${col(t.color)}">${p ? `<span class="sub">${esc(p.name)} /</span>` : ''}${esc(t.name)}</span>`;
+}
+const plainText = n => n.type === 'rich' ? richToPlain(n.body) : n.type === 'whiteboard' ? boardToPlain(n) : n.body;
+function richToPlain(html) {
+  const d = document.createElement('div'); d.innerHTML = html; const out = [];
+  d.querySelectorAll('sup.fnref').forEach(s => s.replaceWith('[' + s.textContent + ']'));
+  d.childNodes.forEach(el => {
+    const t = (el.textContent || '').trim(), tag = (el.tagName || '').toLowerCase();
+    if (tag === 'h1') out.push('# ' + t); else if (tag === 'h2') out.push('## ' + t); else if (tag === 'h3') out.push('### ' + t);
+    else if (tag === 'ul') el.querySelectorAll('li').forEach(li => out.push('- ' + li.textContent.trim()));
+    else if (tag === 'ol') el.querySelectorAll('li').forEach((li, i) => out.push((i + 1) + '. ' + li.textContent.trim()));
+    else if (tag === 'blockquote') out.push('> ' + t);
+    else if (tag === 'pre') out.push(el.textContent);
+    else if (tag === 'hr') out.push('---');
+    else if (tag === 'section') { out.push(''); el.querySelectorAll('li').forEach((li, i) => out.push(`[${i + 1}] ` + li.textContent.trim())); }
+    else if (tag !== 'img' && (t || el.nodeType === 3)) out.push(t);
+  });
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+const shapesSorted = n => [...(n.shapes || [])].sort((a, b) => a.y - b.y || a.x - b.x);
+const boardToPlain = n => shapesSorted(n).filter(s => s.text).map(s => s.text).join('\n');
+const snippet = n => plainText(n).replace(/^#{1,3} /gm, '').replace(/\[\d+\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140) || 'Empty note';
+const pad = x => String(x).padStart(2, '0');
+// date format: any pattern built from tokens (YYYY YY MMMM MMM MM M DD D dddd ddd HH H hh h mm ss A a); [text] is literal
+const MON = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DOW = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function fmt(t) {
+  const d = new Date(t), H = d.getHours(), h = H % 12 || 12;
+  const v = { YYYY: d.getFullYear(), YY: String(d.getFullYear()).slice(2), MMMM: MON[d.getMonth()], MMM: MON[d.getMonth()].slice(0, 3), MM: pad(d.getMonth() + 1), M: d.getMonth() + 1,
+    DD: pad(d.getDate()), D: d.getDate(), dddd: DOW[d.getDay()], ddd: DOW[d.getDay()].slice(0, 3), HH: pad(H), H, hh: pad(h), h, mm: pad(d.getMinutes()), ss: pad(d.getSeconds()), A: H < 12 ? 'AM' : 'PM', a: H < 12 ? 'am' : 'pm' };
+  return T.datefmt.replace(/\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|ss|A|a/g, (m, lit) => lit ?? v[m]);
+}
+function toast(msg, undo) {
+  const el = $('toast');
+  el.innerHTML = esc(msg) + (undo ? ' <button id="undoBtn">Undo</button>' : '');
+  el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, undo ? 4500 : 1500);
+  if (undo) $('undoBtn').onclick = () => { undo(); el.hidden = true; };
+}
+const byOrder = (a, b) => b.order - a.order;      // Projects view: your manual arrangement
+const byUpdated = (a, b) => b.updated - a.updated; // Recent, Archive, search: newest edit first
+// flat lists (Recent, Archive, search, tag filter) are time-ordered and can't be rearranged
+const isFlat = () => !!query || !!filterTag || T.listView === 'recent' || view === 'trash';
+const pool = () => view === 'archive' ? archivedNotes() : active(); // the Archive groups by project the same way
+const active = () => notes.filter(n => !n.deleted && !n.archived && !n.trashed);
+const notesWithTag = (id, deep) => pool().filter(n => n.tags.includes(id) || (deep && childrenOf(id).some(c => n.tags.includes(c.id))));
+function headings(n) {
+  if (n.type === 'rich') { const d = document.createElement('div'); d.innerHTML = n.body; return [...d.querySelectorAll('h1,h2,h3')].map(h => ({ lvl: +h.tagName[1], text: h.textContent.trim() })); }
+  if (n.type === 'plain') return n.body.split('\n').map((l, i) => { const m = l.match(/^(#{1,3}) (.+)/); return m && { lvl: m[1].length, text: m[2].trim(), line: i }; }).filter(Boolean);
+  return [];
+}
+
+// ---------- list ----------
+function itemHTML(n, lvl = 0, inBlob = false) {
+  const t0 = !inBlob && tagById(n.tags[0]);
+  const kind = T.kind && n.type !== 'plain' ? `<span class="kind-i" title="${n.type === 'rich' ? 'Rich text' : 'Board'}">${n.type === 'rich' ? ICON.rich : ICON.board}</span>` : '';
+  const name = n.title.trim();
+  const s = n.id === renamingId ? `<input class="rename" id="renameIn" value="${esc(name)}" aria-label="Note title">`
+    : `<div class="s${name ? ' named' : ''}"><span class="st">${esc(name || snippet(n))}</span>${kind}</div>`;
+  const arch = isArchived(n), tr = !!n.trashed;
+  return `<div class="item${t0 ? ' tinted' : ''}${arch && view !== 'archive' ? ' arch-hit' : ''}" role="button" tabindex="0" draggable="${n.id !== renamingId && !arch}" data-id="${n.id}" aria-current="${n.id === currentId}" style="--lvl:${lvl}${t0 ? ';--c:' + col(t0.color) : ''}">
+    ${s}
+    <div class="m"><span>${fmt(n.updated)}</span>${inBlob ? '' : n.tags.map(tagHTML).join('')}${tr ? `<span class="exp">gone in ${goneIn(n)} days</span>` : ''}</div>
+    <span class="acts desk-only"><button class="act" data-rename="${n.id}" title="Rename (F2)" aria-label="Rename">${ICON.pencil}</button>${tr ? `<button class="act" data-untrash="${n.id}" title="Back to the Archive" aria-label="Back to the Archive">${ICON.restore}</button><button class="act" data-ndel="${n.id}" title="Delete for good" aria-label="Delete for good">${ICON.trash}</button>`
+      : `<button class="act" data-arch="${n.id}" title="${arch ? 'Restore' : 'Archive (Ctrl+E)'}" aria-label="${arch ? 'Restore' : 'Archive'}">${arch ? ICON.restore : ICON.archive}</button>${arch ? `<button class="act" data-ndel="${n.id}" title="Move to Trash (Ctrl+D)" aria-label="Move to Trash">${ICON.trash}</button>` : ''}`}</span>
+  </div>`;
+}
+// a project is a colored blob: closed it's a pill, open it holds its subprojects (nested blobs) and notes
+const hasNotes = t => notesWithTag(t.id).length > 0 || childrenOf(t.id).some(hasNotes);
+function projHTML(t) {
+  if (view === 'archive' && !hasNotes(t)) return ''; // only projects with archived notes show in the Archive
+  const open = expanded.has(t.id);
+  const name = t.id === renamingTag ? `<input id="tagRenameIn" value="${esc(t.name)}" aria-label="Project name">` : `<span class="pname">${esc(t.name)}</span>`;
+  let h = `<div class="blob${open ? ' open' : ''}" style="--c:${col(t.color)}"><div class="proj" draggable="${t.id !== renamingTag}" data-tag="${t.id}" role="button" aria-expanded="${open}">${name}<span class="pacts desk-only"><button class="act" data-trename="${t.id}" title="Rename" aria-label="Rename">${ICON.pencil}</button><button class="act" data-tdel="${t.id}" title="Delete" aria-label="Delete">${ICON.trash}</button></span></div>`;
+  if (open) h += childrenOf(t.id).map(projHTML).join('') + notesWithTag(t.id).filter(n => view === 'archive' || n.triage !== 'now').sort(view === 'archive' ? byUpdated : byOrder).map(n => itemHTML(n, 0, true)).join('');
+  return h + '</div>';
+}
+// the Now list: a few rows with Done (archives it) and Snooze right on them
+function nowHTML() {
+  const ns = active().filter(n => n.triage === 'now').sort(byUpdated);
+  if (!ns.length) return '';
+  return `<div class="now-box"><div class="now-head">${ICON.bolt}<span>Now</span></div>` + ns.map(n => {
+    return itemHTML(n, 0, false).replace('class="item', 'class="item now-row').replace(/<span class="acts desk-only">[\s\S]*<\/span>\s*<\/div>$/, `<span class="nacts"><button class="act" data-tri="archive" data-n="${n.id}" title="Done (archive)" aria-label="Done, archive">${ICON.check}</button><button class="act" data-tri="snooze" data-n="${n.id}" title="Snooze (${ladderLabel(n)})" aria-label="Snooze">${ICON.clock}</button></span></div>`);
+  }).join('') + '</div>';
+}
+function triBannerHTML() {
+  if (view === 'archive' || query || filterTag || !dueNotes().length) return '';
+  return `<button class="tri-banner" data-act="triage">${ICON.cards}<span><b>Notes are waiting for you</b></span><span class="go">${ICON.chevR}</span></button>`;
+}
+function syncTabs() {
+  const tri = !$('triage').hidden, cvo = !$('tagCanvas').hidden, phone = matchMedia('(max-width: 700px)').matches;
+  $('notesTab').setAttribute('aria-pressed', String(!tri && !cvo && view === 'inbox'));
+  $('triBtn').setAttribute('aria-pressed', String(phone && tri && triMode === 'main'));
+  $('archiveBtn').setAttribute('aria-pressed', String(phone ? !cvo && (tri ? triMode === 'archive' : view !== 'inbox') : view !== 'inbox'));
+  $('tagsBtn').setAttribute('aria-pressed', String(phone && cvo));
+}
+// the Archive offers its own stack; Trash sits at the end of the Archive
+function archBannerHTML() {
+  if (view !== 'archive' || query || filterTag || !archDue().length) return '';
+  return `<button class="tri-banner quiet" data-act="archstack">${ICON.cards}<span><b>Go through the Archive</b><br><span class="sub">Keep it, trash it, or bring it back</span></span><span class="go">${ICON.chevR}</span></button>`;
+}
+const trashLinkHTML = () => `<button class="trash-link" data-act="trash">${ICON.trash}<span>Trash</span></button>`;
+const trashHeadHTML = () => `<div class="trash-head"><button class="tool" data-act="toarchive">‹ Archive</button><span class="sub"></span>${trashedNotes().length ? '<button class="tool" data-act="emptytrash">Empty</button>' : ''}</div>`;
+function renderList() {
+  syncTriage();
+  renderFilterUI();
+  const L = $('list');
+  L.classList.toggle('arch-view', view !== 'inbox');
+  if (railMode === 'outline') { renderOutline(); return; }
+  if (isFlat()) {
+    let vis = view === 'trash' ? trashedNotes() : view === 'archive' ? archivedNotes() : active();
+    const showNow = view === 'inbox' && !query && !filterTag;
+    if (showNow) vis = vis.filter(n => n.triage !== 'now');
+    if (filterTag) { const ids = [filterTag, ...childrenOf(filterTag).map(c => c.id)]; vis = vis.filter(n => n.tags.some(t => ids.includes(t))); }
+    if (query) vis = vis.filter(n => (n.title + ' ' + plainText(n) + ' ' + n.tags.map(id => tagById(id)?.name).join(' ')).toLowerCase().includes(query));
+    vis.sort(byUpdated);
+    const archHits = query && view === 'inbox' ? archivedNotes().filter(n => (n.title + ' ' + plainText(n) + ' ' + n.tags.map(id => tagById(id)?.name).join(' ')).toLowerCase().includes(query)).sort(byUpdated) : [];
+    if (archHits.length) { L.innerHTML = (vis.length ? vis.map(n => itemHTML(n)).join('') : '') + '<div class="sec">In the Archive</div>' + archHits.map(n => itemHTML(n)).join(''); }
+    else L.innerHTML = (view === 'trash' ? trashHeadHTML() : triBannerHTML()) + (showNow ? nowHTML() + (nowHTML() ? '<div class="sec">Recent</div>' : '') : '') + (vis.length ? vis.map(n => itemHTML(n)).join('') : `<div class="empty">${view === 'trash' ? 'Trash is empty' : view === 'archive' ? 'Archive is empty' : query || filterTag ? 'No matches' : 'No notes'}</div>`) + (view === 'archive' && !query && !filterTag ? trashLinkHTML() : '');
+  } else {
+    const arch = view === 'archive';
+    const stream = pool().filter(n => !tagged(n) && (arch || n.triage !== 'now')).sort(arch ? byUpdated : byOrder);
+    // Stream is a grey blob that opens and closes like a project
+    const so = expanded.has('stream');
+    let h = (arch ? '' : triBannerHTML() + nowHTML()) + `<div class="blob stream${so ? ' open' : ''}"><div class="proj" data-stream="1" role="button" aria-expanded="${so}"><span class="pname">Stream</span></div>${so ? stream.map(n => itemHTML(n, 0, true)).join('') : ''}</div>`;
+    h += arch ? '<div class="sec">Projects</div>' : `<div class="sec">Projects<span class="sec-acts"><button class="icon-btn" data-act="canvas" title="Edit tags" aria-label="Edit tags">${ICON.shapes}</button><button class="icon-btn" data-act="newproj" title="New project" aria-label="New project">${ICON.plus}</button></span></div>`;
+    h += topTags().map(projHTML).join('');
+    L.innerHTML = h + (arch ? trashLinkHTML() : '');
+  }
+  $('triBtn').innerHTML = `${ICON.cards}<span>Triage</span>${dueNotes().length ? '<span class="dot" aria-label="Notes due"></span>' : ''}`;
+  const ab = $('archiveBtn');
+  const phone = matchMedia('(max-width: 700px)').matches;
+  ab.setAttribute('aria-pressed', String(view !== 'inbox'));
+  ab.innerHTML = view !== 'inbox' && !phone ? `${ICON.restore}<span>Notes</span>` : `${ICON.archive}<span>Archive</span>`;
+  syncTabs();
+  document.querySelector('.rail-title').textContent = { inbox: 'Notes', archive: 'Archive', trash: 'Trash' }[view];
+  const ri = $('renameIn'); if (ri && document.activeElement !== ri) { ri.focus(); ri.select(); }
+}
+function renderOutline() {
+  const n = cur(), hs = n ? headings(n) : [];
+  const min = Math.min(...hs.map(h => h.lvl));
+  $('list').innerHTML = `<div class="sec">Outline<span class="sec-acts"><button class="icon-btn" data-act="closeoutline" title="Back to notes" aria-label="Back to notes">${ICON.x}</button></span></div>` + (hs.length ? `<nav class="outline">${hs.map((h, i) => `<a href="#" data-h="${i}" class="h${h.lvl}" style="--lvl:${h.lvl - min}">${esc(h.text)}</a>`).join('')}</nav>` : '<div class="empty">No headings</div>');
+}
+function renderFilterUI() {
+  const af = $('activeFilter');
+  af.hidden = !filterTag;
+  af.innerHTML = filterTag ? `${tagHTML(filterTag)}<button id="clearFilter" aria-label="Clear filter">×</button>` : '';
+}
+function renderChipPanel() {
+  $('chipPanel').innerHTML = topTags().map(t => `<div class="chip-line"><button class="tag" data-ft="${t.id}" style="--c:${col(t.color)}">${esc(t.name)}</button>${childrenOf(t.id).map(c => `<button class="tag" data-ft="${c.id}" style="--c:${col(c.color)}"><span class="sub">/</span>${esc(c.name)}</button>`).join('')}</div>`).join('');
+}
+// tags appear only while the search box is focused
+$('q').onfocus = () => { renderChipPanel(); $('chipPanel').hidden = false; };
+$('q').onblur = () => { $('chipPanel').hidden = true; };
+$('chipPanel').onmousedown = e => e.preventDefault();
+$('chipPanel').onclick = e => { const b = e.target.closest('[data-ft]'); if (!b) return; filterTag = b.dataset.ft; railMode = 'notes'; renderList(); };
+$('activeFilter').onclick = e => { if (e.target.id === 'clearFilter') { filterTag = null; renderList(); } };
+$('q').oninput = e => { query = e.target.value.trim().toLowerCase(); railMode = 'notes'; syncOutlineBtn(); renderList(); };
+
+$('list').onclick = e => {
+  const t = e.target;
+  if (t.closest('#renameIn, #tagRenameIn')) return;
+  const oa = t.closest('[data-h]');
+  if (oa) { e.preventDefault(); jumpToHeading(+oa.dataset.h); return; }
+  const act = t.closest('[data-act]');
+  if (act) { e.stopPropagation(); const k = act.dataset.act; if (k === 'canvas') openCanvas(); else if (k === 'triage') openTriage(); else if (k === 'archstack') openTriage(false, 'archive'); else if (k === 'trash') { view = 'trash'; renderList(); } else if (k === 'toarchive') { view = 'archive'; renderList(); } else if (k === 'emptytrash') emptyTrash(); else if (k === 'closeoutline') { railMode = 'notes'; syncOutlineBtn(); renderList(); } else newProject(); return; }
+  const a = t.closest('[data-arch]');
+  if (a) { const n = notes.find(x => x.id === +a.dataset.arch); view === 'archive' ? restore(n) : archive(n); return; }
+  const ut = t.closest('[data-untrash]');
+  if (ut) { untrash(notes.find(x => x.id === +ut.dataset.untrash)); return; }
+  const nd = t.closest('[data-ndel]');
+  if (nd) { deleteNote(notes.find(x => x.id === +nd.dataset.ndel)); return; }
+  const rn = t.closest('[data-rename]');
+  if (rn) { startRename(+rn.dataset.rename); return; }
+  const tr = t.closest('[data-trename]');
+  if (tr) { renamingTag = tr.dataset.trename; startTagRename(); return; }
+  const td = t.closest('[data-tdel]');
+  if (td) { deleteTags([td.dataset.tdel]); return; }
+  const pr = t.closest('.proj');
+  if (pr) { toggleExp(pr.dataset.tag || 'stream'); return; }
+  const ta = t.closest('[data-tri]');
+  if (ta) { triAct(notes.find(x => x.id === +ta.dataset.n), ta.dataset.tri, true); return; }
+  if (holdFired) { holdFired = false; return; } // the hold opened the bubbles; this click is its release
+  const it = t.closest('.item'); if (it) open(+it.dataset.id);
+};
+function toggleExp(k) { expanded.has(k) ? expanded.delete(k) : expanded.add(k); renderList(); }
+$('list').ondblclick = e => {
+  const pr = e.target.closest('.proj[data-tag]'); if (pr && !e.target.closest('input')) { renamingTag = pr.dataset.tag; expanded.has(pr.dataset.tag) ? expanded.delete(pr.dataset.tag) : expanded.add(pr.dataset.tag); startTagRename(); return; }
+  const it = e.target.closest('.item'); if (it && !e.target.closest('input, .acts')) startRename(+it.dataset.id);
+};
+$('list').oncontextmenu = e => { if (e.target.closest('.item, .proj') && matchMedia('(pointer: coarse)').matches) e.preventDefault(); }; // long-press is ours (drag or rename)
+$('list').onkeydown = e => { const it = e.target.closest('.item'); if (it && e.target === it && e.key === 'Enter') open(+it.dataset.id); };
+const closeOverlays = () => { if (!$('triage').hidden) closeTriage(); if (!$('tagCanvas').hidden) closeCanvas(); };
+$('notesTab').onclick = () => { closeOverlays(); view = 'inbox'; railMode = 'notes'; syncOutlineBtn(); renderList(); };
+$('archiveBtn').onclick = () => { if (matchMedia('(max-width: 700px)').matches) closeOverlays(); view = matchMedia('(max-width: 700px)').matches ? 'archive' : view === 'inbox' ? 'archive' : 'inbox'; railMode = 'notes'; syncOutlineBtn(); renderList(); };
+
+function startRename(id) {
+  if (railMode === 'outline') { railMode = 'notes'; syncOutlineBtn(); }
+  renamingId = id; renderList();
+  const inp = $('renameIn'); if (!inp) { renamingId = null; return; }
+  const done = save => { if (renamingId !== id) return; const n = notes.find(x => x.id === id); renamingId = null; if (save) n.title = inp.value.trim(); renderList(); renderMeta(); };
+  inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+  inp.onblur = () => done(true);
+}
+function startTagRename() {
+  renderList();
+  const inp = $('tagRenameIn'); if (!inp) return; const id = renamingTag; inp.focus(); inp.select();
+  const done = save => {
+    if (renamingTag !== id) return; renamingTag = null;
+    const v = inp.value.trim(), t = tagById(id);
+    // a project created a moment ago and then cancelled (or left blank) just disappears
+    if (id === freshTag && (!save || !v)) { tags = tags.filter(x => x.id !== id); hist.past.pop(); syncHist(); }
+    else if (save && v && v !== t.name) { if (id !== freshTag) record(); t.name = v; }
+    freshTag = null; renderList(); renderMeta();
+  };
+  inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+  inp.onblur = () => done(true);
+}
+const nextColor = () => TAG_COLORS.find(c => c !== 'gray' && !tags.some(t => t.color === c)) || TAG_COLORS[tags.length % 8];
+function newProject() {
+  record();
+  const t = { id: 't' + Date.now(), name: '', color: nextColor() };
+  tags.push(t); freshTag = renamingTag = t.id; startTagRename();
+}
+// deleting a group keeps its subprojects (they move up a level); notes just lose the tag
+function deleteTags(ids) {
+  if (!ids.length) return;
+  record();
+  const names = ids.map(id => tagById(id)?.name).filter(Boolean);
+  ids.forEach(id => { const g = tagById(id); childrenOf(id).forEach(c => { c.parent = null; c.x = c.y = null; }); });
+  tags = tags.filter(t => !ids.includes(t.id));
+  notes.forEach(n => { n.tags = n.tags.filter(x => !ids.includes(x)); });
+  refreshAll();
+  toast(names.length > 1 ? `Deleted ${names.length} tags` : `Deleted ${names[0] || 'tag'}`, histUndo);
+}
+function jumpToHeading(i) {
+  const n = cur();
+  if (n.type === 'rich') { const h = $('rich')?.querySelectorAll('h1,h2,h3')[i]; if (h) { h.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }
+  else if (n.type === 'plain') {
+    const ta = $('ta'), line = headings(n)[i].line; const pos = n.body.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0);
+    ta.focus(); ta.setSelectionRange(pos, pos); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 22; ta.scrollTop = Math.max(0, line * lh - 20);
+  }
+}
+// list views: Recent (flat, chronological) | Projects (Stream + project blobs); density: expanded | compact.
+// Outline (headings of the open note) is a separate button in the note bar.
+const syncOutlineBtn = () => {
+  const n = cur(), has = n && headings(n).length > 0, ob = $('outlineBtn');
+  ob.disabled = !has && railMode !== 'outline'; ob.setAttribute('aria-pressed', String(railMode === 'outline'));
+  $('viewSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(railMode !== 'outline' && view !== 'archive' && b.dataset.v === T.listView)));
+};
+$('viewSeg').onclick = e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  railMode = 'notes'; T.listView = b.dataset.v; saveT();
+  syncOutlineBtn(); renderList();
+};
+$('densSeg').onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; T.compact = b.dataset.d === '1'; saveT(); applyTweaks(); };
+$('outlineBtn').onclick = () => {
+  railMode = railMode === 'outline' ? 'notes' : 'outline';
+  if (railMode === 'outline' && T.railHidden) toggleRail();
+  syncOutlineBtn(); renderList();
+};
+
+// ---------- drag in the list: reorder notes and projects, file notes into projects, drop on Archive ----------
+// One set of drop rules, driven by mouse (HTML drag and drop) or touch (long-press, below).
+let drag = null;
+const ab = $('archiveBtn');
+const clearDrop = () => { document.querySelectorAll('.drop-before, .drop-after, .drop-into').forEach(x => x.classList.remove('drop-before', 'drop-after', 'drop-into')); ab.classList.remove('drop-target'); };
+// highlight what `target` would do with the dragged thing; true if it accepts the drop
+function markDrop(target, y) {
+  clearDrop();
+  if (!drag || !target || !target.closest) return false;
+  if (target.closest('#archiveBtn')) { if (drag.kind !== 'note') return false; ab.classList.add('drop-target'); return true; }
+  const it = target.closest('.item'), pr0 = target.closest('.proj'), pr = pr0 && pr0.dataset.tag ? pr0 : null, sec = pr0 && pr0.dataset.stream ? pr0 : null;
+  const half = el => { const r = el.getBoundingClientRect(); return y < r.top + r.height / 2 ? 'drop-before' : 'drop-after'; };
+  if (drag.kind === 'note') {
+    if (view === 'archive') return false;
+    if (it && +it.dataset.id !== drag.id && !isFlat() && !it.classList.contains('now-row')) { it.classList.add(half(it)); return true; }
+    if (pr) { pr.classList.add('drop-into'); return true; }
+    if (sec) { sec.classList.add('drop-into'); return true; }
+    return false;
+  }
+  if (view === 'archive') return false;
+  if (pr && pr.dataset.tag !== drag.id && (tagById(pr.dataset.tag).parent || null) === (tagById(drag.id).parent || null)) { pr.classList.add(half(pr)); return true; }
+  return false;
+}
+function performDrop() {
+  if (!drag) return;
+  if (ab.classList.contains('drop-target')) { clearDrop(); const n = notes.find(x => x.id === drag.id); view === 'archive' ? restore(n) : archive(n); return; }
+  const tgt = document.querySelector('.drop-before, .drop-after, .drop-into'); if (!tgt) return;
+  const mode = tgt.classList.contains('drop-into') ? 'into' : tgt.classList.contains('drop-before') ? 'before' : 'after'; clearDrop();
+  if (drag.kind === 'note') {
+    const n = notes.find(x => x.id === drag.id);
+    record();
+    if (mode === 'into' && tgt.dataset.tag) {
+      const tid = tgt.dataset.tag;
+      if (!n.tags.includes(tid)) n.tags.push(tid); expanded.add(tid);
+      renderList(); renderMeta(); toast('Added to ' + tagById(tid).name, histUndo);
+    } else if (mode === 'into') {
+      n.tags = []; renderList(); renderMeta(); toast('Moved to Stream', histUndo);
+    } else {
+      const sibs = [...tgt.parentElement.querySelectorAll(':scope > .item')].map(x => notes.find(y => y.id === +x.dataset.id)).filter(x => x.id !== n.id);
+      const i = sibs.findIndex(x => x.id === +tgt.dataset.id) + (mode === 'before' ? 0 : 1);
+      const above = sibs[i - 1], below = sibs[i];
+      n.order = above && below ? (above.order + below.order) / 2 : above ? above.order - 1 : below ? below.order + 1 : n.order;
+      renderList(); toast('Moved', histUndo);
+    }
+  } else {
+    record();
+    const t = tagById(drag.id);
+    tags = tags.filter(x => x !== t);
+    tags.splice(tags.indexOf(tagById(tgt.dataset.tag)) + (mode === 'before' ? 0 : 1), 0, t);
+    renderList(); toast('Moved', histUndo);
+  }
+}
+// mouse
+$('list').ondragstart = e => {
+  const pr = e.target.closest('.proj'), it = e.target.closest('.item');
+  if (pr && pr.dataset.tag) drag = { kind: 'proj', id: pr.dataset.tag, el: pr };
+  else if (it) drag = { kind: 'note', id: +it.dataset.id, el: it };
+  else return;
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(drag.id));
+  if (drag.kind === 'note') setTimeout(() => showZone(true), 0);
+  requestAnimationFrame(() => drag && drag.el.classList.add('dragging'));
+};
+$('list').ondragend = () => { if (drag) drag.el.classList.remove('dragging'); drag = null; clearDrop(); showZone(false); };
+$('list').ondragover = ab.ondragover = e => { if (markDrop(e.target, e.clientY)) e.preventDefault(); };
+ab.ondragleave = () => ab.classList.remove('drop-target');
+$('list').ondrop = ab.ondrop = e => { e.preventDefault(); performDrop(); };
+
+// touch on a note row: swipe sideways to answer it right in the list; hold to bring up the tag bubbles (then drag into one).
+// touch on a project: long-press to pick it up and drag, or let go without moving to rename.
+// A vertical swipe is still a normal scroll; the list auto-scrolls when a dragged project nears its top or bottom.
+// what a sideways swipe does depends on where the note is: live, archived or in the Trash
+function rowActs(n) {
+  if (n.trashed) return { l: { label: 'Delete', icon: 'trash', color: 'var(--t-red)', go: () => deleteNote(n) }, r: { label: 'Archive', icon: 'restore', color: 'var(--t-purple)', go: () => untrash(n) } };
+  if (n.archived) return { l: { label: 'Trash', icon: 'trash', color: 'var(--t-red)', go: () => deleteNote(n) }, r: { label: 'Back', icon: 'cards', color: 'var(--t-orange)', go: () => restore(n) } };
+  return { l: { label: n.triage === 'now' ? 'Done' : 'Archive', icon: n.triage === 'now' ? 'check' : 'archive', color: 'var(--t-red)', go: () => triAct(n, 'archive', true) }, r: n.triage === 'now' ? { label: 'Snooze', icon: 'clock', color: 'var(--t-purple)', go: () => triAct(n, 'snooze', true) } : { label: 'Now', icon: 'bolt', color: 'var(--t-orange)', go: () => triAct(n, 'now', true) } };
+}
+function swipeRow(el, dx) {
+  const n = notes.find(x => x.id === +el.dataset.id), A = rowActs(n), d = dx < 0 ? 'l' : 'r', a = A[d];
+  const w = el.offsetWidth, sx = a ? dx : dx / 4, str = a ? Math.min(1, Math.abs(dx) / Math.min(110, w * .3)) : 0;
+  el.classList.add('swiping'); el.style.setProperty('--sx', sx + 'px'); el.style.setProperty('--str', str);
+  if (a) el.style.setProperty('--fate', a.color);
+  let lb = el.querySelector('.sw-lbl'); if (!lb) { lb = document.createElement('span'); lb.className = 'sw-lbl'; el.appendChild(lb); }
+  if (lb.dataset.d !== d || lb.dataset.has !== String(!!a)) { lb.dataset.d = d; lb.dataset.has = String(!!a); lb.innerHTML = a ? ICON[a.icon] + `<span>${a.label}</span>` : ''; }
+  const over = str >= 1; if (over !== el._over) { el._over = over; if (over) try { navigator.vibrate?.(8); } catch (e) {} }
+  el.classList.toggle('go', over);
+  return over && a;
+}
+function endSwipe(el, act) {
+  if (!act) { el.classList.add('settle'); el.style.setProperty('--sx', '0px'); setTimeout(() => { el.classList.remove('swiping', 'settle', 'go'); el.querySelector('.sw-lbl')?.remove(); }, 180); return; }
+  el.classList.add('settle'); el.style.setProperty('--sx', (parseFloat(el.style.getPropertyValue('--sx')) < 0 ? -1 : 1) * el.offsetWidth + 'px');
+  setTimeout(() => act.go(), 170);
+}
+let holdFired = false;
+// desktop: click and hold a row (without moving) for the tag bubbles
+$('list').addEventListener('mousedown', e => {
+  if (e.button !== 0 || e.target.closest('input, .acts, .nacts, [data-act]')) return;
+  const el = e.target.closest('.item'); if (!el) return;
+  const x0 = e.clientX, y0 = e.clientY;
+  const stop = () => { clearTimeout(tm); removeEventListener('mousemove', mv); removeEventListener('mouseup', stop); el.removeEventListener('dragstart', stop); };
+  const mv = m => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 5) stop(); };
+  const tm = setTimeout(() => { stop(); holdFired = true; openTagSpace(notes.find(x => x.id === +el.dataset.id), false, true); }, 450);
+  addEventListener('mousemove', mv); addEventListener('mouseup', stop); el.addEventListener('dragstart', stop);
+});
+let lp = null;
+const LP_MS = 420;
+// what's under the finger, looking through the toast, the + button and the ghost itself
+const hitAt = (x, y) => document.elementsFromPoint(x, y).find(el => !el.closest('.toast, .fab, .touch-ghost'));
+$('list').addEventListener('touchstart', e => {
+  if (e.touches.length !== 1 || e.target.closest('input, .acts, .pacts, [data-act]')) return;
+  const el = e.target.closest('.item, .proj'); if (!el) return;
+  const t = e.touches[0];
+  lp = { el, x: t.clientX, y: t.clientY, lastX: t.clientX, lastY: t.clientY, lifted: false, moved: false, row: el.classList.contains('item') };
+  lp.timer = setTimeout(lift, LP_MS);
+}, { passive: true });
+// while a note is picked up, a Tag zone slides in at the top; carry the note into it and the tag bubbles open
+const showZone = on => {
+  const z = $('tagZone'); z.hidden = !on; z.classList.remove('hot');
+  if (on && !matchMedia('(max-width: 700px)').matches) { const r = $('rail').getBoundingClientRect(); z.style.left = (r.left + r.width / 2) + 'px'; z.style.width = (r.width - 16) + 'px'; } // over the list you're dragging from
+  else { z.style.left = z.style.width = ''; }
+};
+const overZone = (x, y) => { const z = $('tagZone'); if (z.hidden) return false; const r = z.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom + 10; };
+function zoneToBubbles(x, y) { // the ghost becomes the chip and keeps following the same finger
+  const s = lp; s.ghost.remove(); s.el.classList.remove('dragging'); clearDrop(); drag = null; showZone(false);
+  s.lifted = false; s.bubbles = true; s.moved = true; holdFired = true;
+  try { navigator.vibrate?.(10); } catch (e) {}
+  openTagSpace(notes.find(x => x.id === +s.el.dataset.id), true, true); moveChip(x, y);
+}
+function lift() {
+  if (!lp) return;
+  const el = lp.el;
+  if (el.classList.contains('proj') && !el.dataset.tag) { lp = null; return; } // the Stream header stays put
+  drag = el.classList.contains('proj') ? { kind: 'proj', id: el.dataset.tag, el } : { kind: 'note', id: +el.dataset.id, el };
+  lp.lifted = true;
+  try { navigator.vibrate?.(12); } catch (e) {}
+  const r = el.getBoundingClientRect(), g = el.cloneNode(true);
+  g.className = el.className + ' touch-ghost'; g.removeAttribute('id');
+  g.style.setProperty('--c', getComputedStyle(el).getPropertyValue('--c'));
+  Object.assign(g.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+  lp.dy = lp.y - r.top; lp.ghost = g; document.body.appendChild(g); el.classList.add('dragging');
+  if (drag.kind === 'note') showZone(true);
+}
+function autoScroll() {
+  cancelAnimationFrame(lp.raf);
+  const L = $('list'), r = L.getBoundingClientRect(), edge = 56, y = lp.lastY;
+  const v = y < r.top + edge ? -(r.top + edge - y) / 3 : y > r.bottom - edge ? (y - (r.bottom - edge)) / 3 : 0;
+  if (!v) return;
+  const step = () => { if (!lp) return; L.scrollTop += v; markDrop(hitAt(lp.lastX, lp.lastY), lp.lastY); lp.raf = requestAnimationFrame(step); };
+  lp.raf = requestAnimationFrame(step);
+}
+$('list').addEventListener('touchmove', e => {
+  if (!lp) return;
+  const t = e.touches[0], dx = t.clientX - lp.x, dy = t.clientY - lp.y;
+  if (lp.bubbles) { e.preventDefault(); lp.moved = lp.moved || Math.hypot(dx, dy) > 8; moveChip(t.clientX, t.clientY); hotBubble(t.clientX, t.clientY); return; }
+  if (lp.swipe) { e.preventDefault(); lp.act = swipeRow(lp.el, dx); return; }
+  if (!lp.lifted) {
+    if (lp.row && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) { clearTimeout(lp.timer); lp.swipe = true; e.preventDefault(); lp.act = swipeRow(lp.el, dx); return; } // sideways: a swipe
+    if (Math.hypot(dx, dy) > 8) { clearTimeout(lp.timer); lp = null; } return; // that was a scroll
+  }
+  e.preventDefault(); lp.moved = true; lp.lastX = t.clientX; lp.lastY = t.clientY;
+  lp.ghost.style.top = (t.clientY - lp.dy) + 'px';
+  if (drag && drag.kind === 'note' && overZone(t.clientX, t.clientY)) { zoneToBubbles(t.clientX, t.clientY); return; }
+  markDrop(hitAt(t.clientX, t.clientY), t.clientY);
+  autoScroll();
+}, { passive: false });
+function endTouch(cancel) {
+  if (!lp) return;
+  clearTimeout(lp.timer); cancelAnimationFrame(lp.raf);
+  const s = lp; lp = null;
+  if (s.swipe) { endSwipe(s.el, cancel ? null : s.act); return; }
+  if (s.bubbles) { $('tsChip')?.remove(); if (!tagSpace) return; if (cancel) { closeTagSpace(); return; }
+    if (!s.moved) { tagSpace.drag = false; renderTagSpace(); } else dropOnBubble(tagSpace.n); return; }
+  showZone(false);
+  if (!s.lifted) return;
+  s.ghost.remove(); s.el.classList.remove('dragging');
+  const d = drag;
+  if (!s.moved && !cancel) { drag = null; if (d.kind === 'note') startRename(d.id); else { renamingTag = d.id; startTagRename(); } return; }
+  if (!cancel) performDrop();
+  drag = null; clearDrop();
+}
+$('list').addEventListener('touchend', e => { if (lp && (lp.lifted || lp.swipe || lp.bubbles)) e.preventDefault(); endTouch(false); }); // no click after a lift
+$('list').addEventListener('touchcancel', () => endTouch(true));
+
+
+// ---------- triage ----------
+// every note enters: a new note joins the stack once it's been left alone for IDLE. Snoozes in a row wait longer each time.
+const IDLE = 3 * 36e5;
+const LADDER = [3, 7, 14, 30, 60, 120, 182];
+const LADDER_NAMES = ['3 days', '1 week', '2 weeks', '1 month', '2 months', '4 months', '6 months'];
+const ladderLabel = n => LADDER_NAMES[Math.min(n.step, 6)];
+function syncTriage() { notes.forEach(n => { if (!n.triage) n.triage = 'new'; if (n.trashed && Date.now() - n.trashed > TRASH_DAYS * DAY) n.deleted = true; }); }
+const dueAt = n => n.triage === 'new' ? n.updated + IDLE : n.due; // editing a new note restarts its wait
+// the Archive stack: archived notes, least recently looked at first. Keep sends a note away for longer each time.
+const KEEP = [90, 182, 365], KEEP_NAMES = ['3 months', '6 months', '1 year'];
+const keepLabel = n => KEEP_NAMES[Math.min(n.rstep || 0, 2)];
+const archDue = () => archivedNotes().filter(n => (n.rdue || 0) <= Date.now())
+  .sort((a, b) => (skipQ.get(a.id) || 0) - (skipQ.get(b.id) || 0) || (a.rdue || a.updated) - (b.rdue || b.updated));
+let triMode = 'main';
+const stackNotes = () => triMode === 'archive' ? archDue() : dueNotes();
+let skipQ = new Map(), skipSeq = 0; // skipped this sitting: to the back, still due
+const dueNotes = () => active().filter(n => n.triage !== 'now' && dueAt(n) <= Date.now())
+  .sort((a, b) => (skipQ.get(a.id) || 0) - (skipQ.get(b.id) || 0) || dueAt(a) - dueAt(b));
+function triAct(n, act, fromList) {
+  if (!n) return;
+  if (act === 'skip') { skipQ.set(n.id, ++skipSeq); renderTriage(); return; }
+  record();
+  let msg;
+  if (act === 'keep') { n.rdue = Date.now() + KEEP[Math.min(n.rstep || 0, 2)] * DAY; msg = 'Kept, asks again in ' + keepLabel(n); n.rstep = Math.min((n.rstep || 0) + 1, 2); }
+  else if (act === 'back') { n.archived = false; n.triage = 'on'; n.due = Date.now(); n.step = 0; n.rstep = 0; msg = 'Back in the main stack'; }
+  else if (act === 'trash') { n.trashed = Date.now(); msg = `In Trash for ${TRASH_DAYS} days`; }
+  else if (act === 'archive') { n.archived = true; msg = fromList ? 'Done, archived' : 'Let go, archived'; }
+  else if (act === 'now') { n.triage = 'now'; msg = 'In Now'; }
+  else if (act === 'snooze') { msg = 'Back in ' + ladderLabel(n); n.due = Date.now() + LADDER[Math.min(n.step, 6)] * DAY; n.step = Math.min(n.step + 1, 6); n.triage = 'on'; }
+  skipQ.delete(n.id);
+  if (act === 'archive' && n.id === currentId && fromList) { const next = active().sort(isFlat() ? byUpdated : byOrder)[0]; if (next) open(next.id, true); }
+  renderList(); renderMeta(); renderTriage();
+  toast(msg, histUndo);
+}
+const agoText = t => { const d = Math.floor((Date.now() - t) / DAY); return d < 1 ? 'today' : d === 1 ? 'yesterday' : d < 14 ? d + ' days ago' : d < 60 ? Math.round(d / 7) + ' weeks ago' : Math.round(d / 30) + ' months ago'; };
+const inText = t => { const h = (t - Date.now()) / 36e5; if (h < 20) return h < 1 ? 'within the hour' : `in ${Math.ceil(h)} hours`; const d = Math.ceil(h / 24); return d <= 1 ? 'tomorrow' : d < 14 ? `in ${d} days` : d < 60 ? `in ${Math.round(d / 7)} weeks` : `in ${Math.round(d / 30)} months`; };
+function cardHTML(n, cls) {
+  const t0 = tagById(n.tags[0]);
+  const name = n.title.trim(), body = plainText(n).slice(0, 600);
+  return `<div class="tri-card ${cls}" data-id="${n.id}" style="--c:${t0 ? col(t0.color) : 'var(--t-gray)'}">
+    <div class="tc-top">${n.tags.length ? n.tags.map(tagHTML).join('') : '<span class="tag">Stream</span>'}<span>edited ${agoText(n.updated)}</span>${triMode === 'archive' ? '' : n.triage === 'new' ? '<span>· new</span>' : n.step ? `<span>· snoozed ${n.step}× in a row</span>` : ''}</div>
+    ${name ? `<div class="tc-title">${esc(name)}</div>` : ''}
+    ${n.type === 'whiteboard' ? `<div class="tc-board">${boardHTML(n)}</div>` : `<div class="tc-body">${esc(body || 'Empty note')}</div>`}
+    <button class="tc-open" data-open="${n.id}">Edit</button>
+    ${triMode === 'archive' ? `<span class="tc-arch">${ICON.archive}Archived</span>` : ''}
+    <div class="tc-tint"></div><div class="tc-fate"><span class="fi"></span><span class="fl"></span><span class="fs"></span></div>
+  </div>`;
+}
+function renderTriage() {
+  if ($('triage').hidden || tagSpace) return;
+  const due = stackNotes(), B = $('triBody'), A = triMode === 'archive';
+  $('triUndo').disabled = !hist.past.length;
+  if (!due.length && triEditing == null) {
+    $('triage').classList.remove('editing');
+    if (A) { B.innerHTML = `<div class="tri-empty"><b>You’re through the Archive.</b><br>Kept notes come back in a few months.</div>`; return; }
+    const next = active().filter(n => n.triage !== 'now').sort((a, b) => dueAt(a) - dueAt(b))[0];
+    B.innerHTML = `<div class="tri-end" id="triEnd"><span class="te-check">${ICON.check}</span><b>All clear</b><button class="te-done tri-home" id="triHome">${ICON.chevL || ''}<span>Notes</span><span class="key desk-only">Enter</span></button></div>`;
+    $('triHome').onclick = triHome;
+    // any swipe on the finished stack goes back to the notes
+    const E = $('triEnd'); E.onpointerdown = e => { const x0 = e.clientX, y0 = e.clientY; E.onpointerup = u => { E.onpointerup = null; if (Math.hypot(u.clientX - x0, u.clientY - y0) > 40) triHome(); }; };
+    return;
+  }
+  const n = due[0];
+  const ed = triEditing != null && notes.find(x => x.id === triEditing);
+  $('triage').classList.toggle('editing', !!ed);
+  if (ed) { B.innerHTML = editorHTML(ed); wireEditor(ed); return; }
+  B.innerHTML = `<div class="tri-stack">${due.slice(1, 3).reverse().map((m, i, a) => cardHTML(m, a.length - i === 2 ? 'back2' : 'back1')).join('')}${cardHTML(n, 'front')}</div>
+    <div class="tri-mrow"><button class="tri-skip" data-a="skip">${ICON.skip}<span>Skip</span></button></div>
+    <div class="tri-acts">${A ? `
+      <button data-a="keep" aria-label="Keep in the Archive"><span class="key">←</span><span class="ic">${ICON.archive}</span><span class="lbl">Keep</span><span class="k">${keepLabel(n)}</span></button>
+      <button data-a="trash" aria-label="Move to Trash"><span class="key">↓</span><span class="ic">${ICON.trash}</span><span class="lbl">Trash</span></button>
+      <button data-a="skip" aria-label="Skip for now"><span class="key">space</span><span class="ic">${ICON.skip}</span><span class="lbl">Skip</span></button>
+      <button data-a="tag" aria-label="Tag"><span class="key">↑</span><span class="ic">${ICON.tag}</span><span class="lbl">Tag</span></button>
+      <button data-a="back" aria-label="Back to the main stack"><span class="key">→</span><span class="ic">${ICON.restore}</span><span class="lbl">Bring back</span></button>
+    </div>` : `
+      <button data-a="snooze" aria-label="Snooze ${ladderLabel(n)}"><span class="key">←</span><span class="ic">${ICON.clock}</span><span class="lbl">Snooze</span><span class="k">${ladderLabel(n)}</span></button>
+      <button data-a="archive" aria-label="Let go (archive)"><span class="key">↓</span><span class="ic">${ICON.archive}</span><span class="lbl">Let go</span></button>
+      <button data-a="skip" aria-label="Skip for now"><span class="key">space</span><span class="ic">${ICON.skip}</span><span class="lbl">Skip</span></button>
+      <button data-a="tag" aria-label="Tag"><span class="key">↑</span><span class="ic">${ICON.tag}</span><span class="lbl">Tag</span></button>
+      <button data-a="now" aria-label="Now, follow up soon"><span class="key">→</span><span class="ic">${ICON.bolt}</span><span class="lbl">Now</span></button>
+    </div>`}`;
+  swipeable(B.querySelector('.tri-card.front'), n);
+}
+// drag the card; past the threshold it flies off in that direction and answers
+// what happens to the note, per direction: shown on the card while you drag
+const FATE_ARCH = {
+  l: { act: 'keep', color: 'var(--t-purple)', icon: 'archive', label: 'Keep', sub: n => 'asks again in ' + keepLabel(n) },
+  d: { act: 'trash', color: 'var(--t-red)', icon: 'trash', label: 'Trash', sub: () => `gone for good in ${TRASH_DAYS} days` },
+  r: { act: 'back', color: 'var(--t-orange)', icon: 'restore', label: 'Bring back', sub: () => 'into the main stack' },
+};
+const fateOf = d => triMode === 'archive' && FATE_ARCH[d] || FATE[d];
+const FATE = {
+  l: { act: 'snooze', color: 'var(--t-purple)', icon: 'clock', label: 'Snooze', sub: n => ladderLabel(n) },
+  d: { act: 'archive', color: 'var(--t-red)', icon: 'archive', label: 'Let go', sub: () => '' },
+  u: { act: 'tag', color: 'var(--t-blue)', icon: 'tag', label: 'Tag', sub: () => '' },
+  r: { act: 'now', color: 'var(--t-orange)', icon: 'bolt', label: 'Now', sub: () => '' },
+};
+function showFate(card, n, d, str) {
+  if (!card) return;
+  const f = fateOf(d), st = card.querySelector('.tc-fate');
+  document.querySelectorAll('.tri-acts button').forEach(b => b.classList.toggle('hot', !!f && str > .15 && b.dataset.a === f.act));
+  if (!f || str <= 0) { card.style.removeProperty('--fate'); card.style.setProperty('--str', 0); st.classList.remove('go'); return; }
+  if (card._d !== d) { card._d = d; st.querySelector('.fi').innerHTML = ICON[f.icon]; st.querySelector('.fl').textContent = f.label; st.querySelector('.fs').textContent = f.sub(n); }
+  card.style.setProperty('--fate', f.color); card.style.setProperty('--str', str.toFixed(3));
+  st.classList.toggle('go', str >= 1);
+}
+function swipeable(card, n) {
+  const DIRS = triMode === 'archive' ? { l: 'keep', r: 'back', d: 'trash' } : { l: 'snooze', r: 'now', d: 'archive' };
+  const dirOf = (dx, dy) => Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'l' : 'r') : (dy < 0 ? 'u' : 'd');
+  card.onpointerdown = e => {
+    if (e.target.closest('.tc-open') || triBusy || tagSpace) return;
+    const x0 = e.clientX, y0 = e.clientY; let dx = 0, dy = 0, far = 0, tagging = false;
+    const r = card.getBoundingClientRect();
+    card.setPointerCapture(e.pointerId); card.classList.add('dragging');
+    card.onpointermove = m => {
+      dx = m.clientX - x0; dy = m.clientY - y0; far = Math.max(far, Math.hypot(dx, dy));
+      if (tagging) { moveChip(m.clientX, m.clientY); hotBubble(m.clientX, m.clientY); return; }
+      card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
+      const d = dirOf(dx, dy), str = Math.min(1, Math.max(0, Math.hypot(dx, dy) - 12) / 88);
+      const over = str >= 1; if (over !== card._over) { card._over = over; if (over && navigator.vibrate) navigator.vibrate(8); }
+      if (d === 'u' && over) { // into the bubbles: the card shrinks around your finger and you carry it to a project
+        tagging = true; showFate(card, n, null, 0);
+        card.style.transform = ''; card.classList.add('carried');
+        openTagSpace(n, true); moveChip(m.clientX, m.clientY); return;
+      }
+      showFate(card, n, d, str);
+    };
+    card.onpointerup = card.onpointercancel = () => {
+      card.onpointermove = card.onpointerup = card.onpointercancel = null; card.classList.remove('dragging');
+      if (tagging) { card.classList.remove('carried'); $('tsChip')?.remove(); dropOnBubble(n); return; }
+      if (far < 6) { card.style.transform = ''; openFromTriage(n.id); return; } // a tap (no real movement) opens the note
+      const d = dirOf(dx, dy);
+      if (Math.hypot(dx, dy) > 100 && DIRS[d]) fly(card, d, () => triAct(n, DIRS[d]));
+      else { card.style.transform = ''; showFate(card, n, null, 0); }
+    };
+  };
+}
+// ---------- tag bubbles: every project floats in the space above the card; drop the note into one ----------
+// Tagging never answers the card: it goes back on top of the stack, ready for ← ↓ → .
+let tagSpace = null; // { n, drag, hot, naming }
+function bubbleHTML(t, n, kid) {
+  const on = n.tags.includes(t.id), kids = childrenOf(t.id);
+  const dl = ((t.id.charCodeAt(1) * 7 + t.name.length * 13) % 30) / 10;
+  if (!kids.length || kid) return `<button class="bub${kid ? ' kid' : ''}${on ? ' on' : ''}" data-bub="${t.id}" style="--c:${col(t.color)};--dl:-${dl}s" aria-pressed="${on}">${on ? ICON.check : ''}<span>${esc(t.name)}</span></button>`;
+  return `<div class="bub grp${on ? ' on' : ''}" data-bub="${t.id}" role="button" tabindex="0" style="--c:${col(t.color)};--dl:-${dl}s" aria-pressed="${on}"><span class="gname">${on ? ICON.check : ''}${esc(t.name)}</span><div class="kids">${kids.map(k => bubbleHTML(k, n, true)).join('')}</div></div>`;
+}
+function renderTagSpace() {
+  const S = tagSpace, el = $('tagSpace'); if (!S || !el) return;
+  const n = S.n;
+  el.classList.toggle('drag', S.drag);
+  el.innerHTML = `<div class="ts-cloud">${topTags().map(t => bubbleHTML(t, n)).join('')}
+      ${S.naming ? `<div class="bub new naming" style="--c:${col(newColor || 'gray')}"><input id="tsNew" placeholder="New project" aria-label="New project name" autocomplete="off"></div>`
+        : `<button class="bub new" data-bub="@new" style="--dl:-1.3s">${ICON.plus}<span>New</span></button>`}
+    </div>
+    ${S.drag ? '' : `<div class="ts-foot"><div class="ts-note">${n.tags.length ? n.tags.map(tagHTML).join('') : '<span class="tag">Stream</span>'}<span class="ts-name">${esc(n.title.trim() || snippet(n))}</span></div><button class="te-done ts-done" id="tsDone">${ICON.check}<span>Done</span></button></div>`}`;
+  const inp = $('tsNew');
+  if (inp) { if (!newColor) newColor = nextColor(); inp.focus(); inp.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); const v = inp.value.trim(); if (!v) return; let t = tags.find(t => t.name.toLowerCase() === v.toLowerCase()); record(); if (!t) { t = { id: 't' + Date.now(), name: v, color: newColor }; tags.push(t); } newColor = null; giveTag(n, t.id, true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); S.naming = false; if (S.drag) closeTagSpace(); else renderTagSpace(); }
+  }; }
+}
+function openTagSpace(n, drag, floating) {
+  closePops(); $('tagSpace')?.remove();
+  tagSpace = { n, drag, hot: null, naming: false, floating };
+  const el = document.createElement('div'); el.id = 'tagSpace'; el.className = 'tag-space' + (floating ? ' float' : '');
+  el.onclick = tsClick; (floating ? document.body : $('triBody')).appendChild(el);
+  renderTagSpace();
+  if (navigator.vibrate) navigator.vibrate(8);
+}
+function closeTagSpace() { const f = tagSpace?.floating; tagSpace = null; $('tagSpace')?.remove(); $('tsChip')?.remove(); if (f) renderList(); else renderTriage(); }
+function tsClick(e) {
+  e.stopPropagation(); if (!tagSpace) return;
+  if (e.target.closest('#tsDone')) { closeTagSpace(); return; }
+  const bb = e.target.closest('[data-bub]');
+  if (!bb) { if (!e.target.closest('#tsNew, .ts-foot')) closeTagSpace(); return; }
+  if (bb.dataset.bub === '@new') { tagSpace.naming = true; renderTagSpace(); return; }
+  record(); giveTag(tagSpace.n, bb.dataset.bub, false);
+}
+// while you carry a note it's a small chip riding just above your finger, so the bubble under your thumb stays visible
+function moveChip(x, y) {
+  let c = $('tsChip');
+  if (!c) { const n = tagSpace.n, t0 = tagById(n.tags[0]); c = document.createElement('div'); c.id = 'tsChip'; c.className = 'ts-chip'; c.style.setProperty('--c', t0 ? col(t0.color) : 'var(--t-gray)');
+    c.innerHTML = `<b>${esc(n.title.trim() || snippet(n).slice(0, 60))}</b>`; document.body.appendChild(c); }
+  c.style.left = x + 'px'; c.style.top = y + 'px';
+}
+function hotBubble(x, y) {
+  const S = tagSpace; if (!S) return;
+  let best = null, area = Infinity;
+  document.querySelectorAll('#tagSpace [data-bub]').forEach(b => { const r = b.getBoundingClientRect(), pad = 10;
+    if (x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad && r.width * r.height < area) { best = b; area = r.width * r.height; } });
+  document.querySelectorAll('#tagSpace .hot').forEach(b => b !== best && b.classList.remove('hot'));
+  if (best && !best.classList.contains('hot')) { best.classList.add('hot'); if (navigator.vibrate) navigator.vibrate(5); }
+  S.hot = best && best.dataset.bub;
+}
+function dropOnBubble(n) {
+  const S = tagSpace; if (!S) return;
+  if (!S.hot) { closeTagSpace(); return; } // let go in open space: nothing changes
+  if (S.hot === '@new') { S.naming = true; renderTagSpace(); return; }
+  if (n.tags.includes(S.hot)) { closeTagSpace(); toast('Already in ' + tagById(S.hot).name); return; }
+  record(); giveTag(n, S.hot, true);
+}
+// close: after a drop, the bubble swallows the note and the card comes back; in tap mode it stays open
+function giveTag(n, id, close) {
+  const add = !n.tags.includes(id);
+  n.tags = add ? [...n.tags, id] : n.tags.filter(x => x !== id);
+  renderList(); renderMeta();
+  const name = tagById(id).name;
+  if (close && tagSpace?.drag || tagSpace?.naming) {
+    const b = document.querySelector(`#tagSpace [data-bub="${id}"]`); if (b) b.classList.add('gulp');
+    tagSpace.naming = false;
+    setTimeout(closeTagSpace, b ? 260 : 0);
+  } else renderTagSpace();
+  toast((add ? 'Tagged ' : 'Untagged ') + name, histUndo);
+}
+let triBusy = false;
+if (!$('triTitle').innerHTML) $('triTitle').innerHTML = `${ICON.cards}<b>Triage</b>`; // one answer at a time while a card is leaving
+function fly(card, d, then) {
+  if (!card) { then(); return; }
+  if (triBusy) return; triBusy = true;
+  const done = then; then = () => { triBusy = false; done(); };
+  const n = notes.find(x => x.id === +card.dataset.id);
+  const dragged = card.style.transform !== '';
+  showFate(card, n, d, 1);
+  const exit = {
+    l: 'translate(-120%, 0) rotate(-14deg) scale(.9)', // snooze: set aside, comes back later
+    r: 'translate(120%, 0) rotate(14deg)',            // now: yes, on it
+    d: 'translate(0, 50%) scale(.6)',                 // let go: sinks and fades
+  }[d];
+  setTimeout(() => {
+    card.style.transition = 'transform .24s ease-in, opacity .24s ease-in'; card.style.transform = exit; card.style.opacity = 0;
+    setTimeout(then, 210);
+  }, dragged ? 0 : 160); // from a key or button, show the stamp for a beat first
+}
+function triKey(e) {
+  const k = e.key, mod = e.ctrlKey || e.metaKey;
+  if (triEditing != null) { if (k === 'Escape') { e.preventDefault(); triDone(); } return; } // typing: the keys belong to the note
+  if (tagSpace) { if (k === 'Escape' || k === 'ArrowUp' || k === 'Enter') { e.preventDefault(); closeTagSpace(); } return; }
+  if (k === 'Escape') { closeTriage(); return; }
+  const n = stackNotes()[0];
+  if (!n && (k === 'Enter' || k === ' ' || k.startsWith('Arrow'))) { e.preventDefault(); triHome(); return; }
+  const card = document.querySelector('.tri-card.front');
+  if (k === 'ArrowUp' && n) { e.preventDefault(); openTagSpace(n, false); return; }
+  const map = triMode === 'archive' ? { ArrowLeft: ['l', 'keep'], ArrowRight: ['r', 'back'], ArrowDown: ['d', 'trash'] } : { ArrowLeft: ['l', 'snooze'], ArrowRight: ['r', 'now'], ArrowDown: ['d', 'archive'] };
+  if (map[k] && n) { e.preventDefault(); fly(card, map[k][0], () => triAct(n, map[k][1])); return; }
+  if (k === ' ' && n) { e.preventDefault(); if (!triBusy) triAct(n, 'skip'); return; }
+  if (k === 'Enter' && n) { e.preventDefault(); openFromTriage(n.id); return; }
+}
+function openTriage(keepPlace, mode = 'main') { setTimeout(syncTabs, 0); closePops(); triMode = mode; $('triage').classList.toggle('arch-mode', mode === 'archive');
+  $('triTitle').innerHTML = `${ICON.cards}<b>Triage</b>`;  if (!keepPlace) skipQ = new Map(); triEditing = null; tagSpace = null; $('triage').hidden = false; renderTriage(); }
+// tapping a card steps into the note right here: edit a bit, then Done puts you back on the stack
+let triEditing = null;
+function openFromTriage(id) { triEditing = id; renderTriage(); }
+function triDone() {
+  if (triEditing == null) return;
+  const n = notes.find(x => x.id === triEditing); triEditing = null;
+  if (n) { n.title = n.title.trim(); if (n.id === currentId) { if ($('ta')) $('ta').value = n.body; if ($('rich')) $('rich').innerHTML = n.body; renderMeta(); } } // keep the main editor in step
+  renderTriage(); renderList();
+}
+function editorHTML(n) {
+  const t0 = tagById(n.tags[0]);
+  const body = n.type === 'plain' ? `<textarea class="te-text" id="teText" aria-label="Note" spellcheck="true">${esc(n.body)}</textarea>`
+    : n.type === 'rich' ? `<div class="te-text te-rich rich" id="teRich" contenteditable="true" aria-label="Note">${n.body}</div>`
+    : `<div class="te-text te-board">${boardHTML(n, 'teBoard')}</div>`;
+  return `<div class="tri-edit" style="--c:${t0 ? col(t0.color) : 'var(--t-gray)'}">
+    <div class="te-top">${n.tags.length ? n.tags.map(tagHTML).join('') : '<span class="tag">Stream</span>'}<span>edited ${agoText(n.updated)}</span></div>
+    <input class="te-title" id="teTitle" placeholder="Title" value="${esc(n.title)}" aria-label="Title" autocomplete="off">
+    ${body}
+  </div>
+  <button class="te-done" id="teDone">${ICON.check}<span>Done</span></button>`;
+}
+function wireEditor(n) {
+  const ti = $('teTitle'); ti.oninput = () => { n.title = ti.value; touch(n); };
+  const ta = $('teText'); if (ta) { ta.oninput = () => { n.body = ta.value; touch(n); }; setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0); }
+  const bd = $('teBoard'); if (bd) bd.querySelectorAll('.shape').forEach(el => dragify(el, n.shapes[+el.dataset.i], n));
+  const r = $('teRich'); if (r) { r.oninput = () => { n.body = r.innerHTML; touch(n); }; setTimeout(() => r.focus(), 0); }
+  $('teDone').onclick = triDone;
+}
+function triHome() { closeTriage(); view = 'inbox'; $('app').classList.remove('show-note'); renderList(); syncTabs(); }
+function closeTriage() { triEditing = null; tagSpace = null; $('triage').hidden = true; renderList(); syncTabs(); }
+$('triBtn').onclick = () => { if (!$('tagCanvas').hidden) closeCanvas(); openTriage(); };
+$('triClose').onclick = closeTriage;
+$('triBack').onclick = () => { closeTriage(); $('app').classList.remove('show-note'); }; // ‹ Notes always means the list
+$('triUndo').onclick = () => { if (histUndo()) toast('Undone'); };
+$('triBody').onclick = e => {
+  const o = e.target.closest('[data-open]'); if (o) { openFromTriage(+o.dataset.open); return; }
+  const fo = e.target.closest('[data-fullopen]'); if (fo) { closeTriage(); open(+fo.dataset.fullopen); return; }
+  if (tagSpace) return;
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const n = stackNotes()[0]; if (!n) return;
+  if (b.dataset.a === 'tag') { openTagSpace(n, false); return; }
+  const d = { snooze: 'l', keep: 'l', now: 'r', back: 'r', archive: 'd', trash: 'd' }[b.dataset.a];
+  d ? fly(document.querySelector('.tri-card.front'), d, () => triAct(n, b.dataset.a)) : !triBusy && triAct(n, 'skip');
+};
+
+// ---------- archive ----------
+function archive(n) {
+  record(); n.archived = true;
+  if (n.id === currentId && view === 'inbox') { const next = active().sort(isFlat() ? byUpdated : byOrder)[0]; if (next) open(next.id); else { renderList(); renderMeta(); } } else { renderList(); renderMeta(); }
+  toast('Archived', histUndo);
+}
+function restore(n) {
+  record(); n.archived = false; n.triage = 'on'; n.due = Date.now(); n.step = 0; // back on your plate: straight into the stack
+  renderList(); renderMeta();
+  toast('Back in the stack', histUndo);
+}
+// deleting is three steps: Ctrl+D archives a live note, sends an archived one to the Trash, and deletes a trashed one for good
+function deleteNote(n) {
+  record();
+  const forGood = !!n.trashed;
+  if (forGood) n.deleted = true; else n.trashed = Date.now();
+  if (n.id === currentId) { const next = (view === 'trash' ? trashedNotes() : view === 'archive' ? archivedNotes() : active()).sort(byUpdated)[0] || active().sort(byUpdated)[0]; if (next) open(next.id); else newNote(); }
+  else { renderList(); renderMeta(); }
+  toast(forGood ? 'Deleted for good' : `In Trash for ${TRASH_DAYS} days`, histUndo);
+}
+function untrash(n) { record(); n.trashed = 0; renderList(); renderMeta(); toast('Back in the Archive', histUndo); }
+function emptyTrash() { const ts = trashedNotes(); if (!ts.length) return; record(); ts.forEach(n => n.deleted = true); if (ts.some(n => n.id === currentId)) open(active().sort(byUpdated)[0].id); else renderList(); toast('Trash emptied', histUndo); }
+
+// ---------- note bar ----------
+const cur = () => notes.find(n => n.id === currentId);
+function touch(n) { n.updated = Date.now(); n.step = 0; renderList(); renderMeta(); } // editing never moves a note in or out of the Archive
+const TYPES = ['plain', 'rich', 'whiteboard'];
+const TYPE_NAMES = { plain: 'Plain', rich: 'Rich text', whiteboard: 'Board' };
+const TYPE_ICON = { plain: ICON.plain, rich: ICON.rich, whiteboard: ICON.board };
+function renderMeta() {
+  const n = cur(); if (!n) return;
+  let pills = n.trashed ? `<span class="tag arch">Trash · gone in ${goneIn(n)} days</span>` : isArchived(n) ? '<span class="tag arch">Archived</span>' : '';
+  pills += n.tags.map(tagHTML).join('');
+  $('tagPills').innerHTML = pills || '<span class="tag">Stream</span>';
+  $('meta').textContent = fmt(n.updated) + (isArchived(n) ? '' : n.triage === 'now' ? ' · in Now' : n.triage === 'on' && n.due > Date.now() ? ` · snoozed, back ${inText(n.due)}` : '');
+  const ti = $('titleIn'); if (document.activeElement !== ti) ti.value = n.title;
+  const focusedType = $('typeSeg').contains(document.activeElement);
+  $('typeSeg').innerHTML = TYPES.map(t => `<button role="radio" data-type="${t}" aria-checked="${t === n.type}" tabindex="${t === n.type ? 0 : -1}" aria-label="${TYPE_NAMES[t]}" title="${TYPE_NAMES[t]}">${TYPE_ICON[t]}</button>`).join('');
+  if (focusedType) $('typeSeg').querySelector('[aria-checked="true"]').focus();
+  syncOutlineBtn();
+}
+$('titleIn').oninput = e => { cur().title = e.target.value; renderList(); };
+$('titleIn').onblur = e => { cur().title = e.target.value.trim(); renderList(); };
+$('titleIn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ($('ta') || $('rich') || e.target).focus(); } };
+
+function losses(n, to) {
+  const L = [];
+  if (n.type === 'rich' && to === 'plain') {
+    if (/<img/i.test(n.body)) L.push('images');
+    if (/<(b|strong|i|em|s|strike|code|a)[\s>]/i.test(n.body)) L.push('formatting');
+  }
+  if (n.type === 'whiteboard') {
+    if (n.drawing) L.push('drawings');
+    if ((n.shapes || []).length > 1) L.push('layout');
+    if (to === 'plain' && (n.shapes || []).some(s => s.img)) L.push('images');
+  }
+  return L;
+}
+function requestType(to, fromKeyboard) {
+  const n = cur(); if (to === n.type) return;
+  const msg = TYPE_NAMES[to];
+  const L = TYPES.indexOf(to) < TYPES.indexOf(n.type) ? losses(n, to) : [];
+  if (!L.length) { convert(n, to, msg, fromKeyboard); return; }
+  const bn = $('banner');
+  bn.innerHTML = `<span>Removes ${L.join(', ')}.</span><button class="tool" id="bnGo">Convert</button><button class="tool" id="bnNo">Cancel</button>`;
+  bn.hidden = false;
+  $('bnGo').onclick = () => { bn.hidden = true; convert(n, to, msg, fromKeyboard); };
+  $('bnNo').onclick = () => { bn.hidden = true; };
+}
+$('typeSeg').onclick = e => { const b = e.target.closest('[data-type]'); if (b) requestType(b.dataset.type, false); };
+// roving focus: Tab lands on the current type, arrow keys switch
+$('typeSeg').onkeydown = e => {
+  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
+  e.preventDefault(); const i = TYPES.indexOf(cur().type), j = (i + d + TYPES.length) % TYPES.length;
+  requestType(TYPES[j], true);
+};
+const plainToRich = t => t.split('\n').map(l => { const m = l.match(/^(#{1,3}) (.*)/); return m ? `<h${m[1].length}>${esc(m[2])}</h${m[1].length}>` : `<p>${esc(l) || '<br>'}</p>`; }).join('');
+function convert(n, to, msg, keepFocus) {
+  const snap = JSON.stringify({ type: n.type, body: n.body, shapes: n.shapes, drawing: n.drawing });
+  const from = n.type;
+  if (to === 'whiteboard') {
+    const imgs = from === 'rich' ? [...n.body.matchAll(/<img[^>]*src="([^"]+)"/g)].map(m => m[1]) : [];
+    const text = plainText(n);
+    n.shapes = [...(text ? [{ text, x: 40, y: 40 }] : []), ...imgs.map((src, i) => ({ img: src, x: 40 + i * 30, y: 300 + i * 30 }))];
+    n.drawing = false; n.body = '';
+  } else if (from === 'whiteboard') {
+    n.body = to === 'plain' ? boardToPlain(n) : shapesSorted(n).map(s => s.img ? `<img alt="" src="${s.img}">` : plainToRich(s.text)).join('');
+    n.shapes = undefined; n.drawing = false;
+  } else if (from === 'plain' && to === 'rich') n.body = plainToRich(n.body);
+  else if (from === 'rich' && to === 'plain') n.body = richToPlain(n.body);
+  n.type = to; touch(n); open(n.id, keepFocus);
+  if (keepFocus) $('typeSeg').querySelector('[aria-checked="true"]').focus();
+  toast(msg, () => { Object.assign(n, JSON.parse(snap)); touch(n); open(n.id); });
+}
+const promote = (n, to) => convert(n, to, TYPE_NAMES[to]);
+
+// ---------- rich text ----------
+const RI = {
+  bold: svg('<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>'),
+  italic: svg('<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>'),
+  strike: svg('<path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" x2="20" y1="12" y2="12"/>'),
+  code: svg('<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>'),
+  link: svg('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+  image: svg('<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>'),
+  footnote: svg('<path d="m4 19 8-8"/><path d="m12 19-8-8"/><path d="M20 12h-4c0-1.5.44-2 1.5-2.5S20 8.33 20 7c0-.47-.17-.93-.48-1.29a2.1 2.1 0 0 0-2.62-.44c-.42.24-.74.61-.9 1.06"/>'),
+  quote: svg('<path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/>'),
+  ul: svg('<line x1="9" x2="21" y1="6" y2="6"/><line x1="9" x2="21" y1="12" y2="12"/><line x1="9" x2="21" y1="18" y2="18"/><circle cx="4" cy="6" r=".6"/><circle cx="4" cy="12" r=".6"/><circle cx="4" cy="18" r=".6"/>'),
+  ol: svg('<line x1="10" x2="21" y1="6" y2="6"/><line x1="10" x2="21" y1="12" y2="12"/><line x1="10" x2="21" y1="18" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>'),
+  hr: svg('<path d="M4 12h16"/>'),
+  undo: svg('<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>'),
+  redo: svg('<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>'),
+};
+const RTB = `<span class="style-wrap"><select id="rStyle" aria-label="Text style"><option value="p">Normal</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option><option value="pre">Code block</option></select></span><span class="sep"></span>
+  <button data-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold">${RI.bold}</button><button data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic">${RI.italic}</button><button data-cmd="strikeThrough" title="Strikethrough" aria-label="Strikethrough">${RI.strike}</button><button data-cmd="code" title="Code" aria-label="Inline code">${RI.code}</button><span class="sep"></span>
+  <button data-cmd="link" title="Link (Ctrl+K)" aria-label="Link">${RI.link}</button><button data-cmd="image" title="Image" aria-label="Image">${RI.image}</button><button data-cmd="footnote" title="Footnote" aria-label="Footnote">${RI.footnote}</button><span class="sep"></span>
+  <button data-cmd="quote" title="Quote" aria-label="Quote">${RI.quote}</button><button data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">${RI.ul}</button><button data-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list">${RI.ol}</button><button data-cmd="insertHorizontalRule" title="Divider" aria-label="Divider">${RI.hr}</button>
+  <span class="linkbox" id="linkBox" hidden><input id="linkIn" type="url" placeholder="https://" aria-label="Link address"></span>
+  <span class="spacer"></span>
+  <button data-cmd="undo" title="Undo (Ctrl+Z)" aria-label="Undo">${RI.undo}</button><button data-cmd="redo" title="Redo (Ctrl+Y)" aria-label="Redo">${RI.redo}</button>
+  <input type="file" id="imgIn" accept="image/*" hidden>`;
+let savedRange = null;
+function renumberFootnotes(r) {
+  const refs = [...r.querySelectorAll('sup.fnref')];
+  let sec = r.querySelector('section.footnotes');
+  if (!refs.length) { if (sec) sec.remove(); return; }
+  if (!sec) { sec = document.createElement('section'); sec.className = 'footnotes'; sec.innerHTML = '<ol></ol>'; r.appendChild(sec); }
+  const ol = sec.querySelector('ol');
+  refs.forEach((s, i) => {
+    s.textContent = String(i + 1);
+    let li = ol.querySelector(`li[data-fn="${s.dataset.fn}"]`);
+    if (!li) { li = document.createElement('li'); li.dataset.fn = s.dataset.fn; li.innerHTML = '<br>'; }
+    if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] || null);
+    s.title = li.textContent;
+  });
+  [...ol.children].forEach(li => { if (!refs.some(s => s.dataset.fn === li.dataset.fn)) li.remove(); });
+}
+function setupRich(n) {
+  savedRange = null;
+  const r = $('rich'), rtb = $('rtb');
+  const save = () => { const s = getSelection(); if (s.rangeCount && r.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); };
+  const restoreSel = () => {
+    r.focus();
+    let rg = savedRange;
+    if (!rg) { // no caret yet: put it at the end of the body text, before any footnotes
+      const blocks = [...r.children].filter(c => !c.matches('section.footnotes')), last = blocks[blocks.length - 1] || r;
+      rg = document.createRange(); rg.selectNodeContents(last); rg.collapse(false);
+    }
+    const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+  };
+  const changed = () => { renumberFootnotes(r); n.body = r.innerHTML; touch(n); updateTb(); };
+  function updateTb() {
+    ['bold', 'italic', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList'].forEach(c => { try { rtb.querySelector(`[data-cmd="${c}"]`).setAttribute('aria-pressed', String(document.queryCommandState(c))); } catch (e) {} });
+    let v = ''; try { v = (document.queryCommandValue('formatBlock') || '').toLowerCase(); } catch (e) {}
+    $('rStyle').value = ['h1', 'h2', 'h3', 'pre'].includes(v) ? v : 'p';
+  }
+  document.onselectionchange = () => { if (!document.body.contains(r)) return; const s = getSelection(); if (s.rangeCount && r.contains(s.anchorNode)) { save(); updateTb(); } };
+  rtb.onmousedown = e => { if (e.target.closest('button')) e.preventDefault(); };
+  rtb.onclick = e => {
+    const b = e.target.closest('[data-cmd]'); if (!b) return; const c = b.dataset.cmd;
+    if (c === 'link') { $('linkBox').hidden = false; $('linkIn').focus(); return; }
+    if (c === 'image') { $('imgIn').click(); return; }
+    restoreSel();
+    if (c === 'code') document.execCommand('insertHTML', false, '<code>' + esc(getSelection().toString() || 'code') + '</code>');
+    else if (c === 'quote') document.execCommand('formatBlock', false, 'blockquote');
+    else if (c === 'footnote') {
+      const id = 'f' + Date.now();
+      document.execCommand('insertHTML', false, `<sup class="fnref" data-fn="${id}" contenteditable="false">*</sup>&#8203;`);
+      renumberFootnotes(r);
+      const li = r.querySelector(`li[data-fn="${id}"]`);
+      const rg = document.createRange(); rg.selectNodeContents(li); rg.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+      li.scrollIntoView({ block: 'nearest' });
+    }
+    else document.execCommand(c, false, null);
+    changed();
+  };
+  r.onclick = e => { const s = e.target.closest('sup.fnref'); if (!s) return; const li = r.querySelector(`li[data-fn="${s.dataset.fn}"]`); if (li) { li.scrollIntoView({ block: 'center', behavior: 'smooth' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 900); } };
+  $('rStyle').onchange = e => { restoreSel(); document.execCommand('formatBlock', false, e.target.value); changed(); };
+  $('linkIn').onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); const u = e.target.value.trim(); $('linkBox').hidden = true; e.target.value = ''; restoreSel(); if (u) { document.execCommand('createLink', false, u); changed(); } }
+    if (e.key === 'Escape') { e.stopPropagation(); $('linkBox').hidden = true; restoreSel(); }
+  };
+  $('imgIn').onchange = e => { const f = e.target.files[0]; if (!f) return; restoreSel(); document.execCommand('insertImage', false, URL.createObjectURL(f)); e.target.value = ''; changed(); };
+  r.onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); save(); $('linkBox').hidden = false; $('linkIn').focus(); } };
+  r.oninput = changed;
+  r.ondragstart = e => { e.preventDefault(); promote(n, 'whiteboard'); };
+}
+
+// ---------- board ----------
+function splitCards(n, i) {
+  const s = n.shapes[i], snap = JSON.stringify(n.shapes);
+  const lines = s.text.split('\n').map(l => l.trim()).filter(Boolean);
+  let parts;
+  if (lines.some(l => /^#{1,3} /.test(l))) { parts = []; lines.forEach(l => { if (/^#{1,3} /.test(l) || !parts.length) parts.push([l]); else parts[parts.length - 1].push(l); }); parts = parts.map(p => p.join('\n')); }
+  else parts = lines;
+  parts = parts.map(p => p.replace(/^#{1,3} /, ''));
+  const cards = parts.map((text, k) => ({ text, card: true, x: s.x + (k % 3) * 220, y: s.y + Math.floor(k / 3) * 130 }));
+  n.shapes.splice(i, 1, ...cards);
+  touch(n); open(n.id);
+  toast(`${cards.length} cards`, () => { n.shapes = JSON.parse(snap); touch(n); open(n.id); });
+}
+function dragify(el, shape, note) {
+  el.onpointerdown = e => {
+    if (e.target.closest('.split-btn')) return;
+    const sx = e.clientX - el.offsetLeft, sy = e.clientY - el.offsetTop; el.setPointerCapture(e.pointerId);
+    el.onpointermove = m => { shape.x = m.clientX - sx; shape.y = m.clientY - sy; el.style.left = shape.x + 'px'; el.style.top = shape.y + 'px'; };
+    el.onpointerup = () => { el.onpointermove = null; touch(note || cur()); };
+  };
+}
+
+// ---------- open a note ----------
+function open(id, keepFocus) {
+  $('banner').hidden = true;
+  currentId = id; const n = cur(); const ed = $('editor');
+  $('rtb').innerHTML = n.type === 'rich' ? RTB : '';
+  if (n.type === 'plain') {
+    ed.innerHTML = '<textarea class="plain" id="ta" aria-label="Note"></textarea>';
+    const ta = $('ta'); ta.value = n.body;
+    ta.oninput = () => { n.body = ta.value; if (/^# /m.test(ta.value) && ta.dataset.typed) promote(n, 'rich'); else touch(n); };
+    ta.onkeydown = () => { ta.dataset.typed = '1'; };
+    ta.onpaste = e => {
+      ta.dataset.typed = '';
+      const img = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+      if (img) { e.preventDefault(); const url = URL.createObjectURL(img.getAsFile());
+        n.body = '<p>' + esc(n.body).replace(/\n/g, '<br>') + `</p><img alt="Pasted image" src="${url}">`; n.type = 'rich'; touch(n); open(n.id); toast('Rich text'); }
+    };
+    if (!keepFocus) setTimeout(() => ta.focus(), 0);
+  } else if (n.type === 'rich') {
+    ed.innerHTML = `<div class="rich" id="rich" contenteditable="true" aria-label="Note"></div>`;
+    $('rich').innerHTML = n.body || '<p><br></p>';
+    setupRich(n);
+    if (!keepFocus) setTimeout(() => $('rich').focus(), 0);
+  } else {
+    ed.innerHTML = boardHTML(n, 'board');
+    ed.querySelectorAll('.shape').forEach(el => dragify(el, n.shapes[+el.dataset.i], n));
+    $('board').onclick = e => { const b = e.target.closest('[data-split]'); if (b) splitCards(n, +b.dataset.split); };
+  }
+  renderMeta(); renderList();
+  $('app').classList.add('show-note');
+}
+function boardHTML(n, id) {
+  return `<div class="board"${id ? ` id="${id}"` : ''}>` +
+      (n.drawing ? `<svg class="lines" aria-hidden="true"><line x1="170" y1="70" x2="260" y2="150" stroke="currentColor" stroke-width="2"/><line x1="140" y1="95" x2="120" y2="210" stroke="currentColor" stroke-width="2"/></svg>` : '') +
+      (n.shapes || []).map((s, i) => `<div class="shape${s.img ? ' imgshape' : ''}${s.card ? ' card' : ''}" data-i="${i}" style="left:${s.x}px;top:${s.y}px">${s.img ? `<img alt="" src="${s.img}" draggable="false">` : esc(s.text)}${s.text && s.text.trim().includes('\n') ? `<button class="split-btn" data-split="${i}" title="Split into cards" aria-label="Split into cards">${ICON.scissors}</button>` : ''}</div>`).join('') +
+      `</div>`;
+}
+function newNote() {
+  view = 'inbox'; filterTag = null; query = ''; $('q').value = '';
+  const blank = notes.find(n => n.type === 'plain' && !n.body.trim() && !n.title && !isArchived(n) && !tagged(n));
+  if (blank) { blank.updated = blank.order = Date.now(); open(blank.id); return; }
+  const n = mk(nextId++, 0, 0, { updated: Date.now(), order: Date.now() });
+  notes.push(n); expanded.add('stream'); open(n.id);
+}
+$('fab').onclick = newNote;
+$('backBtn').onclick = () => $('app').classList.remove('show-note');
+$('copyBtn').onclick = async () => {
+  try { await navigator.clipboard.writeText(plainText(cur())); toast('Copied'); }
+  catch (e) { const ta = $('ta'); if (ta) ta.select(); toast('Selected'); }
+};
+$('shareBtn').onclick = () => toast('Share');
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  const editing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+  // undo/redo for organizing; inside a text field the field's own undo wins
+  if (mod && !editing && (k === 'z' || k === 'y')) { e.preventDefault(); const ok = (k === 'y' || e.shiftKey) ? histRedo() : histUndo(); if (ok) toast(k === 'y' || e.shiftKey ? 'Redone' : 'Undone'); return; }
+  if ((mod || e.altKey) && k === 'n') { e.preventDefault(); if (tagSpace) closeTagSpace(); if (!$('triage').hidden) closeTriage(); if (!$('tagCanvas').hidden) closeCanvas(); newNote(); return; } // a new note from anywhere
+  if (mod && k === 's') { e.preventDefault(); if (triEditing != null) triDone(); return; } // Ctrl+S: save and close the note you stepped into from triage
+  if (tagSpace && $('triage').hidden) { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); closeTagSpace(); } return; }
+  if (!$('triage').hidden) { triKey(e); return; }
+  if (!editing && !mod && !e.altKey && k === 't') { e.preventDefault(); openTriage(); return; }
+  if (!$('tagCanvas').hidden) {
+    if (e.key === 'Escape' && !editing) closeCanvas();
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !editing && sel.size) { e.preventDefault(); deleteTags([...sel]); }
+    if ((e.key === 'Enter' || e.key === 'F2') && !editing && sel.size === 1) { e.preventDefault(); startCvRename([...sel][0]); }
+    return;
+  }
+  if ((mod || e.altKey) && k === 'n') { e.preventDefault(); newNote(); }
+  if ((mod || e.altKey) && k === 'e') { e.preventDefault(); cur().trashed ? untrash(cur()) : isArchived(cur()) ? restore(cur()) : archive(cur()); }
+  if ((mod || e.altKey) && k === 'd') { e.preventDefault(); isArchived(cur()) || cur().trashed ? deleteNote(cur()) : archive(cur()); }
+  if (mod && e.key === '\\') { e.preventDefault(); toggleRail(); }
+  if (e.key === 'F2') { e.preventDefault(); startRename(currentId); }
+  if (e.key === 'Escape') { closePops(); $('banner').hidden = true; }
+});
+
+// ---------- tag menu ----------
+const tagPop = $('tagPop'), tweaks = $('tweaks');
+function closePops() { tagPop.hidden = tweaks.hidden = true; }
+function placeBelow(pop, btn) { const r = btn.getBoundingClientRect(); pop.style.top = (r.bottom + 6) + 'px'; pop.style.bottom = 'auto'; pop.style.left = Math.max(8, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8)) + 'px'; }
+function placeAbove(pop, btn) { const r = btn.getBoundingClientRect(); pop.style.top = 'auto'; pop.style.bottom = (innerHeight - r.top + 6) + 'px'; pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px'; }
+let newColor = null;
+// swatch row: palette slots plus a rainbow chip for any color
+const swatchRow = (cur, id) => `<div class="swrow">${TAG_COLORS.map(c => `<button data-c="${c}" style="--c:var(--t-${c})" aria-label="${c}" aria-pressed="${c === cur}"></button>`).join('')}<label class="custom${cur && cur[0] === '#' ? ' on' : ''}" title="Custom"><input type="color" id="${id}" value="${hexOf(cur || 'gray')}" aria-label="Custom color"></label></div>`;
+function renderTagPop() {
+  const n = cur(), arch = isArchived(n);
+  if (!newColor) newColor = nextColor();
+  const opt = (t, lvl) => { const on = n.tags.includes(t.id); return `<button class="opt" data-o="${t.id}" role="menuitemcheckbox" aria-checked="${on}" style="--lvl:${lvl}"><span class="check">${on ? '✓' : ''}</span><span class="tag" style="--c:${col(t.color)}">${esc(t.name)}</span></button>`; };
+  tagPop.innerHTML = `<button class="opt" data-o="@stream" role="menuitemradio" aria-checked="${!n.tags.length}"><span class="check">${n.tags.length ? '' : '✓'}</span><span class="tag">Stream</span></button><div class="sep"></div>` +
+    topTags().map(t => opt(t, 0) + childrenOf(t.id).map(c => opt(c, 1)).join('')).join('') +
+    `<input type="text" id="newTag" placeholder="New tag" aria-label="New tag">
+     ${swatchRow(newColor, 'newTagColor')}
+     <div class="sep"></div>
+     <button class="opt" data-o="@canvas"><span class="check">${ICON.shapes}</span>Edit tags</button>
+     ${n.trashed ? `<button class="opt" data-o="@untrash"><span class="check">${ICON.restore}</span>Back to the Archive</button><button class="opt" data-o="@delete"><span class="check">${ICON.trash}</span>Delete for good</button>`
+       : `<button class="opt" data-o="@archive"><span class="check">${arch ? ICON.restore : ICON.archive}</span>${arch ? 'Restore' : 'Archive'}</button>${arch ? `<button class="opt" data-o="@delete"><span class="check">${ICON.trash}</span>Move to Trash</button>` : ''}`}`;
+}
+$('tagBtn').onclick = e => { e.stopPropagation(); const was = tagPop.hidden; closePops(); if (!was) return; renderTagPop(); tagPop.hidden = false; placeBelow(tagPop, e.currentTarget); };
+tagPop.onclick = e => {
+  e.stopPropagation();
+  const sw = e.target.closest('[data-c]');
+  if (sw) { newColor = sw.dataset.c; tagPop.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', String(b === sw))); tagPop.querySelector('label.custom').classList.remove('on'); return; }
+  const o = e.target.closest('[data-o]'); if (!o) return;
+  const n = cur(), k = o.dataset.o;
+  if (k === '@archive') { closePops(); isArchived(n) ? restore(n) : archive(n); return; }
+  if (k === '@canvas') { closePops(); openCanvas(); return; }
+  if (k === '@delete') { closePops(); deleteNote(n); return; }
+  if (k === '@untrash') { closePops(); untrash(n); return; }
+  record();
+  if (k === '@stream') n.tags = [];
+  else if (n.tags.includes(k)) n.tags = n.tags.filter(x => x !== k);
+  else n.tags.push(k);
+  renderTagPop(); renderMeta(); renderList();
+};
+tagPop.onkeydown = e => {
+  if (e.target.id !== 'newTag' || e.key !== 'Enter') return;
+  const v = e.target.value.trim(); if (!v) return;
+  record();
+  let t = tags.find(t => t.name.toLowerCase() === v.toLowerCase());
+  if (!t) { t = { id: 't' + Date.now(), name: v, color: newColor }; tags.push(t); }
+  const n = cur(); if (!n.tags.includes(t.id)) n.tags.push(t.id);
+  newColor = null;
+  renderTagPop(); renderMeta(); renderList(); $('newTag').focus();
+};
+tagPop.oninput = e => { if (e.target.id !== 'newTagColor') return; newColor = e.target.value; tagPop.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', 'false')); e.target.parentElement.classList.add('on'); };
+$('tagsBtn').onclick = e => { e.stopPropagation(); if (!$('triage').hidden) closeTriage(); openCanvas(); };
+$('tweakBtnM').onclick = e => { e.stopPropagation(); const was = tweaks.hidden; closePops(); if (!was) return; tweaks.hidden = false; placeBelow(tweaks, e.currentTarget); };
+$('tweakBtn').onclick = e => { e.stopPropagation(); const was = tweaks.hidden; closePops(); if (!was) return; tweaks.hidden = false; placeAbove(tweaks, e.currentTarget); };
+tweaks.onclick = e => e.stopPropagation();
+document.addEventListener('click', () => closePops());
+
+// ---------- phone tag editor ----------
+// The canvas is for a big screen. On the phone the Tags tab shows the same bubbles as triage, big enough for a thumb:
+// tap one to edit it in a sheet at the bottom; drag a tag into a group's bubble to file it, or out into open space to unfile it.
+let tpSel = null, tpFresh = null, tpNamed = false;
+const tpLabel = t => t.name ? esc(t.name) : '<i>Unnamed</i>';
+function tpBubble(t, kid) {
+  const kids = childrenOf(t.id), sel = tpSel === t.id ? ' sel' : '';
+  if (!t.group) return `<button class="bub still${kid ? ' kid' : ''}${sel}" data-tp="${t.id}" style="--c:${col(t.color)}"><span data-lbl>${tpLabel(t)}</span></button>`;
+  return `<div class="bub grp still${sel}" data-tp="${t.id}" role="button" tabindex="0" style="--c:${col(t.color)}"><span class="gname" data-lbl>${tpLabel(t)}</span><div class="kids">${kids.map(k => tpBubble(k, true)).join('') }</div></div>`;
+}
+function renderTagPhone() {
+  const el = $('tagPhone'); if (!el || $('tagCanvas').hidden) return;
+  const t = tpSel && tagById(tpSel), groups = tags.filter(g => g.group && (!t || g.id !== t.id));
+  el.innerHTML = `<div class="tp-cloud" id="tpCloud">${topTags().map(x => tpBubble(x)).join('')}<button class="bub new still" data-tp="@new">${ICON.plus}<span>Tag</span></button></div>
+    ${t ? `<div class="tp-sheet">
+      <input id="tpName" value="${esc(t.name)}" placeholder="${t.group ? 'Group name' : 'Tag name'}" aria-label="Name" autocomplete="off" enterkeyhint="done">
+      <div class="tp-sw">${TAG_COLORS.map(c => `<button data-c="${c}" style="--c:var(--t-${c})" aria-label="${c}" aria-pressed="${c === t.color}"></button>`).join('')}</div>
+      ${!t.group && groups.length ? `<div class="tp-row"><span class="lbl">In group</span><div class="tp-chips"><button class="tag" data-par="" aria-pressed="${!t.parent}">None</button>${groups.map(g => `<button class="tag" data-par="${g.id}" style="--c:${col(g.color)}" aria-pressed="${t.parent === g.id}">${esc(g.name || 'Unnamed')}</button>`).join('')}</div></div>` : ''}
+      <div class="tp-acts"><button class="tool tp-del" id="tpDel">${ICON.trash}<span>Delete</span></button><span class="spacer"></span><button class="te-done ts-done" id="tpDone">${ICON.check}<span>Done</span></button></div>
+    </div>` : ''}`;
+  if (!t) return;
+  const inp = $('tpName');
+  if (tpFresh === t.id) setTimeout(() => inp.focus(), 0);
+  inp.oninput = () => { if (!tpNamed && tpFresh !== t.id) record(); tpNamed = true; t.name = inp.value.trim(); el.querySelector(`[data-tp="${t.id}"] [data-lbl]`).innerHTML = tpLabel(t); };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); tpCommit(); } };
+  el.querySelector('.tp-sw').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; record(); t.color = b.dataset.c; if (t.group) childrenOf(t.id).forEach(x => x.color = t.color); renderTagPhone(); renderList(); };
+  el.querySelectorAll('[data-par]').forEach(b => b.onclick = () => { record(); tpMove(t, b.dataset.par || null); });
+  $('tpDel').onclick = () => { const id = t.id; tpSel = tpFresh = null; deleteTags([id]); };
+  $('tpDone').onclick = () => tpCommit();
+}
+function tpMove(t, gid) { t.parent = gid; if (gid) t.color = tagById(gid).color; t.x = t.y = null; renderTagPhone(); renderList(); }
+// leaving the sheet: a brand-new tag left without a name is taken back
+function tpCommit(silent) {
+  if (!tpSel) return;
+  const t = tagById(tpSel);
+  if (t && tpFresh === t.id && !t.name) { applyState(hist.past.pop()); syncHist(); }
+  tpSel = tpFresh = null; tpNamed = false;
+  if (!silent) { renderTagPhone(); renderList(); }
+}
+function tpNew(group) {
+  tpCommit(true); record();
+  const t = { id: (group ? 'g' : 't') + Date.now(), name: '', color: nextColor(), ...(group ? { group: true } : {}) };
+  tags.push(t); tpSel = tpFresh = t.id; syncHist(); renderTagPhone();
+}
+$('tagPhone').onpointerdown = e => {
+  const b = e.target.closest('[data-tp]'); if (!b || e.target.closest('.tp-sheet')) return;
+  if (b.dataset.tp === '@new') return;
+  const t = tagById(b.dataset.tp), x0 = e.clientX, y0 = e.clientY; let moved = false;
+  if (t.group) { e.stopPropagation(); }
+  const move = m => {
+    if (t.group) return; // groups stay put; tags travel
+    if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 8) return;
+    if (!moved) { moved = true; b.classList.add('lifted'); const c = document.createElement('div'); c.id = 'tsChip'; c.className = 'ts-chip'; c.style.setProperty('--c', col(t.color)); c.innerHTML = `<b>${esc(t.name || 'Unnamed')}</b>`; document.body.appendChild(c); }
+    const c = $('tsChip'); c.style.left = m.clientX + 'px'; c.style.top = m.clientY + 'px';
+    let hotG = null; document.querySelectorAll('#tpCloud .bub.grp').forEach(g => { const r = g.getBoundingClientRect(); if (m.clientX > r.left - 8 && m.clientX < r.right + 8 && m.clientY > r.top - 8 && m.clientY < r.bottom + 8) hotG = g; });
+    document.querySelectorAll('#tpCloud .bub.grp').forEach(g => g.classList.toggle('hot', g === hotG));
+    move.target = hotG ? hotG.dataset.tp : null;
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    $('tsChip')?.remove();
+    if (!moved) { const id = b.dataset.tp; if (tpSel === id) tpCommit(); else { tpCommit(true); tpSel = id; renderTagPhone(); } return; }
+    const g = move.target || null;
+    if (g !== (t.parent || null)) { record(); tpMove(t, g); toast(g ? `Filed under ${tagById(g).name}` : 'Out of its group', histUndo); } else renderTagPhone();
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+};
+$('tagPhone').onclick = e => {
+  if (e.target.closest('[data-tp="@new"]')) { tpNew(false); return; }
+  if (e.target.id === 'tpCloud' && tpSel) tpCommit(); // tap on open space closes the sheet
+};
+
+// ---------- tag canvas: groups are boxes, tags are bubbles ----------
+// New things land in empty space; names edit in place; the inspector floats under the selection.
+// Drag a tag into a box to file it, onto another loose tag to group the two; drag on empty canvas to box-select;
+// double-click empty canvas for a new tag there.
+let sel = new Set(), cvEdit = null, cvFresh = null;
+const cv = $('cv');
+const snap10 = v => Math.round(v / 10) * 10;
+const cvPt = ev => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left + cv.scrollLeft, y: ev.clientY - r.top + cv.scrollTop }; };
+function cvRects(skip = []) {
+  const cr = cv.getBoundingClientRect();
+  return [...cv.querySelectorAll('.cv-group, .cv-loose')].filter(el => !skip.includes(el.dataset.g || el.dataset.t))
+    .map(el => { const r = el.getBoundingClientRect(); return { x: r.left - cr.left + cv.scrollLeft, y: r.top - cr.top + cv.scrollTop, w: r.width, h: r.height }; });
+}
+// nearest empty spot to `near` (spiralling out), or else the first empty spot reading left-to-right in view
+function freeSpot(w, h, near, skip) {
+  const rs = cvRects(skip), pad = 18;
+  const free = (x, y) => x >= 10 && y >= 10 && !rs.some(r => x < r.x + r.w + pad && x + w + pad > r.x && y < r.y + r.h + pad && y + h + pad > r.y);
+  if (near) for (let d = 0; d < 1600; d += 20) for (let i = -d; i <= d; i += 20)
+    for (const [x, y] of [[near.x + i, near.y - d], [near.x + i, near.y + d], [near.x - d, near.y + i], [near.x + d, near.y + i]]) if (free(x, y)) return { x: snap10(x), y: snap10(y) };
+  const x0 = cv.scrollLeft + 30, y0 = cv.scrollTop + 30, maxX = Math.max(x0, cv.scrollLeft + cv.clientWidth - w - 30);
+  for (let y = y0; y < y0 + 6000; y += 10) for (let x = x0; x <= maxX; x += 10) if (free(x, y)) return { x, y };
+  return { x: x0, y: y0 };
+}
+const estSize = t => t.group ? { w: 230, h: 70 + Math.ceil(Math.max(1, childrenOf(t.id).length) / 3) * 32 } : { w: Math.max(60, t.name.length * 7.5 + 30), h: 26 };
+function placeUnplaced() {
+  const todo = [...topTags().filter(t => t.group), ...topTags().filter(t => !t.group)].filter(t => t.x == null);
+  todo.forEach(t => { const { w, h } = estSize(t); const p = freeSpot(w, h); t.x = p.x; t.y = p.y; renderCanvas(); });
+  if (todo.length) renderInsp();
+}
+function openCanvas() {
+  closePops(); $('tagCanvas').hidden = false; $('fab').hidden = true;
+  sel = new Set(); cvEdit = cvFresh = null; tpSel = tpFresh = null; renderCanvas(); placeUnplaced(); renderInsp(); renderTagPhone(); syncHist(); syncTabs();
+}
+function closeCanvas() { $('cvNameIn')?.blur(); tpCommit(true); $('tagCanvas').hidden = true; $('fab').hidden = false; renderList(); renderMeta(); syncTabs(); }
+$('cvClose').onclick = $('cvBack').onclick = closeCanvas;
+const cvName = t => cvEdit === t.id ? `<input class="cv-name" id="cvNameIn" value="${esc(t.name)}" size="${Math.max(6, t.name.length + 1)}" aria-label="Name">` : (esc(t.name) || '&nbsp;');
+const cvBubble = (t, loose) => `<span class="tag cv-tag${loose ? ' cv-loose' : ''}${sel.has(t.id) ? ' sel' : ''}" data-t="${t.id}" style="--c:${col(t.color)}${loose ? `;position:absolute;left:${t.x}px;top:${t.y}px` : ''}">${cvName(t)}</span>`;
+function renderCanvas() {
+  cv.innerHTML = topTags().filter(t => t.x != null).map(t => t.group
+    ? `<div class="cv-group${sel.has(t.id) ? ' sel' : ''}" data-g="${t.id}" style="left:${t.x}px;top:${t.y}px;--c:${col(t.color)}"><div class="cv-gh"><span class="sw"></span>${cvName(t)}</div><div class="cv-kids">${childrenOf(t.id).map(c => cvBubble(c, false)).join('')}</div></div>`
+    : cvBubble(t, true)).join('');
+  const inp = $('cvNameIn'); if (inp) wireName(inp);
+}
+function startCvRename(id) { cvEdit = id; renderCanvas(); renderInsp(); }
+function wireName(inp) {
+  const id = cvEdit; inp.focus(); inp.select();
+  inp.oninput = () => { inp.size = Math.max(6, inp.value.length + 1); };
+  inp.onpointerdown = e => e.stopPropagation();
+  const done = save => {
+    if (cvEdit !== id) return; cvEdit = null; inp.onblur = null;
+    const t = tagById(id), v = inp.value.trim();
+    // something created a moment ago and then cancelled (or left unnamed) is taken back entirely
+    if (id === cvFresh && (!save || !v)) { applyState(hist.past.pop()); sel = new Set(); }
+    else if (save && v && v !== t.name) { if (id !== cvFresh) record(); t.name = v; }
+    cvFresh = null; syncHist(); renderCanvas(); renderInsp(); renderList(); renderMeta();
+  };
+  inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+  inp.onblur = () => done(true);
+}
+function positionInsp() {
+  const ins = $('cvInsp'); if (ins.hidden) return;
+  const rs = [...sel].map(id => cv.querySelector(`[data-g="${id}"]`) || cv.querySelector(`[data-t="${id}"]`)).filter(Boolean).map(e => e.getBoundingClientRect());
+  if (!rs.length) { ins.hidden = true; return; }
+  const left = Math.min(...rs.map(r => r.left)), top = Math.min(...rs.map(r => r.top)), bottom = Math.max(...rs.map(r => r.bottom));
+  const w = ins.offsetWidth, h = ins.offsetHeight;
+  let y = bottom + 8; if (y + h > innerHeight - 8) y = top - h - 8;
+  ins.style.left = Math.max(8, Math.min(left, innerWidth - w - 8)) + 'px'; ins.style.top = Math.max(60, y) + 'px';
+}
+cv.onscroll = positionInsp;
+function renderInsp() {
+  const ins = $('cvInsp');
+  if (!sel.size || cvEdit) { ins.hidden = true; return; }
+  ins.hidden = false;
+  if (sel.size > 1) {
+    const loose = [...sel].filter(id => !tagById(id).group);
+    ins.innerHTML = `${loose.length > 1 ? '<button class="tool" id="insGroup">Group them</button>' : ''}<button class="tool" id="insDel">Delete</button>`;
+    $('insDel').onclick = () => deleteTags([...sel]);
+    if ($('insGroup')) $('insGroup').onclick = () => {
+      record();
+      const first = tagById(loose[0]), p = freeSpot(230, 70 + Math.ceil(loose.length / 3) * 32, { x: first.x ?? 40, y: first.y ?? 40 }, loose);
+      const g = { id: 'g' + Date.now(), name: '', color: first.color, group: true, x: p.x, y: p.y };
+      tags.push(g); loose.forEach(id => { const t = tagById(id); t.parent = g.id; t.color = g.color; });
+      sel = new Set([g.id]); cvFresh = g.id; startCvRename(g.id);
+    };
+    positionInsp(); return;
+  }
+  const t = tagById([...sel][0]);
+  ins.innerHTML = `${swatchRow(t.color, 'insColor')}<button class="tool" id="insRen">Rename</button>${t.parent ? '<button class="tool" id="insOut">Ungroup</button>' : ''}<button class="tool" id="insDel">Delete</button>`;
+  let colored = false;
+  const setColor = c => { t.color = c; if (t.group) childrenOf(t.id).forEach(x => x.color = c); renderCanvas(); positionInsp(); renderList(); };
+  ins.querySelector('.swrow').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; record(); setColor(b.dataset.c); renderInsp(); };
+  $('insColor').oninput = e => { if (!colored) { record(); colored = true; } setColor(e.target.value); e.target.parentElement.classList.add('on'); ins.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', 'false')); };
+  $('insRen').onclick = () => startCvRename(t.id);
+  if ($('insOut')) $('insOut').onclick = () => {
+    record(); const g = tagById(t.parent); t.parent = null;
+    const p = freeSpot(estSize(t).w, 26, { x: g.x + 250, y: g.y }); t.x = p.x; t.y = p.y;
+    renderCanvas(); renderInsp(); renderList();
+  };
+  $('insDel').onclick = () => deleteTags([t.id]);
+  positionInsp();
+}
+const hit = (el, ev) => { const r = el.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom; };
+const paintSel = () => { cv.querySelectorAll('.cv-tag').forEach(el => el.classList.toggle('sel', sel.has(el.dataset.t))); cv.querySelectorAll('.cv-group').forEach(el => el.classList.toggle('sel', sel.has(el.dataset.g))); };
+cv.onpointerdown = e => {
+  if (cvEdit) $('cvNameIn')?.blur();
+  const tg = e.target.closest('.cv-tag'), grp = e.target.closest('.cv-group');
+  const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+  if (tg) {
+    e.preventDefault(); const id = tg.dataset.t;
+    if (multi) { sel.has(id) ? sel.delete(id) : sel.add(id); paintSel(); renderInsp(); return; }
+    if (!sel.has(id)) sel = new Set([id]);
+    dragTags(e, [...sel].filter(x => !tagById(x).group)); return;
+  }
+  if (grp) {
+    e.preventDefault(); const id = grp.dataset.g;
+    if (multi) { sel.has(id) ? sel.delete(id) : sel.add(id); paintSel(); renderInsp(); return; }
+    sel = new Set([id]); dragGroup(e, id); return;
+  }
+  if (e.target === cv) marquee(e);
+};
+cv.ondblclick = e => {
+  const tg = e.target.closest('.cv-tag'), grp = e.target.closest('.cv-group');
+  if (tg) startCvRename(tg.dataset.t);
+  else if (grp) startCvRename(grp.dataset.g);
+  else if (e.target === cv) { const p = cvPt(e); cvNew(false, { x: snap10(p.x - 20), y: snap10(p.y - 12) }); }
+};
+function marquee(e) {
+  const base = (e.shiftKey || e.ctrlKey || e.metaKey) ? new Set(sel) : new Set(), p0 = cvPt(e);
+  let box = null;
+  const mv = m => {
+    const p = cvPt(m); if (!box && Math.hypot(p.x - p0.x, p.y - p0.y) < 4) return;
+    if (!box) { box = document.createElement('div'); box.className = 'cv-marquee'; cv.appendChild(box); $('cvInsp').hidden = true; }
+    Object.assign(box.style, { left: Math.min(p.x, p0.x) + 'px', top: Math.min(p.y, p0.y) + 'px', width: Math.abs(p.x - p0.x) + 'px', height: Math.abs(p.y - p0.y) + 'px' });
+    const b = box.getBoundingClientRect(); sel = new Set(base);
+    cv.querySelectorAll('.cv-tag').forEach(el => { const r = el.getBoundingClientRect(); if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) sel.add(el.dataset.t); });
+    cv.querySelectorAll('.cv-group').forEach(el => { const r = el.getBoundingClientRect(); if (r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom) sel.add(el.dataset.g); });
+    paintSel();
+  };
+  const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); if (box) box.remove(); else sel = base; paintSel(); renderInsp(); };
+  document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+}
+function dragTags(e, ids) {
+  const sx = e.clientX, sy = e.clientY; let moved = false, ghost = null;
+  const mv = m => {
+    if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return;
+    if (!moved) {
+      moved = true; $('cvInsp').hidden = true; ghost = document.createElement('div'); ghost.className = 'cv-ghost';
+      ghost.innerHTML = ids.map(id => `<span class="tag" style="--c:${col(tagById(id).color)}">${esc(tagById(id).name)}</span>`).join('');
+      document.body.appendChild(ghost); ids.forEach(id => cv.querySelector(`[data-t="${id}"]`)?.classList.add('lifted'));
+    }
+    ghost.style.left = (m.clientX + 10) + 'px'; ghost.style.top = (m.clientY + 10) + 'px';
+    const g = [...cv.querySelectorAll('.cv-group')].find(x => hit(x, m));
+    cv.querySelectorAll('.cv-group').forEach(x => x.classList.toggle('drop', x === g));
+    cv.querySelectorAll('.cv-loose').forEach(x => x.classList.toggle('drop', !g && !ids.includes(x.dataset.t) && hit(x, m)));
+  };
+  const up = u => {
+    document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up);
+    if (ghost) ghost.remove();
+    if (!moved) { renderCanvas(); renderInsp(); return; }
+    const g = [...cv.querySelectorAll('.cv-group')].find(x => hit(x, u));
+    const onto = !g && [...cv.querySelectorAll('.cv-loose')].find(x => !ids.includes(x.dataset.t) && hit(x, u));
+    record();
+    if (g) {
+      ids.forEach(id => { const t = tagById(id); t.parent = g.dataset.g; t.color = tagById(g.dataset.g).color; });
+      toast('Moved to ' + tagById(g.dataset.g).name, histUndo);
+    } else if (onto) {
+      // tag dropped on a tag: the two become a new group, named right away
+      const tt = tagById(onto.dataset.t), members = [tt.id, ...ids];
+      const p = freeSpot(230, 70 + Math.ceil(members.length / 3) * 32, { x: tt.x, y: tt.y }, members);
+      const ng = { id: 'g' + Date.now(), name: '', color: tt.color, group: true, x: p.x, y: p.y };
+      tags.push(ng); members.forEach(id => { const t = tagById(id); t.parent = ng.id; t.color = ng.color; });
+      sel = new Set([ng.id]); cvFresh = ng.id; startCvRename(ng.id); renderList(); return;
+    } else {
+      const p = cvPt(u);
+      ids.forEach((id, i) => { const t = tagById(id); t.parent = null; t.x = snap10(p.x - 20); t.y = snap10(p.y - 10 + i * 34); });
+    }
+    renderCanvas(); renderInsp(); renderList();
+  };
+  document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+}
+function dragGroup(e, id) {
+  const t = tagById(id), sx = e.clientX - t.x, sy = e.clientY - t.y, el = cv.querySelector(`[data-g="${id}"]`), before = snapState();
+  let moved = false;
+  paintSel(); renderInsp();
+  const mv = m => { if (!moved) $('cvInsp').hidden = true; moved = true; t.x = snap10(Math.max(0, m.clientX - sx)); t.y = snap10(Math.max(0, m.clientY - sy)); el.style.left = t.x + 'px'; el.style.top = t.y + 'px'; };
+  const up = () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); if (moved) record(before); renderCanvas(); renderInsp(); };
+  document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
+}
+function cvNew(group, at) {
+  record();
+  const t = { id: (group ? 'g' : 't') + Date.now(), name: '', color: nextColor(), ...(group ? { group: true } : {}) };
+  const p = freeSpot(group ? 230 : 110, group ? 90 : 26, at);
+  t.x = p.x; t.y = p.y; tags.push(t);
+  sel = new Set([t.id]); cvFresh = t.id; startCvRename(t.id);
+  cv.querySelector(`[data-g="${t.id}"], [data-t="${t.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+$('cvGroup').onclick = () => matchMedia('(max-width: 700px)').matches ? tpNew(true) : cvNew(true);
+$('cvTag').onclick = () => cvNew(false);
+$('cvTidy').onclick = () => { record(); topTags().forEach(t => { t.x = t.y = null; }); sel = new Set(); renderCanvas(); placeUnplaced(); renderInsp(); };
+$('cvUndo').onclick = histUndo;
+$('cvRedo').onclick = histRedo;
+
+// ---------- boot ----------
+$('tweakBtn').innerHTML = ICON.gear;
+$('tweakBtnM').innerHTML = ICON.gear;
+$('tagZone').innerHTML = `${ICON.tag}<span>Tag</span>`;
+$('tagZone').ondragover = e => { if (drag && drag.kind === 'note') { e.preventDefault(); $('tagZone').classList.add('hot'); } };
+$('tagZone').ondragleave = () => $('tagZone').classList.remove('hot');
+$('tagZone').ondrop = e => { e.preventDefault(); const id = drag && drag.id; if (drag) drag.el.classList.remove('dragging'); drag = null; clearDrop(); showZone(false); if (id) openTagSpace(notes.find(x => x.id === id), false, true); };
+$('notesTab').innerHTML = `${ICON.plain}<span>Notes</span>`;
+$('fab').innerHTML = ICON.plus;
+$('railHide').innerHTML = ICON.chevL;
+$('copyBtn').innerHTML = ICON.copy;
+$('shareBtn').innerHTML = ICON.share;
+$('outlineBtn').innerHTML = ICON.outline;
+$('densSeg').children[0].innerHTML = ICON.expanded;
+$('densSeg').children[1].innerHTML = ICON.rows;
+$('railShow').innerHTML = ICON.chevR;
+$('tagsBtn').innerHTML = `${ICON.tag}<span>Tags</span>`;
+$('cvUndo').innerHTML = ICON.undo;
+$('cvRedo').innerHTML = ICON.redo;
+$('cvClose').innerHTML = ICON.x;
+$('triClose').innerHTML = ICON.x;
+$('triUndo').innerHTML = ICON.undo;
+syncHist();
+applyTweaks(); open(1);
+const isPhone = () => matchMedia('(max-width: 700px)').matches;
+if (isPhone()) $('app').classList.remove('show-note');
+// on the phone, anything due takes the screen when the app opens or comes back to the front
+if (isPhone() && dueNotes().length) openTriage();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && isPhone() && dueNotes().length && $('triage').hidden && $('tagCanvas').hidden) openTriage(); });
+</script>
