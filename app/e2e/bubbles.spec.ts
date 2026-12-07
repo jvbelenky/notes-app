@@ -104,6 +104,24 @@ test.describe('tag bubbles', () => {
 		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
 	});
 
+	test('tap mode shows the note at the bottom beside Done, which closes', async ({ page }) => {
+		await open(page, 'tap', [note('n', { tags: ['home'] })]);
+		const foot = page.locator('[data-tagspace] .ts-foot');
+		await expect(foot).toContainText('home');
+		await expect(foot).toContainText('Buy milk');
+		await foot.locator('.ts-note').click();
+		await expect(page.locator('[data-tagspace]')).toBeVisible();
+		await bub(page, 'home').click({ force: true });
+		await expect(foot).toContainText('Stream');
+		await foot.getByRole('button', { name: 'Done' }).click();
+		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
+	});
+
+	test('drag mode has no footer', async ({ page }) => {
+		await open(page, 'drag');
+		await expect(page.locator('[data-tagspace] .ts-foot')).toHaveCount(0);
+	});
+
 	test('Esc and a tap on empty space close', async ({ page }) => {
 		await open(page, 'tap');
 		await page.keyboard.press('Escape');

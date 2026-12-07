@@ -105,7 +105,7 @@
 			app.toggleTag(noteId, id);
 			return;
 		}
-		if (!(e.target as HTMLElement).closest('.naming')) onclose();
+		if (!(e.target as HTMLElement).closest('.naming, .ts-note')) onclose();
 	}
 
 	function focus(el: HTMLInputElement) {
@@ -201,6 +201,20 @@
 			</button>
 		{/if}
 	</div>
+	{#if mode === 'tap' && note}
+		<div class="ts-foot">
+			<div class="ts-note">
+				{#each note.tags as id (id)}
+					{@const t = app.tags.find((x) => x.id === id)}
+					{#if t}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span>{/if}
+				{:else}
+					<span class="tag">Stream</span>
+				{/each}
+				<span class="ts-name">{chipText}</span>
+			</div>
+			<button class="ts-done">{@html ICON.check}<span>Done</span></button>
+		</div>
+	{/if}
 </div>
 {#if chip}
 	<div class="ts-chip" style:left="{chip.x}px" style:top="{chip.y}px" style:--c={chipColor}>
@@ -241,6 +255,51 @@
 		align-content: flex-start;
 		gap: 16px 12px;
 		width: min(560px, 100%);
+	}
+	.ts-foot {
+		margin-top: auto;
+		width: min(560px, 100%);
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.ts-note {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-wrap: wrap;
+		padding: 10px 12px;
+		border-radius: 12px;
+		border: 1px solid var(--line);
+		background: var(--panel);
+		font-size: 13px;
+	}
+	.ts-name {
+		color: var(--muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
+		flex: 1;
+	}
+	.ts-done {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		border: 0;
+		border-radius: 999px;
+		padding: 12px 20px 12px 16px;
+		background: var(--accent);
+		color: var(--accent-fg);
+		font-size: 15px;
+		font-weight: 650;
+		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+	}
+	.ts-done :global(svg.i) {
+		width: 18px;
+		height: 18px;
 	}
 	.drag .ts-cloud {
 		margin-bottom: auto;
