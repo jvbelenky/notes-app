@@ -101,7 +101,7 @@
 		width: 7px;
 		height: 7px;
 		border-radius: 50%;
-		background: var(--accent);
+		background: var(--t-red);
 		flex: none;
 	}
 	.tab:hover,

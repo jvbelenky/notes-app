@@ -98,6 +98,15 @@ test.describe('triage, desktop', () => {
 		await expect(dot).toHaveCount(0);
 		await page.evaluate((n) => (window as any).__seed(n, []), dueNotes(['a']));
 		await expect(dot).toBeVisible();
+		const red = await page.evaluate(() => {
+			const probe = document.createElement('i');
+			probe.style.color = 'var(--t-red)';
+			document.body.append(probe);
+			const c = getComputedStyle(probe).color;
+			probe.remove();
+			return c;
+		});
+		await expect(dot).toHaveCSS('background-color', red);
 	});
 
 	test('buttons in order, each showing its key; no counts or hints', async ({ page }) => {
