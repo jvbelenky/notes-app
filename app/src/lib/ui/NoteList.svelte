@@ -57,7 +57,11 @@
 	const nowNotes = $derived(
 		showNow ? pool.filter((n) => n.triage === 'now').sort(byEdited) : []
 	);
-	const due = $derived(view === 'notes' && !filtering && app.notes.some((n) => isDue(n, tick)));
+	// rechecked on the minute tick and whenever a note changes (a restored note is due at once)
+	const due = $derived.by(() => {
+		const now = Math.max(tick, Date.now());
+		return view === 'notes' && !filtering && app.notes.some((n) => isDue(n, now));
+	});
 
 	const shown = $derived.by(() => {
 		let list = listNotes(app.notes, { place, tagIds });

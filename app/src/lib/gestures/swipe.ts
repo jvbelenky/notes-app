@@ -31,6 +31,9 @@ export type Swipe = {
   dir: string;
 };
 
+// a row snapping back, so a new swipe on it can take over before it settles
+const settling = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+
 let flying = false;
 /** A row is flying off; a new touch waits for it. */
 export const swipeFlying = () => flying;
@@ -38,6 +41,8 @@ export const swipeFlying = () => flying;
 export function startSwipe(el: HTMLElement, id: string): Swipe | null {
   const n = app.notes.find((x) => x.id === id);
   if (!n) return null;
+  clearTimeout(settling.get(el));
+  settling.delete(el);
   return { el, id, acts: rowSwipeActions(n), act: null, over: false, dir: "" };
 }
 
@@ -48,6 +53,7 @@ export function moveSwipe(s: Swipe, dx: number): void {
   const a = (d === "l" ? s.acts.left : s.acts.right) ?? null;
   const str = a ? Math.min(1, Math.abs(dx) / Math.min(REACH, el.offsetWidth * REACH_SHARE)) : 0;
   el.classList.add("swiping");
+  el.classList.remove("settle");
   el.style.setProperty("--sx", (a ? dx : dx / 4) + "px");
   el.style.setProperty("--str", String(str));
   if (a) el.style.setProperty("--fate", `var(--t-${a.color})`);
@@ -84,7 +90,7 @@ export function endSwipe(s: Swipe, commit: boolean): void {
   if (!act) {
     el.classList.remove("go");
     el.style.setProperty("--sx", "0px");
-    setTimeout(() => clear(el), SETTLE_MS);
+    settling.set(el, setTimeout(() => clear(el), SETTLE_MS));
     return;
   }
   flying = true;

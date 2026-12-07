@@ -94,7 +94,6 @@ test.describe('row swipes, phone', () => {
 	});
 
 	test('Archive row: left trashes, right brings it back live and due now; Undo puts it back', async ({ page }) => {
-		await page.clock.install();
 		await seed(page, [note('a', { archived: true })]);
 		await toArchive(page);
 		await swipe(page, 'a', -170);
@@ -114,7 +113,6 @@ test.describe('row swipes, phone', () => {
 		await tabs(page).getByRole('button', { name: 'Notes', exact: true }).click();
 		await expect(row(page, 'a')).toBeVisible();
 		await expect(row(page, 'a')).not.toHaveAttribute('data-now');
-		await page.clock.fastForward(60_000); // the list rechecks what's due once a minute
 		await expect(banner(page)).toBeVisible();
 	});
 

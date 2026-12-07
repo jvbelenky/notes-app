@@ -148,10 +148,13 @@ test.describe('drag and drop, desktop', () => {
 		const r = (await rail(page).boundingBox())!;
 		expect(z.x).toBeGreaterThanOrEqual(r.x);
 		expect(z.x + z.width).toBeLessThanOrEqual(r.x + r.width);
-		await page.mouse.move(z.x + z.width / 2, z.y + z.height / 2, { steps: 10 });
+		// near the zone's edge, clear of its icon and label: entering a child element resets
+		// Chromium's drop operation until that element's dragover answers, which races the drop
+		const at = { x: z.x + 12, y: z.y + z.height / 2 };
+		await page.mouse.move(at.x, at.y, { steps: 10 });
 		await expect(zone(page)).toHaveClass(/hot/);
 		// Chromium answers a drop with the operation from the previous dragover
-		await page.mouse.move(z.x + z.width / 2 + 1, z.y + z.height / 2);
+		await page.mouse.move(at.x + 1, at.y);
 		await page.mouse.up();
 		await expect(space(page)).toBeVisible();
 		await expect(zone(page)).toHaveCount(0);
