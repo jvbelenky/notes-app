@@ -1,0 +1,265 @@
+// Dumb compare-and-swap store of encrypted blobs. Never merges or decrypts.
+
+interface Env {
+  DB: D1Database;
+}
+
+type Kind = 'note' | 'tag';
+type VersionKind = 'auto' | 'conversion' | 'conflict';
+
+interface Row {
+  kind: Kind;
+  id: string;
+  rev: number;
+  seq: number;
+  stamp: number;
+  deleted: boolean;
+  blob: string | null;
+}
+interface Push {
+  kind: Kind;
+  id: string;
+  baseRev: number;
+  stamp: number;
+  deleted: boolean;
+  blob: string | null;
+}
+interface VersionIn {
+  id: string;
+  noteId: string;
+  createdAt: number;
+  kind: VersionKind;
+  blob: string;
+}
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type'
+};
+const DAY = 86_400_000;
+const KEEP_NEWEST = 50;
+const DEFAULT_LIMIT = 500;
+
+class HttpError extends Error {
+  constructor(public status: number) {
+    super(String(status));
+  }
+}
+const bad = () => new HttpError(400);
+
+const str = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : (() => { throw bad(); })());
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : (() => { throw bad(); })());
+const oneOf = <T extends string>(v: unknown, set: readonly T[]): T =>
+  set.includes(v as T) ? (v as T) : (() => { throw bad(); })();
+
+function parsePush(v: any): Push {
+  if (!v || typeof v !== 'object') throw bad();
+  const deleted = v.deleted === true;
+  const blob = deleted ? null : str(v.blob);
+  return {
+    kind: oneOf(v.kind, ['note', 'tag'] as const),
+    id: str(v.id),
+    baseRev: num(v.baseRev),
+    stamp: num(v.stamp),
+    deleted,
+    blob
+  };
+}
+
+function parseVersion(v: any): VersionIn {
+  if (!v || typeof v !== 'object') throw bad();
+  return {
+    id: str(v.id),
+    noteId: str(v.noteId),
+    createdAt: num(v.createdAt),
+    kind: oneOf(v.kind, ['auto', 'conversion', 'conflict'] as const),
+    blob: str(v.blob)
+  };
+}
+
+const toRow = (r: any): Row => ({
+  kind: r.kind,
+  id: r.id,
+  rev: r.rev,
+  seq: r.seq,
+  stamp: r.stamp,
+  deleted: r.deleted === 1,
+  blob: r.blob
+});
+
+async function sha256Hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+async function body(req: Request): Promise<any> {
+  try {
+    return await req.json();
+  } catch {
+    throw bad();
+  }
+}
+
+async function claim(req: Request, db: D1Database): Promise<Response> {
+  const hash = await sha256Hex(str((await body(req)).token));
+  await db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('auth', ?)").bind(hash).run();
+  const stored = await db.prepare("SELECT value FROM meta WHERE key = 'auth'").first<{ value: string }>();
+  return new Response(null, { status: stored?.value === hash ? 204 : 401 });
+}
+
+async function authorized(req: Request, db: D1Database): Promise<boolean> {
+  const m = /^Bearer (.+)$/.exec(req.headers.get('Authorization') ?? '');
+  if (!m) return false;
+  const stored = await db.prepare("SELECT value FROM meta WHERE key = 'auth'").first<{ value: string }>();
+  return !!stored && stored.value === (await sha256Hex(m[1]));
+}
+
+async function pull(url: URL, db: D1Database): Promise<Response> {
+  const since = Number(url.searchParams.get('since') ?? 0);
+  const asked = Number(url.searchParams.get('limit') ?? DEFAULT_LIMIT);
+  if (!Number.isFinite(since) || !Number.isFinite(asked)) throw bad();
+  const limit = Math.min(Math.max(Math.floor(asked), 1), DEFAULT_LIMIT);
+  const { results } = await db
+    .prepare('SELECT * FROM items WHERE seq > ? ORDER BY seq LIMIT ?')
+    .bind(since, limit + 1)
+    .all();
+  const more = results.length > limit;
+  const items = results.slice(0, limit).map(toRow);
+  return json({ items, cursor: items.length ? items[items.length - 1].seq : since, more });
+}
+
+// The swap succeeds only if the row is absent and baseRev is 0, or the row's
+// rev equals baseRev and it is not a tombstone (deletes are final). The same
+// condition guards the seq bump and the write, so they commit together or not at all.
+const COND = `((NOT EXISTS (SELECT 1 FROM items WHERE kind = ?1 AND id = ?2) AND ?3 = 0)
+  OR EXISTS (SELECT 1 FROM items WHERE kind = ?1 AND id = ?2 AND rev = ?3 AND deleted = 0))`;
+
+async function pushOne(db: D1Database, p: Push) {
+  const [bump] = await db.batch([
+    db
+      .prepare(`UPDATE meta SET value = value + 1 WHERE key = 'seq' AND ${COND}`)
+      .bind(p.kind, p.id, p.baseRev),
+    db
+      .prepare(
+        `INSERT INTO items (kind, id, rev, seq, stamp, deleted, blob)
+         SELECT ?1, ?2, ?3 + 1, CAST(value AS INTEGER), ?4, ?5, ?6 FROM meta
+         WHERE key = 'seq' AND ${COND}
+         ON CONFLICT (kind, id) DO UPDATE SET
+           rev = excluded.rev, seq = excluded.seq, stamp = excluded.stamp,
+           deleted = excluded.deleted, blob = excluded.blob`
+      )
+      .bind(p.kind, p.id, p.baseRev, p.stamp, p.deleted ? 1 : 0, p.blob)
+  ]);
+  const row = await db
+    .prepare('SELECT * FROM items WHERE kind = ? AND id = ?')
+    .bind(p.kind, p.id)
+    .first();
+  if (bump.meta.changes !== 1) return { ok: false as const, row: toRow(row) };
+  const r = toRow(row);
+  return { ok: true as const, rev: r.rev, seq: r.seq };
+}
+
+async function pushItems(req: Request, db: D1Database): Promise<Response> {
+  const b = await body(req);
+  if (!Array.isArray(b.items)) throw bad();
+  const items = b.items.map(parsePush);
+  const results = [];
+  for (const p of items) results.push(await pushOne(db, p));
+  return json({ results });
+}
+
+async function putVersions(req: Request, db: D1Database): Promise<Response> {
+  const b = await body(req);
+  if (!Array.isArray(b.versions)) throw bad();
+  const versions: VersionIn[] = b.versions.map(parseVersion);
+  if (versions.length) {
+    await db.batch(
+      versions.map((v) =>
+        db
+          .prepare('INSERT OR IGNORE INTO versions (id, note_id, created_at, kind, dismissed, blob) VALUES (?, ?, ?, ?, 0, ?)')
+          .bind(v.id, v.noteId, v.createdAt, v.kind, v.blob)
+      )
+    );
+    for (const noteId of new Set(versions.map((v) => v.noteId))) await prune(db, noteId);
+  }
+  return new Response(null, { status: 204 });
+}
+
+async function prune(db: D1Database, noteId: string) {
+  await db
+    .prepare(
+      `DELETE FROM versions WHERE note_id = ?1
+         AND created_at < ?2
+         AND NOT (kind = 'conflict' AND dismissed = 0)
+         AND id NOT IN (SELECT id FROM versions WHERE note_id = ?1 ORDER BY created_at DESC LIMIT ?3)`
+    )
+    .bind(noteId, Date.now() - 30 * DAY, KEEP_NEWEST)
+    .run();
+}
+
+async function listVersions(url: URL, db: D1Database): Promise<Response> {
+  const noteId = str(url.searchParams.get('note'));
+  const { results } = await db
+    .prepare('SELECT * FROM versions WHERE note_id = ? ORDER BY created_at DESC')
+    .bind(noteId)
+    .all<any>();
+  return json({
+    versions: results.map((r) => ({
+      id: r.id,
+      noteId: r.note_id,
+      createdAt: r.created_at,
+      kind: r.kind,
+      blob: r.blob,
+      dismissed: r.dismissed === 1
+    }))
+  });
+}
+
+async function dismiss(req: Request, db: D1Database): Promise<Response> {
+  const id = str((await body(req)).id);
+  await db.prepare('UPDATE versions SET dismissed = 1 WHERE id = ?').bind(id).run();
+  return new Response(null, { status: 204 });
+}
+
+async function route(req: Request, db: D1Database): Promise<Response> {
+  const url = new URL(req.url);
+  const key = `${req.method} ${url.pathname}`;
+  if (key === 'POST /v1/claim') return claim(req, db);
+  if (!(await authorized(req, db))) return new Response(null, { status: 401 });
+  switch (key) {
+    case 'GET /v1/pull':
+      return pull(url, db);
+    case 'POST /v1/push':
+      return pushItems(req, db);
+    case 'POST /v1/versions':
+      return putVersions(req, db);
+    case 'GET /v1/versions':
+      return listVersions(url, db);
+    case 'POST /v1/versions/dismiss':
+      return dismiss(req, db);
+  }
+  return new Response(null, { status: 404 });
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    let res: Response;
+    if (req.method === 'OPTIONS') res = new Response(null, { status: 204 });
+    else {
+      try {
+        res = await route(req, env.DB);
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        res = new Response(null, { status: e.status });
+      }
+    }
+    const out = new Response(res.body, res);
+    for (const [k, v] of Object.entries(CORS)) out.headers.set(k, v);
+    return out;
+  }
+};

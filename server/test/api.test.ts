@@ -1,0 +1,125 @@
+import { SELF } from 'cloudflare:test';
+import { describe, expect, it } from 'vitest';
+
+const A = 'aa'.repeat(32);
+const B = 'bb'.repeat(32);
+const DAY = 86_400_000;
+
+function call(method: string, path: string, token: string | null, body?: unknown) {
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  return SELF.fetch(`https://x.test${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+const claim = (t: string) => call('POST', '/v1/claim', null, { token: t });
+const push = async (items: unknown[], t = A) =>
+  (await (await call('POST', '/v1/push', t, { items })).json()) as { results: any[] };
+const pull = async (q = 'since=0', t = A) =>
+  (await (await call('GET', `/v1/pull?${q}`, t)).json()) as { items: any[]; cursor: number; more: boolean };
+const note = (id: string, baseRev: number, extra: object = {}) => ({
+  kind: 'note', id, baseRev, stamp: 1, deleted: false, blob: 'x', ...extra
+});
+const version = (id: string, createdAt: number, kind = 'auto') => ({
+  id, noteId: 'n1', createdAt, kind, blob: 'v'
+});
+const listVersions = async () =>
+  ((await (await call('GET', '/v1/versions?note=n1', A)).json()) as { versions: any[] }).versions;
+
+describe('api', () => {
+  it('claim is first-come', async () => {
+    expect((await claim(A)).status).toBe(204);
+    expect((await claim(A)).status).toBe(204);
+    expect((await claim(B)).status).toBe(401);
+    expect((await call('GET', '/v1/pull?since=0', B)).status).toBe(401);
+    expect((await call('GET', '/v1/pull?since=0', null)).status).toBe(401);
+  });
+
+  it('answers CORS preflight and adds CORS headers', async () => {
+    const pre = await call('OPTIONS', '/v1/push', null);
+    expect(pre.status).toBe(204);
+    expect(pre.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(pre.headers.get('Access-Control-Allow-Headers')).toContain('Authorization');
+    const res = await call('GET', '/v1/pull?since=0', null);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+  });
+
+  it('rejects bad input with 400', async () => {
+    await claim(A);
+    expect((await call('POST', '/v1/push', A, { items: [{ kind: 'bogus', id: 'x' }] })).status).toBe(400);
+    expect((await call('POST', '/v1/push', A, {})).status).toBe(400);
+  });
+
+  it('push new then pull', async () => {
+    await claim(A);
+    const { results } = await push([note('n1', 0)]);
+    expect(results[0]).toMatchObject({ ok: true, rev: 1 });
+    const p = await pull();
+    expect(p.items).toHaveLength(1);
+    expect(p.items[0]).toMatchObject({ kind: 'note', id: 'n1', rev: 1, deleted: false, blob: 'x', stamp: 1 });
+    expect(p.cursor).toBe(p.items[0].seq);
+    expect(p.more).toBe(false);
+  });
+
+  it('stale base rev is refused with the current row', async () => {
+    await claim(A);
+    await push([note('n1', 0)]);
+    const stale = (await push([note('n1', 0)])).results[0];
+    expect(stale.ok).toBe(false);
+    expect(stale.row.rev).toBe(1);
+    expect((await push([note('n1', 1)])).results[0]).toMatchObject({ ok: true, rev: 2 });
+  });
+
+  it('pull pages by cursor', async () => {
+    await claim(A);
+    await push([note('a', 0), note('b', 0), note('c', 0)]);
+    const p1 = await pull('since=0&limit=2');
+    expect(p1.items).toHaveLength(2);
+    expect(p1.more).toBe(true);
+    const p2 = await pull(`since=${p1.cursor}&limit=2`);
+    expect(p2.items).toHaveLength(1);
+    expect(p2.more).toBe(false);
+  });
+
+  it('tombstone keeps no blob, and deletes are final', async () => {
+    await claim(A);
+    await push([note('n1', 0)]);
+    const del = (await push([note('n1', 1, { deleted: true, blob: null })])).results[0];
+    expect(del).toMatchObject({ ok: true, rev: 2 });
+    const row = (await pull()).items[0];
+    expect(row).toMatchObject({ deleted: true, blob: null });
+    const back = (await push([note('n1', row.rev)])).results[0];
+    expect(back.ok).toBe(false);
+    expect(back.row.deleted).toBe(true);
+  });
+
+  it('versions prune', async () => {
+    await claim(A);
+    const old = Date.now() - 60 * DAY;
+    const versions = Array.from({ length: 60 }, (_, i) => version(`a${i}`, old + i));
+    versions.push(version('c1', old - 1000, 'conflict'));
+    expect((await call('POST', '/v1/versions', A, { versions })).status).toBe(204);
+    let list = await listVersions();
+    expect(list).toHaveLength(51);
+    expect(list.filter((v) => v.kind === 'auto')).toHaveLength(50);
+    expect(list.find((v) => v.id === 'c1')).toMatchObject({ dismissed: false, noteId: 'n1' });
+    expect(list[0].createdAt).toBeGreaterThanOrEqual(list[1].createdAt);
+
+    expect((await call('POST', '/v1/versions/dismiss', A, { id: 'c1' })).status).toBe(204);
+    await call('POST', '/v1/versions', A, { versions: [version('a60', old + 100)] });
+    list = await listVersions();
+    expect(list).toHaveLength(50);
+    expect(list.find((v) => v.id === 'c1')).toBeUndefined();
+  });
+
+  it('versions within 30 days are all kept', async () => {
+    await claim(A);
+    const recent = Date.now() - DAY;
+    const versions = Array.from({ length: 60 }, (_, i) => version(`r${i}`, recent + i));
+    await call('POST', '/v1/versions', A, { versions });
+    expect(await listVersions()).toHaveLength(60);
+  });
+});
