@@ -20,7 +20,7 @@ const META_FIELD_SET: Record<MetaField, true> = {
 	snoozeStep: true,
 	conflict: true
 };
-const META_FIELDS = Object.keys(META_FIELD_SET) as MetaField[];
+export const META_FIELDS = Object.keys(META_FIELD_SET) as MetaField[];
 
 type Content = Pick<Note, 'type' | 'title' | 'content'>;
 

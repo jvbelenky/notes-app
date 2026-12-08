@@ -3,6 +3,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { app } from '../state/app.svelte';
 	import { bootApp } from '../db/boot';
+	import { connectTabs } from '../sync/tabs';
 	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { placeOf, isBlank, isDue } from '../model/lifecycle';
 	import { byEdited } from '../model/search';
@@ -49,7 +50,11 @@
 		const flush = () => void app.flush();
 		addEventListener('pagehide', flush);
 		document.addEventListener('visibilitychange', hide);
-		void bootApp(app).then(() => {
+		let offTabs = () => {};
+		let gone = false;
+		void bootApp(app).then((repo) => {
+			if (gone) return;
+			if (repo) offTabs = connectTabs(app, repo);
 			const w = Math.max(180, Math.min(560, app.ui.railWidth));
 			if (w !== app.ui.railWidth) app.setUi('railWidth', w);
 			if (!isPhone()) resume();
@@ -58,6 +63,8 @@
 		});
 		return () => {
 			off();
+			gone = true;
+			offTabs();
 			removeEventListener('pagehide', flush);
 			document.removeEventListener('visibilitychange', hide);
 		};

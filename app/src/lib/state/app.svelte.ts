@@ -66,6 +66,8 @@ export class AppState {
 
 	/** The tag made last: `version` after making it, `depth` of history before. */
 	private addedTag: { id: string; version: number; depth: number } | null = null;
+	/** Called with `note:<id>` / `tag:<id>` after each write lands, except quiet remote ones. */
+	onWrite: ((key: string) => void) | null = null;
 	private batching = false;
 	private batchDepth = 0;
 	private repo: Repo | null = null;
@@ -165,7 +167,12 @@ export class AppState {
 	 * for pushing. A note with a pending save is left alone (its typing stays on screen and is
 	 * pushed once saved). Resolves once written, with the ids of the notes left alone.
 	 */
-	async applyRemote(notes: Note[], tags: (Tag | RemovedTag)[]): Promise<string[]> {
+	async applyRemote(
+		notes: Note[],
+		tags: (Tag | RemovedTag)[],
+		opts: { quiet?: boolean } = {}
+	): Promise<string[]> {
+		const key = (k: string) => (opts.quiet ? undefined : k);
 		const kept: string[] = [];
 		const writes: Promise<void>[] = [];
 		for (const r of notes) {
@@ -177,19 +184,21 @@ export class AppState {
 			if (n) Object.assign(n, structuredClone(r));
 			else this.notes.push(structuredClone(r));
 			const plain = $state.snapshot(this.note(r.id)!);
-			writes.push(this.write((repo) => repo.putNote(plain, { remote: true })));
+			writes.push(this.write((repo) => repo.putNote(plain, { remote: true }), key(`note:${r.id}`)));
 		}
 		for (const r of tags) {
 			const i = this.tags.findIndex((t) => t.id === r.id);
 			if ('deleted' in r) {
 				if (i >= 0) this.tags.splice(i, 1);
-				writes.push(this.write((repo) => repo.deleteTag(r.id, { remote: true })));
+				writes.push(
+					this.write((repo) => repo.deleteTag(r.id, { remote: true }), key(`tag:${r.id}`))
+				);
 				continue;
 			}
 			if (i >= 0) this.tags[i] = structuredClone(r);
 			else this.tags.push(structuredClone(r));
 			const plain = structuredClone(r);
-			writes.push(this.write((repo) => repo.putTag(plain, { remote: true })));
+			writes.push(this.write((repo) => repo.putTag(plain, { remote: true }), key(`tag:${r.id}`)));
 		}
 		await Promise.all(writes);
 		return kept;
@@ -508,31 +517,36 @@ export class AppState {
 			}
 			before.delete(t.id);
 		}
-		for (const id of before.keys()) this.write((r) => r.deleteTag(id));
+		for (const id of before.keys()) this.write((r) => r.deleteTag(id), `tag:${id}`);
 	}
 
 	private saveNote(n: Note): void {
 		const plain = $state.snapshot(n);
-		this.write((r) => r.putNote(plain));
+		this.write((r) => r.putNote(plain), `note:${n.id}`);
 	}
 
 	/** Saves a note after a content edit, which also marks its content for pushing. */
 	private saveContent(n: Note): void {
 		const plain = $state.snapshot(n);
-		this.write((r) => r.putNote(plain, { content: true }));
+		this.write((r) => r.putNote(plain, { content: true }), `note:${n.id}`);
 	}
 
 	private saveTag(t: Tag): void {
 		const plain = $state.snapshot(t);
-		this.write((r) => r.putTag(plain));
+		this.write((r) => r.putTag(plain), `tag:${t.id}`);
 	}
 
 	/** Fire-and-forget write; a failure shows its "Not saved" message. Resolves either way. */
-	private write(op: (r: Repo) => Promise<void>): Promise<void> {
+	private write(op: (r: Repo) => Promise<void>, key?: string): Promise<void> {
 		if (!this.repo) return Promise.resolve();
-		const p = op(this.repo).catch(() => {
-			this.toast = { text: 'Not saved' };
-		});
+		const p = op(this.repo).then(
+			() => {
+				if (key) this.onWrite?.(key);
+			},
+			() => {
+				this.toast = { text: 'Not saved' };
+			}
+		);
 		this.writes.add(p);
 		p.finally(() => this.writes.delete(p));
 		return p;
