@@ -9,7 +9,8 @@ export function contentEdit(
 		...change,
 		editedAt: now,
 		snoozeStep: 0,
-		fieldTimes: { ...n.fieldTimes, snoozeStep: now }
+		// after the stamp it replaces, so a lagging clock cannot lose it
+		fieldTimes: { ...n.fieldTimes, snoozeStep: Math.max(now, (n.fieldTimes.snoozeStep ?? 0) + 1) }
 	};
 }
 

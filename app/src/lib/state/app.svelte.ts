@@ -3,6 +3,7 @@ import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
 import * as life from '../model/lifecycle';
 import * as tagRules from '../model/tags';
+import { META_FIELDS as MERGED_FIELDS, sameSynced } from '../sync/merge';
 import { createHistory, META_KEYS, snapshot, type Snapshot } from './history';
 
 export interface UiState {
@@ -91,6 +92,10 @@ export class AppState {
 	private now: () => number = Date.now;
 	private history = createHistory();
 	private pendingSaves = new Map<string, ReturnType<typeof setTimeout>>();
+	/** Per note, the editedAt of the stored copy this tab's content grew from. */
+	private baseAt = new Map<string, number>();
+	/** Notes with content edits not yet handed to a write. */
+	private unsaved = new Set<string>();
 	private writes = new Set<Promise<void>>();
 	/** Counts writes started, so a reader can tell whether any began while it was reading. */
 	writeSeq = 0;
@@ -122,6 +127,7 @@ export class AppState {
 		const data = await repo.loadAll();
 		this.notes = data.notes;
 		this.tags = data.tags;
+		for (const n of data.notes) this.baseAt.set(n.id, n.editedAt);
 		const ui = { ...DEFAULT_UI } as Record<string, unknown>;
 		for (const k of Object.keys(DEFAULT_UI)) {
 			if (data.ui[k] !== undefined) ui[k] = data.ui[k];
@@ -140,9 +146,11 @@ export class AppState {
 			// a reused blank note is new again: on top of the Stream, untagged, fresh to triage
 			const now = this.now();
 			const fieldTimes = { ...n.fieldTimes };
-			for (const k of META_FIELDS) fieldTimes[k as MetaField] = now;
+			for (const k of META_FIELDS)
+				fieldTimes[k as MetaField] = after(now, fieldTimes[k as MetaField]);
 			Object.assign(n, { ...newNote(n.id, now), fieldTimes }); // resets conflict to null too
 			this.history.forget(n.id);
+			this.unsaved.add(n.id);
 		} else {
 			this.notes.push(newNote(crypto.randomUUID(), this.now()));
 			n = this.notes[this.notes.length - 1];
@@ -164,6 +172,7 @@ export class AppState {
 			}
 		}
 		Object.assign(n, contentEdit(n, change, this.now()));
+		this.unsaved.add(id);
 		clearTimeout(this.pendingSaves.get(id));
 		this.pendingSaves.set(
 			id,
@@ -198,7 +207,11 @@ export class AppState {
 		}
 		this.notes = notes;
 		this.replaceTags(tags);
-		for (const n of this.notes) this.saveNote(n);
+		for (const n of this.notes) {
+			// swapped in whole: written as given, even over a note of the same id
+			this.baseAt.delete(n.id);
+			this.saveNote(n);
+		}
 		if (!this.notes.some((n) => n.id === this.ui.currentId)) this.setUi('currentId', null);
 	}
 
@@ -223,11 +236,13 @@ export class AppState {
 	async applyRemote(
 		notes: Note[],
 		tags: (Tag | RemovedTag)[],
-		opts: { quiet?: boolean } = {}
+		opts: { quiet?: boolean; losers?: Map<string, Version>; mark?: Set<string> } = {}
 	): Promise<string[]> {
 		// quiet: the data came from storage itself, so apply it to memory only
 		const put = (op: (r: Repo) => Promise<void>, k: string) =>
 			opts.quiet ? Promise.resolve() : this.write(op, k, false);
+		// marked: merged into something the server lacks, so stored as to be pushed
+		const remote = (k: string) => !opts.mark?.has(k);
 		const kept: string[] = [];
 		const writes: Promise<void>[] = [];
 		for (const r of notes) {
@@ -238,8 +253,18 @@ export class AppState {
 			const n = this.note(r.id);
 			if (n) Object.assign(n, structuredClone(r));
 			else this.notes.push(structuredClone(r));
+			this.baseAt.set(r.id, r.editedAt);
+			this.unsaved.delete(r.id);
 			const plain = $state.snapshot(this.note(r.id)!);
-			writes.push(put((repo) => repo.putNote(plain, { remote: true }), `note:${r.id}`));
+			// the other side's text goes in with the note, so neither is ever stored alone
+			const version = opts.losers?.get(r.id);
+			writes.push(
+				put(
+					async (repo) =>
+						void (await repo.putNote(plain, { remote: remote(`note:${r.id}`), version })),
+					`note:${r.id}`
+				)
+			);
 		}
 		for (const r of tags) {
 			const i = this.tags.findIndex((t) => t.id === r.id);
@@ -251,10 +276,25 @@ export class AppState {
 			if (i >= 0) this.tags[i] = structuredClone(r);
 			else this.tags.push(structuredClone(r));
 			const plain = structuredClone(r);
-			writes.push(put((repo) => repo.putTag(plain, { remote: true }), `tag:${r.id}`));
+			writes.push(
+				put((repo) => repo.putTag(plain, { remote: remote(`tag:${r.id}`) }), `tag:${r.id}`)
+			);
 		}
 		await Promise.all(writes);
 		return kept;
+	}
+
+	/** For a note mid-typing: its content stays; each metadata field takes the newer side. */
+	takeNewerMeta(other: Note): void {
+		const n = this.note(other.id);
+		if (!n) return;
+		for (const f of MERGED_FIELDS) {
+			if ((other.fieldTimes[f] ?? 0) > (n.fieldTimes[f] ?? 0)) {
+				(n as unknown as Record<string, unknown>)[f] = structuredClone(other[f]);
+				n.fieldTimes[f] = other.fieldTimes[f];
+			}
+		}
+		if (other.deleted) n.deleted = true;
 	}
 
 	// ── versions ──────────────────────────────────────────────────
@@ -598,7 +638,8 @@ export class AppState {
 		const now = this.now();
 		Object.assign(n, p);
 		for (const k of Object.keys(p)) {
-			if (META_FIELDS.has(k)) n.fieldTimes[k as MetaField] = now;
+			if (META_FIELDS.has(k))
+				n.fieldTimes[k as MetaField] = after(now, n.fieldTimes[k as MetaField]);
 		}
 		this.saveNote(n);
 	}
@@ -623,12 +664,13 @@ export class AppState {
 
 	/** Swaps in a new tag list and persists only what changed. */
 	private replaceTags(next: Tag[]): void {
-		const before = new Map($state.snapshot(this.tags).map((t) => [t.id, JSON.stringify(t)]));
+		const before = new Map($state.snapshot(this.tags).map((t) => [t.id, t]));
 		const now = this.now();
 		this.tags = next;
 		for (const t of this.tags) {
-			if (before.get(t.id) !== JSON.stringify(t)) {
-				t.changedAt = now;
+			const old = before.get(t.id);
+			if (!old || JSON.stringify(old) !== JSON.stringify(t)) {
+				t.changedAt = after(now, Math.max(old?.changedAt ?? 0, t.changedAt ?? 0));
 				this.saveTag(t);
 			}
 			before.delete(t.id);
@@ -637,14 +679,47 @@ export class AppState {
 	}
 
 	private saveNote(n: Note): void {
-		const plain = $state.snapshot(n);
-		this.write((r) => r.putNote(plain), `note:${n.id}`);
+		this.saveLocal(n, false);
 	}
 
 	/** Saves a note after a content edit, which also marks its content for pushing. */
 	private saveContent(n: Note): void {
+		this.saveLocal(n, true);
+	}
+
+	/**
+	 * Writes a note changed here over what is stored: if another tab (or its pull) stored other
+	 * content since this tab's copy was read, that text is kept (see overStored), and what
+	 * storage ends up holding comes back into this tab.
+	 */
+	private saveLocal(n: Note, content: boolean): void {
 		const plain = $state.snapshot(n);
-		this.write((r) => r.putNote(plain, { content: true }), `note:${n.id}`);
+		const id = plain.id;
+		// any typing so far goes with this write
+		const edited = this.unsaved.delete(id) || content;
+		const base = this.baseAt.get(id);
+		// an edit (or a first write) is stored as it is: later writes grow from it
+		if (edited || base === undefined) this.baseAt.set(id, plain.editedAt);
+		const over = base === undefined ? undefined : { base, edited, now: this.now() };
+		this.write(async (r) => {
+			const stored = await r.putNote(plain, { content, over });
+			const m = this.note(id);
+			// written as given: nothing more to take in
+			if (!m || sameSynced(stored, plain)) return;
+			// stored content was kept: show it, unless typing here has started since
+			if (
+				stored.editedAt !== plain.editedAt &&
+				m.editedAt === plain.editedAt &&
+				!this.unsaved.has(id)
+			) {
+				m.type = stored.type;
+				m.title = stored.title;
+				m.content = stored.content;
+				m.editedAt = stored.editedAt;
+				this.baseAt.set(id, stored.editedAt);
+			}
+			this.takeNewerMeta(stored);
+		}, `note:${id}`);
 	}
 
 	private saveTag(t: Tag): void {
@@ -676,6 +751,9 @@ export class AppState {
 		return p;
 	}
 }
+
+/** A stamp at `now`, but always after `prev`: an action taken after seeing a change beats it. */
+const after = (now: number, prev: number | undefined) => Math.max(now, (prev ?? 0) + 1);
 
 export const app = new AppState();
 export default app;

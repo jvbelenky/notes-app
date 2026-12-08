@@ -112,11 +112,73 @@ export function mergeNote(
 	}
 	if (loser) {
 		out.conflict = loser.id;
-		out.fieldTimes.conflict = ctx.now;
+		// after both sides' stamps, so a clock that lags cannot lose it
+		out.fieldTimes.conflict =
+			Math.max(ctx.now, local.fieldTimes.conflict ?? 0, remote.fieldTimes.conflict ?? 0) + 1;
 	}
 
 	// A tombstone is sticky and beats any edit.
 	out.deleted = local.deleted || remote.deleted;
+	return { note: out, loser };
+}
+
+/** Whether two copies of a note carry the same synced data (content, metadata, their times). */
+export function sameSynced(a: Note, b: Note): boolean {
+	if (!sameContent(a, b) || a.editedAt !== b.editedAt || !!a.deleted !== !!b.deleted) return false;
+	return META_FIELDS.every(
+		(f) =>
+			key(a[f] ?? null) === key(b[f] ?? null) && (a.fieldTimes[f] ?? 0) === (b.fieldTimes[f] ?? 0)
+	);
+}
+
+/**
+ * A tab's copy of a note, written over what storage holds now. `base` is the editedAt of the
+ * stored copy the tab's content grew from, and `edited` whether the tab changed that content
+ * since. If something else (another tab, or a pull in another tab) stored other content in
+ * between, it is not overwritten: the tab's own edit stays on top and the stored text becomes a
+ * conflict version; with no edit here the stored content stays. Metadata: newer field wins.
+ */
+export function overStored(
+	ours: Note,
+	stored: Note | undefined,
+	base: number,
+	edited: boolean,
+	now: number,
+	newId: () => string = () => crypto.randomUUID()
+): { note: Note; loser: Version | null } {
+	if (!stored || stored.editedAt === base) return { note: ours, loser: null };
+	const out = clone(ours);
+	let loser: Version | null = null;
+	if (!edited) {
+		out.type = stored.type;
+		out.title = stored.title;
+		out.content = stored.content;
+		out.editedAt = stored.editedAt;
+	} else if (!sameContent(ours, stored)) {
+		loser = {
+			id: newId(),
+			noteId: ours.id,
+			createdAt: stored.editedAt,
+			kind: 'conflict',
+			type: stored.type,
+			title: stored.title,
+			content: stored.content,
+			dismissed: false
+		};
+	}
+	for (const f of META_FIELDS) {
+		const st = stored.fieldTimes[f] ?? 0;
+		if (st > (ours.fieldTimes[f] ?? 0)) {
+			setMeta(out, f, stored[f]);
+			out.fieldTimes[f] = st;
+		}
+	}
+	if (loser) {
+		out.conflict = loser.id;
+		out.fieldTimes.conflict =
+			Math.max(now, ours.fieldTimes.conflict ?? 0, stored.fieldTimes.conflict ?? 0) + 1;
+	}
+	out.deleted = ours.deleted || stored.deleted;
 	return { note: out, loser };
 }
 

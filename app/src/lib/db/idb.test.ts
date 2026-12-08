@@ -71,6 +71,41 @@ describe('idb repo', () => {
 		expect((await repo.loadAll()).notes[0].content).toBe('hello');
 	});
 
+	it('steps aside for a newer version opened in another tab', async () => {
+		const name = uniqueName();
+		await openRepo(name);
+		const reload = vi.fn();
+		vi.stubGlobal('location', { reload });
+		const newer = await Promise.race([
+			openDB(name, 3),
+			new Promise<null>((r) => setTimeout(() => r(null), 500))
+		]);
+		vi.unstubAllGlobals();
+		expect(newer).not.toBeNull();
+		expect(reload).toHaveBeenCalledOnce();
+		newer?.close();
+	});
+
+	it('fails rather than waits while an older tab keeps the old version open', async () => {
+		const name = uniqueName();
+		const old = await openDB(name, 1, {
+			upgrade(d) {
+				d.createObjectStore('notes', { keyPath: 'id' });
+				d.createObjectStore('tags', { keyPath: 'id' });
+				d.createObjectStore('ui');
+			}
+		});
+		const opened = await Promise.race([
+			openRepo(name).then(
+				() => 'opened',
+				() => 'failed'
+			),
+			new Promise<string>((r) => setTimeout(() => r('hung'), 500))
+		]);
+		expect(opened).toBe('failed');
+		old.close();
+	});
+
 	it('v1 data survives the upgrade and is all dirty', async () => {
 		const name = uniqueName();
 		const old = await openDB(name, 1, {
@@ -126,6 +161,54 @@ describe.each<[string, () => Promise<Repo>]>([
 		expect(await repo.outbox()).toEqual(['note:n1']);
 		await repo.clearDirty('note:n1', 1000);
 		expect(await repo.outbox()).toEqual([]);
+	});
+
+	it('outbox times never go back, whatever the clock does', async () => {
+		const repo = await open();
+		const now = vi.spyOn(Date, 'now').mockReturnValue(5000);
+		await repo.markDirty('note:a');
+		const started = await repo.stamp();
+		now.mockReturnValue(1000); // the wall clock steps back
+		await repo.markDirty('note:b');
+		await repo.putNote({ ...note, id: 'c' });
+		await repo.putTag(tag);
+		await repo.clearDirty('note:a', started);
+		await repo.clearDirty('note:b', started);
+		await repo.clearDirty('note:c', started);
+		await repo.clearDirty('tag:t1', started);
+		expect((await repo.outbox()).sort()).toEqual(['note:b', 'note:c', 'tag:t1']);
+		now.mockRestore();
+	});
+
+	it('a version given with a note is stored with it', async () => {
+		const repo = await open();
+		const v: Version = {
+			id: 'v1',
+			noteId: 'n1',
+			createdAt: 1,
+			kind: 'conflict',
+			type: 'plain',
+			title: '',
+			content: 'other',
+			dismissed: false
+		};
+		await repo.putNote(note, { remote: true, version: v });
+		expect(await repo.versionsOf('n1')).toEqual([v]);
+		expect(await repo.unpushedVersions()).toEqual([v]);
+	});
+
+	it('a write over other stored text keeps that text as a conflict', async () => {
+		const repo = await open();
+		await repo.putNote({ ...note, content: 'theirs', editedAt: 5 });
+		const stored = await repo.putNote(
+			{ ...note, content: 'mine', editedAt: 9 },
+			{ content: true, over: { base: 2, edited: true, now: 100 } }
+		);
+		expect(stored.content).toBe('mine');
+		const [v] = await repo.versionsOf('n1');
+		expect(v).toMatchObject({ kind: 'conflict', content: 'theirs' });
+		expect(stored.conflict).toBe(v.id);
+		expect(await repo.getNote('n1')).toEqual(stored);
 	});
 
 	it('sync meta defaults, and round-trips a CryptoKey', async () => {

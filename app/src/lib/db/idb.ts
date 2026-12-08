@@ -1,9 +1,17 @@
-import { openDB } from 'idb';
+import { openDB, type IDBPTransaction } from 'idb';
 import type { Note, SyncMeta, Tag, Version } from '../model/types';
+import { overStored } from '../sync/merge';
 
 export interface NoteWriteOpts extends WriteOpts {
 	/** The content changed too: also marks `content:<id>`, in the same transaction. */
 	content?: boolean;
+	/** Stored with the note, in the same transaction (a conflict's other side). */
+	version?: Version;
+	/**
+	 * Written over whatever is stored now (see overStored): `base` is the editedAt of the stored
+	 * copy this one grew from, `edited` whether its content changed since.
+	 */
+	over?: { base: number; edited: boolean; now: number };
 }
 
 export interface WriteOpts {
@@ -19,7 +27,8 @@ export interface Repo {
 	}>;
 	getNote(id: string): Promise<Note | undefined>;
 	getTag(id: string): Promise<Tag | undefined>;
-	putNote(n: Note, opts?: NoteWriteOpts): Promise<void>;
+	/** Resolves with the note as stored (see NoteWriteOpts.over). */
+	putNote(n: Note, opts?: NoteWriteOpts): Promise<Note>;
 	putTag(t: Tag, opts?: WriteOpts): Promise<void>;
 	deleteTag(id: string, opts?: WriteOpts): Promise<void>;
 	putUi(key: string, value: unknown): Promise<void>;
@@ -28,6 +37,11 @@ export interface Repo {
 	markDirty(key: string): Promise<void>;
 	/** Removes the key unless it was marked again after `ifUnchangedSince`. */
 	clearDirty(key: string, ifUnchangedSince: number): Promise<void>;
+	/**
+	 * A time later than every outbox mark made before it and earlier than every one after,
+	 * whatever the wall clock does (marks use the same clock).
+	 */
+	stamp(): Promise<number>;
 	getSync(): Promise<SyncMeta>;
 	putSync(m: SyncMeta): Promise<void>;
 	/**
@@ -78,16 +92,46 @@ export const normTag = (t: Tag): Tag => ({ ...t, changedAt: t.changedAt ?? 0 });
 export const publicVersion = ({ pushed: _pushed, ...v }: StoredVersion): Version => v;
 export const newestFirst = (a: Version, b: Version): number => b.createdAt - a.createdAt;
 
-async function guard(write: () => Promise<unknown>): Promise<void> {
+async function guard<T>(write: () => Promise<T>): Promise<T> {
 	try {
-		await write();
+		return await write();
 	} catch (cause) {
 		throw new Error('Not saved', { cause });
 	}
 }
 
+/** The next outbox time: never behind the last one, so a clock stepping back cannot reorder. */
+export const nextTick = (last: number) => Math.max(Date.now(), last + 1);
+
+const CLOCK = 'clock';
+
+type Tx = IDBPTransaction<any, any, 'readwrite'>;
+
+/** Takes the next outbox time inside `tx` (which covers 'sync' and 'outbox'). */
+async function tick(tx: Tx): Promise<number> {
+	const sync = tx.objectStore('sync');
+	let last = (await sync.get(CLOCK)) as number | undefined;
+	// from before the clock was kept: the outbox holds the latest marks
+	if (last === undefined)
+		last = Math.max(0, ...((await tx.objectStore('outbox').getAll()) as number[]));
+	const at = nextTick(last);
+	await sync.put(at, CLOCK);
+	return at;
+}
+
 export async function openRepo(name = 'notes'): Promise<Repo> {
-	const db = await openDB(name, 2, {
+	let blockedBy: (() => void) | undefined;
+	const blocked = new Promise<never>((_, reject) => {
+		blockedBy = () => reject(new Error('blocked by an older tab'));
+	});
+	const opening = openDB(name, 2, {
+		// an older tab holds the old version open: run from memory rather than wait for it
+		blocked: () => blockedBy?.(),
+		// a newer tab needs this one gone: close and come back as the new version
+		blocking() {
+			db.close();
+			if (typeof location !== 'undefined') location.reload();
+		},
 		async upgrade(d, oldVersion, _new, tx) {
 			if (oldVersion < 1) {
 				d.createObjectStore('notes', { keyPath: 'id' });
@@ -108,6 +152,14 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 			}
 		}
 	});
+	let db: Awaited<typeof opening>;
+	try {
+		db = await Promise.race([opening, blocked]);
+	} catch (e) {
+		// opens once the old tab goes; this page runs from memory by then, so let it go again
+		void opening.then((late) => late.close()).catch(() => {});
+		throw e;
+	}
 	return {
 		async loadAll() {
 			const tx = db.transaction(['notes', 'tags', 'ui']);
@@ -131,32 +183,58 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 		},
 		putNote: (n, opts) =>
 			guard(async () => {
-				const tx = db.transaction(['notes', 'outbox'], 'readwrite');
-				tx.objectStore('notes').put(structuredClone(n));
+				const tx = db.transaction(['notes', 'outbox', 'sync', 'versions'], 'readwrite');
+				const notes = tx.objectStore('notes');
+				let note = n;
+				let version = opts?.version;
+				if (opts?.over) {
+					const stored = await notes.get(n.id);
+					const { base, edited, now } = opts.over;
+					const r = overStored(n, stored && normNote(stored), base, edited, now);
+					note = r.note;
+					version = r.loser ?? version;
+				}
+				await notes.put(structuredClone(note));
+				if (version)
+					await tx.objectStore('versions').put({ ...structuredClone(version), pushed: false });
 				if (!opts?.remote) {
-					const at = Date.now();
-					tx.objectStore('outbox').put(at, `note:${n.id}`);
-					if (opts?.content) tx.objectStore('outbox').put(at, `content:${n.id}`);
+					const at = await tick(tx);
+					await tx.objectStore('outbox').put(at, `note:${n.id}`);
+					if (opts?.content) await tx.objectStore('outbox').put(at, `content:${n.id}`);
 				}
 				await tx.done;
+				return note;
 			}),
 		putTag: (t, opts) =>
 			guard(async () => {
-				const tx = db.transaction(['tags', 'outbox'], 'readwrite');
-				tx.objectStore('tags').put(structuredClone(t));
-				if (!opts?.remote) tx.objectStore('outbox').put(Date.now(), `tag:${t.id}`);
+				const tx = db.transaction(['tags', 'outbox', 'sync'], 'readwrite');
+				await tx.objectStore('tags').put(structuredClone(t));
+				if (!opts?.remote) await tx.objectStore('outbox').put(await tick(tx), `tag:${t.id}`);
 				await tx.done;
 			}),
 		deleteTag: (id, opts) =>
 			guard(async () => {
-				const tx = db.transaction(['tags', 'outbox'], 'readwrite');
-				tx.objectStore('tags').delete(id);
-				if (!opts?.remote) tx.objectStore('outbox').put(Date.now(), `tag:${id}`);
+				const tx = db.transaction(['tags', 'outbox', 'sync'], 'readwrite');
+				await tx.objectStore('tags').delete(id);
+				if (!opts?.remote) await tx.objectStore('outbox').put(await tick(tx), `tag:${id}`);
 				await tx.done;
 			}),
-		putUi: (key, value) => guard(() => db.put('ui', structuredClone(value), key)),
+		putUi: (key, value) =>
+			guard(async () => void (await db.put('ui', structuredClone(value), key))),
 		outbox: async () => (await db.getAllKeys('outbox')).map(String),
-		markDirty: (key) => guard(() => db.put('outbox', Date.now(), key)),
+		markDirty: (key) =>
+			guard(async () => {
+				const tx = db.transaction(['outbox', 'sync'], 'readwrite');
+				await tx.objectStore('outbox').put(await tick(tx), key);
+				await tx.done;
+			}),
+		stamp: () =>
+			guard(async () => {
+				const tx = db.transaction(['outbox', 'sync'], 'readwrite');
+				const at = await tick(tx);
+				await tx.done;
+				return at;
+			}),
 		async clearDirty(key, ifUnchangedSince) {
 			const tx = db.transaction('outbox', 'readwrite');
 			const at = await tx.store.get(key);
@@ -166,7 +244,7 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 		async getSync() {
 			return copySync({ ...defaultSync(), ...(await db.get('sync', 'meta')) });
 		},
-		putSync: (m) => guard(() => db.put('sync', copySync(m), 'meta')),
+		putSync: (m) => guard(async () => void (await db.put('sync', copySync(m), 'meta'))),
 		async saveProgress(p, token) {
 			let saved = false;
 			await guard(async () => {
@@ -180,7 +258,8 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 			});
 			return saved;
 		},
-		putVersion: (v) => guard(() => db.put('versions', { ...structuredClone(v), pushed: false })),
+		putVersion: (v) =>
+			guard(async () => void (await db.put('versions', { ...structuredClone(v), pushed: false }))),
 		async versionsOf(noteId) {
 			const all: StoredVersion[] = await db.getAllFromIndex('versions', 'noteId', noteId);
 			return all.map(publicVersion).sort(newestFirst);

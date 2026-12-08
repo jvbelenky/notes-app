@@ -1,7 +1,5 @@
 import type { Repo } from '../db/idb';
 import type { AppState } from '../state/app.svelte';
-import type { Note } from '../model/types';
-import { META_FIELDS } from './merge';
 
 /**
  * Keeps tabs of one browser in step: tells the others after each write lands, and reloads
@@ -42,21 +40,9 @@ async function reload(app: AppState, repo: Repo, key: string): Promise<void> {
 		const note = await read(() => repo.getNote(id));
 		if (!note) return;
 		const kept = await app.applyRemote([note], [], { quiet: true });
-		if (kept.includes(id)) takeNewerMeta(app, note);
+		// mid-typing: the typing stays, and its save keeps this note's text if it differs
+		if (kept.includes(id)) app.takeNewerMeta(note);
 	}
-}
-
-/** For a note mid-typing: its content stays; each metadata field takes the newer side. */
-function takeNewerMeta(app: AppState, remote: Note): void {
-	const n = app.notes.find((x) => x.id === remote.id);
-	if (!n) return;
-	for (const f of META_FIELDS) {
-		if ((remote.fieldTimes[f] ?? 0) > (n.fieldTimes[f] ?? 0)) {
-			(n as unknown as Record<string, unknown>)[f] = structuredClone(remote[f]);
-			n.fieldTimes[f] = remote.fieldTimes[f];
-		}
-	}
-	if (remote.deleted) n.deleted = true;
 }
 
 /** Runs the sync engine in one tab only: the one that holds the lock, for the page's life. */

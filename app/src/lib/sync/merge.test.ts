@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note, Tag } from '../model/types';
-import { mergeNote, mergeTag } from './merge';
+import { mergeNote, mergeTag, overStored, sameSynced } from './merge';
 
 function note(over: Partial<Note> = {}): Note {
 	return {
@@ -88,7 +88,14 @@ describe('mergeNote', () => {
 			dismissed: false
 		});
 		expect(m.conflict).toBe('v1');
-		expect(m.fieldTimes.conflict).toBe(1000);
+		expect(m.fieldTimes.conflict).toBe(1001);
+	});
+
+	it("the conflict stamp is after both sides' stamps, whatever the clock", () => {
+		const local = note({ content: 'lc', editedAt: 15, fieldTimes: { conflict: 5000 } });
+		const remote = note({ content: 'rc', editedAt: 20, fieldTimes: { conflict: 7000 } });
+		const { note: m } = mergeNote(local, remote, ctx({ localContentDirty: true }));
+		expect(m.fieldTimes.conflict).toBe(7001);
 	});
 
 	it('local newer: remote becomes the loser', () => {
@@ -193,6 +200,64 @@ describe('mergeNote', () => {
 		expect(res.note).not.toBe(local);
 		expect(res.note.tags).not.toBe(remote.tags);
 		expect(res.note.fieldTimes).not.toBe(remote.fieldTimes);
+	});
+});
+
+describe('overStored', () => {
+	const id = () => 'v9';
+	it('nothing stored in between: written as it is', () => {
+		const ours = note({ content: 'mine', editedAt: 20 });
+		expect(overStored(ours, note({ editedAt: 10 }), 10, true, 1000, id)).toEqual({
+			note: ours,
+			loser: null
+		});
+	});
+
+	it('an edit over other stored text keeps both: ours on top, theirs a conflict', () => {
+		const ours = note({ content: 'mine', editedAt: 20 });
+		const stored = note({ content: 'theirs', editedAt: 15, fieldTimes: { conflict: 3000 } });
+		const { note: n, loser } = overStored(ours, stored, 10, true, 1000, id);
+		expect(n.content).toBe('mine');
+		expect(n.editedAt).toBe(20);
+		expect(n.conflict).toBe('v9');
+		expect(n.fieldTimes.conflict).toBe(3001);
+		expect(loser).toMatchObject({ id: 'v9', kind: 'conflict', content: 'theirs', createdAt: 15 });
+	});
+
+	it('no edit here: the stored content stays; metadata takes the newer side', () => {
+		const ours = note({ archived: true, fieldTimes: { archived: 50 }, triage: 'now' });
+		const stored = note({
+			content: 'theirs',
+			editedAt: 15,
+			triage: 'on',
+			fieldTimes: { triage: 60 },
+			deleted: true
+		});
+		const { note: n, loser } = overStored(ours, stored, 10, false, 1000, id);
+		expect(loser).toBe(null);
+		expect([n.content, n.editedAt, n.archived, n.triage, n.deleted]).toEqual([
+			'theirs',
+			15,
+			true,
+			'on',
+			true
+		]);
+	});
+
+	it('same text both sides: no conflict', () => {
+		const ours = note({ content: 'same', editedAt: 20 });
+		const { loser } = overStored(ours, note({ content: 'same', editedAt: 15 }), 10, true, 1, id);
+		expect(loser).toBe(null);
+	});
+});
+
+describe('sameSynced', () => {
+	it('tells content, metadata and their times apart, not a missing time from 0', () => {
+		const a = note({ fieldTimes: { tags: 0 } });
+		expect(sameSynced(a, note())).toBe(true);
+		expect(sameSynced(a, note({ archived: true }))).toBe(false);
+		expect(sameSynced(a, note({ fieldTimes: { tags: 1 } }))).toBe(false);
+		expect(sameSynced(a, note({ editedAt: 11 }))).toBe(false);
 	});
 });
 

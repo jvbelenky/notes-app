@@ -1,8 +1,12 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppState } from '../state/app.svelte';
-import { openRepo } from '../db/idb';
+import { defaultSync, openRepo } from '../db/idb';
+import { memoryRepo } from '../db/memory';
 import { connectTabs, syncLeader } from './tabs';
+import { createEngine } from './engine';
+import { fakeServer } from './fakeServer';
+import { open } from './crypto';
 
 /** Same-name channels hear each other, like tabs of one origin (not themselves). */
 class FakeChannel {
@@ -134,12 +138,122 @@ describe('connectTabs', () => {
 		off();
 	});
 
+	it("organising a note before hearing of another tab's edit keeps that edit", async () => {
+		const name = `tabs-test-${++db}`;
+		const repoA = await openRepo(name);
+		const repoB = await openRepo(name);
+		const a = new AppState();
+		const b = new AppState();
+		await a.init(repoA);
+		const n = a.createNote();
+		a.editContent(n.id, { content: 'base' });
+		await a.flush();
+		await b.init(repoB);
+		// no channel yet: B has not heard of A's edit when it archives
+		await new Promise((r) => setTimeout(r, 2));
+		a.editContent(n.id, { content: 'from A' });
+		await a.flush();
+		b.answer(n.id, 'letGo');
+		await b.flush();
+		expect(await repoB.getNote(n.id)).toMatchObject({ content: 'from A', archived: true });
+		expect(b.notes.find((x) => x.id === n.id)?.content).toBe('from A');
+		expect(await repoB.versionsOf(n.id)).toEqual([]);
+	});
+
 	it('is a no-op without BroadcastChannel', async () => {
 		vi.stubGlobal('BroadcastChannel', undefined);
 		const repo = await openRepo(`tabs-test-${++db}`);
 		const app = new AppState();
 		await app.init(repo);
 		expect(() => connectTabs(app, repo)()).not.toThrow();
+	});
+});
+
+describe('tabs with sync', () => {
+	it("typing in a tab that does not sync keeps the other device's edit as a conflict", async () => {
+		let t = 1_000_000;
+		const clock = () => t;
+		const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+			'encrypt',
+			'decrypt'
+		]);
+		const server = fakeServer();
+		await server.connect('tok').claim('tok');
+		const meta = { ...defaultSync(), token: 'tok', key, state: 'on' as const };
+		const pause = () => new Promise((r) => setTimeout(r, 2));
+
+		// this browser: tabs A (runs the engine) and B, on one IndexedDB
+		const name = `tabs-test-${++db}`;
+		const repoA = await openRepo(name);
+		const repoB = await openRepo(name);
+		await repoA.putSync(meta);
+		const a = new AppState();
+		const b = new AppState();
+		await a.init(repoA, clock);
+		await b.init(repoB, clock);
+		const off = [connectTabs(a, repoA), connectTabs(b, repoB)];
+		const engineA = createEngine({
+			repo: repoA,
+			transport: server.connect('tok'),
+			key,
+			token: 'tok',
+			app: a,
+			now: clock
+		});
+		// a phone
+		const phoneRepo = memoryRepo();
+		await phoneRepo.putSync(meta);
+		const phone = new AppState();
+		await phone.init(phoneRepo, clock);
+		const enginePhone = createEngine({
+			repo: phoneRepo,
+			transport: server.connect('tok'),
+			key,
+			token: 'tok',
+			app: phone,
+			now: clock
+		});
+
+		const n = a.createNote();
+		a.editContent(n.id, { content: 'base' });
+		await a.flush();
+		await pause();
+		await engineA.run();
+		await enginePhone.run();
+		await settle();
+		expect(b.notes.find((x) => x.id === n.id)?.content).toBe('base');
+
+		t += 1000;
+		phone.editContent(n.id, { content: 'from phone' });
+		await phone.flush();
+		await pause();
+		await enginePhone.run();
+
+		t += 1000;
+		b.editContent(n.id, { content: 'base + desk' }); // pending save in B
+		await pause();
+		await engineA.run(); // pulls the phone's edit and writes it
+		await settle();
+		await b.flush();
+		await settle();
+		await pause();
+		await engineA.run();
+		await enginePhone.run();
+		await settle();
+
+		// the desk's typing is on top everywhere; the phone's text survives as a conflict
+		const vs = server.versionsOf(n.id);
+		expect(vs).toHaveLength(1);
+		expect(vs[0].kind).toBe('conflict');
+		expect((await open<{ content: string }>(key, 'version', vs[0].id, vs[0].blob)).content).toBe(
+			'from phone'
+		);
+		for (const app of [a, b, phone]) {
+			const x = app.notes.find((y) => y.id === n.id)!;
+			expect(x.content).toBe('base + desk');
+			expect(x.conflict).toBe(vs[0].id);
+		}
+		off.forEach((f) => f());
 	});
 });
 

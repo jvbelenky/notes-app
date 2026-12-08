@@ -495,6 +495,23 @@ describe('AppState', () => {
 		expect(stored?.changedAt).toBe(t);
 	});
 
+	it('a stamp is always after the one it replaces, even from a clock behind it', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		const tag = app.addTag({ name: 'x' });
+		await app.flush();
+		// seen from a device whose clock runs ahead
+		await app.applyRemote(
+			[{ ...app.noteSnapshot(n.id)!, archived: true, fieldTimes: { archived: t + 60_000 } }],
+			[{ ...app.tagSnapshot(tag.id)!, name: 'y', changedAt: t + 60_000 }]
+		);
+		t += 1000;
+		app.answer(n.id, 'restore');
+		app.renameTag(tag.id, 'z');
+		expect(app.notes[0].fieldTimes.archived).toBe(t + 59_001);
+		expect(app.tags[0].changedAt).toBe(t + 59_001);
+	});
+
 	it('deleting a tag leaves a dirty key for it', async () => {
 		const repo = await freshRepo();
 		const app = await setup(repo);

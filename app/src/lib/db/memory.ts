@@ -1,9 +1,11 @@
 import type { Note, SyncMeta, Tag } from '../model/types';
+import { overStored } from '../sync/merge';
 import {
 	copySync,
 	defaultSync,
 	withProgress,
 	newestFirst,
+	nextTick,
 	normNote,
 	normTag,
 	publicVersion,
@@ -21,6 +23,8 @@ export function memoryRepo(): Repo {
 	const byKey = <T>(m: Map<string, T>): T[] =>
 		[...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v);
 	let sync: SyncMeta = defaultSync();
+	let last = 0;
+	const tick = () => (last = nextTick(last));
 	return {
 		async loadAll() {
 			return {
@@ -38,20 +42,31 @@ export function memoryRepo(): Repo {
 			return t && normTag(structuredClone(t));
 		},
 		async putNote(n, opts) {
-			notes.set(n.id, structuredClone(n));
+			let note = n;
+			let version = opts?.version;
+			if (opts?.over) {
+				const stored = notes.get(n.id);
+				const { base, edited, now } = opts.over;
+				const r = overStored(n, stored && normNote(stored), base, edited, now);
+				note = r.note;
+				version = r.loser ?? version;
+			}
+			notes.set(n.id, structuredClone(note));
+			if (version) versions.set(version.id, { ...structuredClone(version), pushed: false });
 			if (!opts?.remote) {
-				const at = Date.now();
+				const at = tick();
 				outbox.set(`note:${n.id}`, at);
 				if (opts?.content) outbox.set(`content:${n.id}`, at);
 			}
+			return structuredClone(note);
 		},
 		async putTag(t, opts) {
 			tags.set(t.id, structuredClone(t));
-			if (!opts?.remote) outbox.set(`tag:${t.id}`, Date.now());
+			if (!opts?.remote) outbox.set(`tag:${t.id}`, tick());
 		},
 		async deleteTag(id, opts) {
 			tags.delete(id);
-			if (!opts?.remote) outbox.set(`tag:${id}`, Date.now());
+			if (!opts?.remote) outbox.set(`tag:${id}`, tick());
 		},
 		async putUi(key, value) {
 			ui.set(key, structuredClone(value));
@@ -60,7 +75,10 @@ export function memoryRepo(): Repo {
 			return [...outbox.keys()].sort();
 		},
 		async markDirty(key) {
-			outbox.set(key, Date.now());
+			outbox.set(key, tick());
+		},
+		async stamp() {
+			return tick();
 		},
 		async clearDirty(key, ifUnchangedSince) {
 			const at = outbox.get(key);
