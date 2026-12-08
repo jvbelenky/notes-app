@@ -145,8 +145,9 @@ async function pull(url: URL, db: D1Database): Promise<Response> {
 const COND = `(NOT EXISTS (SELECT 1 FROM items WHERE kind = ?1 AND id = ?2)
   OR EXISTS (SELECT 1 FROM items WHERE kind = ?1 AND id = ?2 AND rev = ?3 AND deleted = 0))`;
 
-async function pushOne(db: D1Database, p: Push) {
-  const [bump] = await db.batch([
+/** The statements for one item: bump seq and write, then read back the row as it now is. */
+function pushStatements(db: D1Database, p: Push): D1PreparedStatement[] {
+  return [
     db
       .prepare(`UPDATE meta SET value = value + 1 WHERE key = 'seq' AND ${COND}`)
       .bind(p.kind, p.id, p.baseRev),
@@ -159,23 +160,32 @@ async function pushOne(db: D1Database, p: Push) {
            rev = excluded.rev, seq = excluded.seq, stamp = excluded.stamp,
            deleted = excluded.deleted, blob = excluded.blob`
       )
-      .bind(p.kind, p.id, p.baseRev, p.stamp, p.deleted ? 1 : 0, p.blob)
-  ]);
-  const row = await db
-    .prepare('SELECT * FROM items WHERE kind = ? AND id = ?')
-    .bind(p.kind, p.id)
-    .first();
-  if (bump.meta.changes !== 1) return { ok: false as const, row: toRow(row) };
-  const r = toRow(row);
-  return { ok: true as const, rev: r.rev, seq: r.seq };
+      .bind(p.kind, p.id, p.baseRev, p.stamp, p.deleted ? 1 : 0, p.blob),
+    db.prepare('SELECT * FROM items WHERE kind = ? AND id = ?').bind(p.kind, p.id)
+  ];
 }
 
+// D1 rows top out at 2 MB; the rest of a row is small.
+const MAX_BLOB = 1_900_000;
+
+// The whole push is one batch: one query against the per-request limit (50 on the Free plan),
+// however many items it carries. An item too large for a row is answered on its own.
 async function pushItems(req: Request, db: D1Database): Promise<Response> {
   const b = await body(req);
   if (!Array.isArray(b.items)) throw bad();
-  const items = b.items.map(parsePush);
-  const results = [];
-  for (const p of items) results.push(await pushOne(db, p));
+  const items: Push[] = b.items.map(parsePush);
+  const fits = items.filter((p) => p.blob.length <= MAX_BLOB);
+  const out = fits.length ? await db.batch(fits.flatMap((p) => pushStatements(db, p))) : [];
+  let i = 0;
+  const results = items.map((p) => {
+    if (p.blob.length > MAX_BLOB) return { ok: false as const, error: 'too-large' as const };
+    const [bump, , read] = out.slice(3 * i, 3 * i + 3);
+    i++;
+    const row = toRow(read.results[0]);
+    return bump.meta.changes === 1
+      ? { ok: true as const, rev: row.rev, seq: row.seq }
+      : { ok: false as const, row };
+  });
   return json({ results });
 }
 

@@ -1,5 +1,6 @@
-import { SELF } from 'cloudflare:test';
+import { SELF, env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import worker from '../src/index';
 
 const A = 'aa'.repeat(32);
 const B = 'bb'.repeat(32);
@@ -116,6 +117,60 @@ describe('api', () => {
     const back = (await push([note('n1', row.rev)])).results[0];
     expect(back.ok).toBe(false);
     expect(back.row.deleted).toBe(true);
+  });
+
+  it('a 60-item push is answered whole, within the Free plan\'s 50 queries', async () => {
+    await claim(A);
+    // counts queries as D1 does: each statement run alone is one, a batch is one
+    let queries = 0;
+    const counted = (s: D1PreparedStatement): D1PreparedStatement =>
+      new Proxy(s, {
+        get(t, k) {
+          const v = Reflect.get(t, k);
+          if (k === 'bind') return (...a: unknown[]) => counted(v.apply(t, a));
+          if (['first', 'run', 'all', 'raw'].includes(k as string)) {
+            return (...a: unknown[]) => (queries++, v.apply(t, a));
+          }
+          return typeof v === 'function' ? v.bind(t) : v;
+        }
+      });
+    const db = new Proxy(env.DB, {
+      get(t, k) {
+        if (k === 'prepare') return (q: string) => counted(t.prepare(q));
+        if (k === 'batch') return (b: D1PreparedStatement[]) => (queries++, t.batch(b));
+        const v = Reflect.get(t, k);
+        return typeof v === 'function' ? v.bind(t) : v;
+      }
+    });
+    const items = Array.from({ length: 60 }, (_, i) => note(`n${i}`, 0));
+    const res = await worker.fetch(
+      new Request('https://x.test/v1/push', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${A}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items })
+      }),
+      { DB: db }
+    );
+    expect(res.status).toBe(200);
+    expect(queries).toBeLessThanOrEqual(50);
+    const { results } = (await res.json()) as { results: any[] };
+    expect(results).toHaveLength(60);
+    expect(results.every((r) => r.ok && r.rev === 1)).toBe(true);
+    expect(new Set(results.map((r) => r.seq)).size).toBe(60);
+    // again, all refused with their rows
+    const again = (await push(items)).results;
+    expect(again.every((r) => !r.ok && r.row.rev === 1)).toBe(true);
+    expect((await pull('since=0&limit=500')).items).toHaveLength(60);
+  });
+
+  it('an item too large for a row is answered too-large; the rest go in', async () => {
+    await claim(A);
+    const big = note('big', 0, { blob: 'x'.repeat(2_000_001) });
+    const { results } = await push([note('a', 0), big, note('b', 0)]);
+    expect(results[0]).toMatchObject({ ok: true, rev: 1 });
+    expect(results[1]).toEqual({ ok: false, error: 'too-large' });
+    expect(results[2]).toMatchObject({ ok: true, rev: 1 });
+    expect((await pull()).items.map((r) => r.id)).toEqual(['a', 'b']);
   });
 
   it('versions prune', async () => {
