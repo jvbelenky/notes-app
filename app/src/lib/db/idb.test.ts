@@ -210,6 +210,30 @@ describe.each<[string, () => Promise<Repo>]>([
 		expect(await repo.getNote('n1')).toEqual(stored);
 	});
 
+	it('a remote write over other stored text keeps it, and marks the note to push', async () => {
+		const repo = await open();
+		await repo.putNote({ ...note, content: 'tab', editedAt: 5 });
+		await repo.clearDirty('note:n1', Infinity);
+		await repo.clearDirty('content:n1', Infinity);
+		const stored = await repo.putNote(
+			{ ...note, content: 'server', editedAt: 9 },
+			{ remote: true, over: { base: 2, edited: true, now: 100 } }
+		);
+		expect(stored.content).toBe('server');
+		expect((await repo.versionsOf('n1'))[0]).toMatchObject({ kind: 'conflict', content: 'tab' });
+		expect(await repo.outbox()).toEqual(['note:n1']);
+	});
+
+	it('a remote write over what it read stays unmarked', async () => {
+		const repo = await open();
+		await repo.putNote({ ...note, editedAt: 2 }, { remote: true });
+		await repo.putNote(
+			{ ...note, content: 'server', editedAt: 9 },
+			{ remote: true, over: { base: 2, edited: true, now: 100 } }
+		);
+		expect(await repo.outbox()).toEqual([]);
+	});
+
 	it('sync meta defaults, and round-trips a CryptoKey', async () => {
 		const repo = await open();
 		expect(await repo.getSync()).toEqual({

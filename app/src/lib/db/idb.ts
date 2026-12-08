@@ -192,6 +192,8 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 					if (r.note !== n) {
 						note = r.note;
 						void notes.put(structuredClone(note));
+						// no longer what the server sent: it must go up
+						if (opts.remote) void tx.objectStore('outbox').put(newMark(), `note:${n.id}`);
 					}
 					if (r.loser) void versions.put({ ...structuredClone(r.loser), pushed: false });
 				}

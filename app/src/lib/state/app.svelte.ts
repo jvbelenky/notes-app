@@ -251,6 +251,8 @@ export class AppState {
 				continue;
 			}
 			const n = this.note(r.id);
+			// what this tab last read from storage: another tab may have stored more since
+			const base = this.baseAt.get(r.id);
 			if (n) Object.assign(n, structuredClone(r));
 			else this.notes.push(structuredClone(r));
 			this.baseAt.set(r.id, r.editedAt);
@@ -258,12 +260,22 @@ export class AppState {
 			const plain = $state.snapshot(this.note(r.id)!);
 			// the other side's text goes in with the note, so neither is ever stored alone
 			const version = opts.losers?.get(r.id);
+			const over =
+				opts.quiet || base === undefined ? undefined : { base, edited: true, now: this.now() };
 			writes.push(
-				put(
-					async (repo) =>
-						void (await repo.putNote(plain, { remote: remote(`note:${r.id}`), version })),
-					`note:${r.id}`
-				)
+				put(async (repo) => {
+					const stored = await repo.putNote(plain, {
+						remote: remote(`note:${r.id}`),
+						version,
+						over
+					});
+					// another tab's text was kept: show what storage holds, unless typing began here
+					const m = this.note(r.id);
+					if (!m || sameSynced(stored, plain) || this.pendingSaves.has(r.id)) return;
+					if (m.editedAt !== plain.editedAt) return;
+					Object.assign(m, structuredClone(stored));
+					this.baseAt.set(r.id, stored.editedAt);
+				}, `note:${r.id}`)
 			);
 		}
 		for (const r of tags) {

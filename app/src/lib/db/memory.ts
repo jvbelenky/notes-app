@@ -55,7 +55,7 @@ export function memoryRepo(): Repo {
 				const at = newMark();
 				outbox.set(`note:${n.id}`, at);
 				if (opts?.content) outbox.set(`content:${n.id}`, at);
-			}
+			} else if (note !== n) outbox.set(`note:${n.id}`, newMark());
 			return structuredClone(note);
 		},
 		async putTag(t, opts) {
