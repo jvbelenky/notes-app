@@ -1,4 +1,4 @@
-import { openDB, type IDBPTransaction } from 'idb';
+import { openDB } from 'idb';
 import type { Note, SyncMeta, Tag, Version } from '../model/types';
 import { overStored } from '../sync/merge';
 
@@ -37,11 +37,10 @@ export interface Repo {
 	markDirty(key: string): Promise<void>;
 	/** Removes the key unless it was marked again after `ifUnchangedSince`. */
 	clearDirty(key: string, ifUnchangedSince: number): Promise<void>;
-	/**
-	 * A time later than every outbox mark made before it and earlier than every one after,
-	 * whatever the wall clock does (marks use the same clock).
-	 */
-	stamp(): Promise<number>;
+	/** Each outbox key with its mark (see newMark). */
+	outboxMarks(): Promise<Map<string, number>>;
+	/** Removes the key if it still holds `mark`: not if it was marked again since. */
+	clearMark(key: string, mark: number): Promise<void>;
 	getSync(): Promise<SyncMeta>;
 	putSync(m: SyncMeta): Promise<void>;
 	/**
@@ -100,24 +99,12 @@ async function guard<T>(write: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** The next outbox time: never behind the last one, so a clock stepping back cannot reorder. */
-export const nextTick = (last: number) => Math.max(Date.now(), last + 1);
-
-const CLOCK = 'clock';
-
-type Tx = IDBPTransaction<any, any, 'readwrite'>;
-
-/** Takes the next outbox time inside `tx` (which covers 'sync' and 'outbox'). */
-async function tick(tx: Tx): Promise<number> {
-	const sync = tx.objectStore('sync');
-	let last = (await sync.get(CLOCK)) as number | undefined;
-	// from before the clock was kept: the outbox holds the latest marks
-	if (last === undefined)
-		last = Math.max(0, ...((await tx.objectStore('outbox').getAll()) as number[]));
-	const at = nextTick(last);
-	await sync.put(at, CLOCK);
-	return at;
-}
+/**
+ * An outbox mark: unique to the write that made it (a clock that steps back, or two writes in
+ * one millisecond, cannot make two alike), so a key marked again can be told from one that was
+ * not. Ordering by them is only good to the millisecond.
+ */
+export const newMark = () => Date.now() + Math.random() * 0.999;
 
 export async function openRepo(name = 'notes'): Promise<Repo> {
 	let blockedBy: (() => void) | undefined;
@@ -183,62 +170,66 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 		},
 		putNote: (n, opts) =>
 			guard(async () => {
-				const tx = db.transaction(['notes', 'outbox', 'sync', 'versions'], 'readwrite');
+				const tx = db.transaction(['notes', 'outbox', 'versions'], 'readwrite');
 				const notes = tx.objectStore('notes');
+				const versions = tx.objectStore('versions');
+				// Every write is asked for at once, before anything is awaited, so a page closed
+				// right after still stores it. What another tab stored is read first and, if it
+				// must be kept, written over the plain write in this same transaction.
+				const read = opts?.over ? notes.get(n.id) : null;
+				void notes.put(structuredClone(n));
+				if (opts?.version) void versions.put({ ...structuredClone(opts.version), pushed: false });
+				if (!opts?.remote) {
+					const at = newMark();
+					void tx.objectStore('outbox').put(at, `note:${n.id}`);
+					if (opts?.content) void tx.objectStore('outbox').put(at, `content:${n.id}`);
+				}
 				let note = n;
-				let version = opts?.version;
-				if (opts?.over) {
-					const stored = await notes.get(n.id);
+				if (read && opts?.over) {
+					const stored = await read;
 					const { base, edited, now } = opts.over;
 					const r = overStored(n, stored && normNote(stored), base, edited, now);
-					note = r.note;
-					version = r.loser ?? version;
-				}
-				await notes.put(structuredClone(note));
-				if (version)
-					await tx.objectStore('versions').put({ ...structuredClone(version), pushed: false });
-				if (!opts?.remote) {
-					const at = await tick(tx);
-					await tx.objectStore('outbox').put(at, `note:${n.id}`);
-					if (opts?.content) await tx.objectStore('outbox').put(at, `content:${n.id}`);
+					if (r.note !== n) {
+						note = r.note;
+						void notes.put(structuredClone(note));
+					}
+					if (r.loser) void versions.put({ ...structuredClone(r.loser), pushed: false });
 				}
 				await tx.done;
 				return note;
 			}),
 		putTag: (t, opts) =>
 			guard(async () => {
-				const tx = db.transaction(['tags', 'outbox', 'sync'], 'readwrite');
-				await tx.objectStore('tags').put(structuredClone(t));
-				if (!opts?.remote) await tx.objectStore('outbox').put(await tick(tx), `tag:${t.id}`);
+				const tx = db.transaction(['tags', 'outbox'], 'readwrite');
+				void tx.objectStore('tags').put(structuredClone(t));
+				if (!opts?.remote) void tx.objectStore('outbox').put(newMark(), `tag:${t.id}`);
 				await tx.done;
 			}),
 		deleteTag: (id, opts) =>
 			guard(async () => {
-				const tx = db.transaction(['tags', 'outbox', 'sync'], 'readwrite');
-				await tx.objectStore('tags').delete(id);
-				if (!opts?.remote) await tx.objectStore('outbox').put(await tick(tx), `tag:${id}`);
+				const tx = db.transaction(['tags', 'outbox'], 'readwrite');
+				void tx.objectStore('tags').delete(id);
+				if (!opts?.remote) void tx.objectStore('outbox').put(newMark(), `tag:${id}`);
 				await tx.done;
 			}),
 		putUi: (key, value) =>
 			guard(async () => void (await db.put('ui', structuredClone(value), key))),
 		outbox: async () => (await db.getAllKeys('outbox')).map(String),
-		markDirty: (key) =>
-			guard(async () => {
-				const tx = db.transaction(['outbox', 'sync'], 'readwrite');
-				await tx.objectStore('outbox').put(await tick(tx), key);
-				await tx.done;
-			}),
-		stamp: () =>
-			guard(async () => {
-				const tx = db.transaction(['outbox', 'sync'], 'readwrite');
-				const at = await tick(tx);
-				await tx.done;
-				return at;
-			}),
+		async outboxMarks() {
+			const tx = db.transaction('outbox');
+			const [keys, marks] = await Promise.all([tx.store.getAllKeys(), tx.store.getAll()]);
+			return new Map(keys.map((k, i) => [String(k), marks[i] as number]));
+		},
+		markDirty: (key) => guard(async () => void (await db.put('outbox', newMark(), key))),
 		async clearDirty(key, ifUnchangedSince) {
 			const tx = db.transaction('outbox', 'readwrite');
 			const at = await tx.store.get(key);
 			if (at !== undefined && at <= ifUnchangedSince) await tx.store.delete(key);
+			await tx.done;
+		},
+		async clearMark(key, mark) {
+			const tx = db.transaction('outbox', 'readwrite');
+			if ((await tx.store.get(key)) === mark) await tx.store.delete(key);
 			await tx.done;
 		},
 		async getSync() {

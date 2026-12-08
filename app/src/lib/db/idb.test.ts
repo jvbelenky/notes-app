@@ -159,24 +159,23 @@ describe.each<[string, () => Promise<Repo>]>([
 		await repo.markDirty('note:n1');
 		await repo.clearDirty('note:n1', 999);
 		expect(await repo.outbox()).toEqual(['note:n1']);
-		await repo.clearDirty('note:n1', 1000);
+		await repo.clearDirty('note:n1', 1001);
 		expect(await repo.outbox()).toEqual([]);
 	});
 
-	it('outbox times never go back, whatever the clock does', async () => {
+	it('a key marked again is not cleared by its old mark, whatever the clock does', async () => {
 		const repo = await open();
 		const now = vi.spyOn(Date, 'now').mockReturnValue(5000);
 		await repo.markDirty('note:a');
-		const started = await repo.stamp();
-		now.mockReturnValue(1000); // the wall clock steps back
 		await repo.markDirty('note:b');
-		await repo.putNote({ ...note, id: 'c' });
 		await repo.putTag(tag);
-		await repo.clearDirty('note:a', started);
-		await repo.clearDirty('note:b', started);
-		await repo.clearDirty('note:c', started);
-		await repo.clearDirty('tag:t1', started);
-		expect((await repo.outbox()).sort()).toEqual(['note:b', 'note:c', 'tag:t1']);
+		const marks = await repo.outboxMarks();
+		now.mockReturnValue(1000); // the wall clock steps back
+		await repo.markDirty('note:a');
+		now.mockReturnValue(5000); // or two writes land in one millisecond
+		await repo.putTag(tag);
+		for (const [k, m] of marks) await repo.clearMark(k, m);
+		expect((await repo.outbox()).sort()).toEqual(['note:a', 'tag:t1']);
 		now.mockRestore();
 	});
 

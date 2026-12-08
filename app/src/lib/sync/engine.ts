@@ -108,10 +108,13 @@ export function createEngine({
 		if (halted || !(await repo.saveProgress(p, token))) throw new Stopped();
 	}
 
-	/** Clears an item's outbox keys unless they were marked after `since`. */
-	async function clear(kind: 'note' | 'tag', id: string, since: number) {
-		await repo.clearDirty(keyOf(kind, id), since);
-		if (kind === 'note') await repo.clearDirty(keyOf('content', id), since);
+	/** Clears an item's outbox keys unless they were marked again since `marks` was read. */
+	async function clear(kind: 'note' | 'tag', id: string, marks: Map<string, number>) {
+		const keys = kind === 'note' ? [keyOf('note', id), keyOf('content', id)] : [keyOf(kind, id)];
+		for (const k of keys) {
+			const mark = marks.get(k);
+			if (mark !== undefined) await repo.clearMark(k, mark);
+		}
 	}
 
 	/**
@@ -192,9 +195,9 @@ export function createEngine({
 	}
 
 	async function push(m: Progress): Promise<void> {
-		// every outbox mark read below is older than this, every one made later newer
-		const startedAt = await repo.stamp();
-		const keys = await repo.outbox();
+		// each key's mark as read now: one marked again later is not cleared, whatever the clock
+		const marks = await repo.outboxMarks();
+		const keys = [...marks.keys()];
 		const noteIds = new Set<string>();
 		const tagIds = new Set<string>();
 		const contentDirty = new Set<string>();
@@ -209,7 +212,7 @@ export function createEngine({
 		for (const id of noteIds) {
 			const n = await repo.getNote(id);
 			const unsent = m.revs[keyOf('note', id)] === undefined;
-			if (!n || (unsent && isBlank(n))) await clear('note', id, startedAt);
+			if (!n || (unsent && isBlank(n))) await clear('note', id, marks);
 			else pending.push({ kind: 'note', id, value: n });
 		}
 		for (const id of tagIds)
@@ -229,7 +232,7 @@ export function createEngine({
 				)
 					bytes += items[j++].blob.length;
 				again.push(
-					...(await pushChunk(pending.slice(i, j), items.slice(i, j), m, contentDirty, startedAt))
+					...(await pushChunk(pending.slice(i, j), items.slice(i, j), m, contentDirty, marks))
 				);
 				i = j;
 			}
@@ -243,7 +246,7 @@ export function createEngine({
 		items: PushItem[],
 		m: Progress,
 		contentDirty: Set<string>,
-		startedAt: number
+		marks: Map<string, number>
 	): Promise<Pending[]> {
 		// remembered before sending: if the answer is lost, the server may hold these
 		for (const p of pending) {
@@ -278,7 +281,7 @@ export function createEngine({
 			else if (next !== 'keep') again.push(next);
 		}
 		await save(m);
-		for (const p of done) await clear(p.kind, p.id, startedAt);
+		for (const p of done) await clear(p.kind, p.id, marks);
 		return again;
 	}
 
@@ -361,9 +364,10 @@ export function createEngine({
 			}
 			m.cursor = page.cursor;
 			await save(m);
-			if (gone.length) {
-				const at = await repo.stamp();
-				for (const g of gone) await clear(g.kind, g.id, at);
+			// deletes are final: nothing marked for them is left to push
+			for (const g of gone) {
+				await repo.clearDirty(keyOf(g.kind, g.id), Infinity);
+				if (g.kind === 'note') await repo.clearDirty(keyOf('content', g.id), Infinity);
 			}
 			if (!page.more) return mergedDirty;
 		}

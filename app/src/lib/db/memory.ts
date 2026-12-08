@@ -5,7 +5,7 @@ import {
 	defaultSync,
 	withProgress,
 	newestFirst,
-	nextTick,
+	newMark,
 	normNote,
 	normTag,
 	publicVersion,
@@ -23,8 +23,6 @@ export function memoryRepo(): Repo {
 	const byKey = <T>(m: Map<string, T>): T[] =>
 		[...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v);
 	let sync: SyncMeta = defaultSync();
-	let last = 0;
-	const tick = () => (last = nextTick(last));
 	return {
 		async loadAll() {
 			return {
@@ -43,18 +41,18 @@ export function memoryRepo(): Repo {
 		},
 		async putNote(n, opts) {
 			let note = n;
-			let version = opts?.version;
+			const keep = opts?.version ? [opts.version] : [];
 			if (opts?.over) {
 				const stored = notes.get(n.id);
 				const { base, edited, now } = opts.over;
 				const r = overStored(n, stored && normNote(stored), base, edited, now);
 				note = r.note;
-				version = r.loser ?? version;
+				if (r.loser) keep.push(r.loser);
 			}
 			notes.set(n.id, structuredClone(note));
-			if (version) versions.set(version.id, { ...structuredClone(version), pushed: false });
+			for (const v of keep) versions.set(v.id, { ...structuredClone(v), pushed: false });
 			if (!opts?.remote) {
-				const at = tick();
+				const at = newMark();
 				outbox.set(`note:${n.id}`, at);
 				if (opts?.content) outbox.set(`content:${n.id}`, at);
 			}
@@ -62,11 +60,11 @@ export function memoryRepo(): Repo {
 		},
 		async putTag(t, opts) {
 			tags.set(t.id, structuredClone(t));
-			if (!opts?.remote) outbox.set(`tag:${t.id}`, tick());
+			if (!opts?.remote) outbox.set(`tag:${t.id}`, newMark());
 		},
 		async deleteTag(id, opts) {
 			tags.delete(id);
-			if (!opts?.remote) outbox.set(`tag:${id}`, tick());
+			if (!opts?.remote) outbox.set(`tag:${id}`, newMark());
 		},
 		async putUi(key, value) {
 			ui.set(key, structuredClone(value));
@@ -75,14 +73,17 @@ export function memoryRepo(): Repo {
 			return [...outbox.keys()].sort();
 		},
 		async markDirty(key) {
-			outbox.set(key, tick());
+			outbox.set(key, newMark());
 		},
-		async stamp() {
-			return tick();
+		async outboxMarks() {
+			return new Map(outbox);
 		},
 		async clearDirty(key, ifUnchangedSince) {
 			const at = outbox.get(key);
 			if (at !== undefined && at <= ifUnchangedSince) outbox.delete(key);
+		},
+		async clearMark(key, mark) {
+			if (outbox.get(key) === mark) outbox.delete(key);
 		},
 		async getSync() {
 			return copySync({ ...defaultSync(), ...sync });
