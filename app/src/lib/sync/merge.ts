@@ -61,8 +61,12 @@ export function mergeNote(
 	// Equal editedAt with different content: the side whose serialized (type, title, content)
 	// sorts higher wins. Not "remote wins", because that would make the two devices swap
 	// content instead of converging.
-	const remoteWins =
-		remote.editedAt !== local.editedAt
+	// Remote content unchanged since the sides agreed: a dirty local edit wins whatever the
+	// clocks say, otherwise a slow local clock would silently discard it.
+	const remoteUnchanged = ctx.localContentDirty && remote.editedAt === ctx.agreedEditedAt;
+	const remoteWins = remoteUnchanged
+		? false
+		: remote.editedAt !== local.editedAt
 			? remote.editedAt > local.editedAt
 			: tieRemoteWins(
 					[local.type, local.title, local.content],

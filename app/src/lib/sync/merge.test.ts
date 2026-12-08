@@ -117,6 +117,25 @@ describe('mergeNote', () => {
 		expect(m.content).toBe('lc');
 	});
 
+	it('a dirty local edit wins over unchanged remote content even with a slower clock', () => {
+		const local = note({ content: 'lc', editedAt: 5 });
+		const remote = note({ content: 'base', editedAt: 10 });
+		const { note: m, loser } = mergeNote(
+			local,
+			remote,
+			ctx({ localContentDirty: true, agreedEditedAt: 10 })
+		);
+		expect(m.content).toBe('lc');
+		expect(loser).toBeNull();
+		expect(m.conflict).toBeNull();
+	});
+
+	it('metadata-only tie merges identically in both orders', () => {
+		const x = note({ archived: true, order: 1, fieldTimes: { archived: 5, order: 5 } });
+		const y = note({ archived: false, order: 2, fieldTimes: { archived: 5, order: 5 } });
+		expect(mergeNote(x, y, ctx())).toEqual(mergeNote(y, x, ctx()));
+	});
+
 	it('equal editedAt converges', () => {
 		const a = note({ content: 'A', editedAt: 20 });
 		const b = note({ content: 'B', editedAt: 20 });
@@ -147,7 +166,9 @@ describe('mergeNote', () => {
 		const local = note({ content: 'later', editedAt: 500 });
 		expect(mergeNote(local, null, ctx()).note.deleted).toBe(true);
 		expect(mergeNote(local, note({ deleted: true, editedAt: 5 }), ctx()).note.deleted).toBe(true);
-		expect(mergeNote(note({ deleted: true }), note({ editedAt: 500 }), ctx()).note.deleted).toBe(true);
+		expect(mergeNote(note({ deleted: true }), note({ editedAt: 500 }), ctx()).note.deleted).toBe(
+			true
+		);
 	});
 
 	it('inputs are not mutated', () => {
@@ -174,5 +195,11 @@ describe('mergeTag', () => {
 		expect(mergeTag(l, null, 5)).toBe(l);
 		expect(mergeTag(null, tag({ name: 'r' }), 0)?.name).toBe('r');
 		expect(mergeTag(null, null, 5)).toBeNull();
+	});
+
+	it('tag tie converges in both orders', () => {
+		const a = tag({ name: 'a', changedAt: 10 });
+		const b = tag({ name: 'b', changedAt: 10 });
+		expect(mergeTag(a, b, 0)).toEqual(mergeTag(b, a, 0));
 	});
 });
