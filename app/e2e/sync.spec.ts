@@ -231,3 +231,48 @@ test('two tabs: one syncs, both show the dot', async ({ browser }) => {
 	await context.close();
 	await other.context.close();
 });
+
+test('concurrent edits show the banner on both devices', async ({ browser }) => {
+	const a = await device(browser);
+	const b = await device(browser);
+	await connect(a.page);
+	await connect(b.page);
+	await expect(dot(a.page, 'In sync')).toBeVisible();
+	await expect(dot(b.page, 'In sync')).toBeVisible();
+	for (const p of [a.page, b.page]) await p.keyboard.press('Escape');
+
+	const base = `both ${uid()}`;
+	await write(a.page, base);
+	await syncNow(a.page);
+	await syncNow(b.page);
+	const onB = rows(b.page).filter({ hasText: base });
+	await expect(onB).toHaveCount(1);
+	await onB.click();
+	await expect(editor(b.page)).toHaveValue(base);
+
+	// both edit before either hears of the other; B's is the later one
+	await editor(a.page).fill(`${base} from A`);
+	await syncNow(a.page);
+	await editor(b.page).fill(`${base} from B`);
+	await syncNow(b.page);
+	await syncNow(a.page);
+
+	for (const p of [a.page, b.page]) {
+		await expect(editor(p)).toHaveValue(`${base} from B`);
+		const banner = p.locator('[data-conflict]');
+		await expect(banner).toContainText('Edited on two devices');
+		// A never held the other side: it comes from the server
+		await banner.getByRole('button', { name: 'Compare' }).click();
+		const panel = p.getByRole('complementary', { name: 'History' });
+		await expect(panel.locator('[data-preview]')).toHaveText(`${base} from A`);
+		await panel.getByRole('button', { name: 'Close' }).click();
+	}
+
+	await a.page.locator('[data-conflict]').getByRole('button', { name: 'Dismiss' }).click();
+	await expect(a.page.locator('[data-conflict]')).toHaveCount(0);
+	await syncNow(a.page);
+	await syncNow(b.page);
+	await expect(b.page.locator('[data-conflict]')).toHaveCount(0);
+	await a.context.close();
+	await b.context.close();
+});

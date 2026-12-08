@@ -1,13 +1,15 @@
 import { defaultSync, type Repo } from '../db/idb';
-import type { AppState, SyncStatus } from '../state/app.svelte';
+import type { Version } from '../model/types';
+import type { AppState, SyncStatus, VersionServer } from '../state/app.svelte';
 import { httpTransport, Offline, Refused, type Transport } from './client';
 import { deriveKeys } from './crypto';
 import { createEngine, type Engine } from './engine';
 import { syncLeader } from './tabs';
+import { fetchVersions } from './versions';
 
 export type ConnectResult = 'on' | 'refused' | 'offline';
 
-export interface SyncSetup {
+export interface SyncSetup extends VersionServer {
 	/** Claims the server with the passphrase's token, stores the keys and starts syncing. */
 	connect(passphrase: string): Promise<ConnectResult>;
 	/** Stops syncing and forgets the keys and everything learned from the server; notes stay. */
@@ -197,6 +199,21 @@ export function startSync(
 		waiting.delete(id);
 	}
 
+	/** Runs `f` with the stored token's transport while connected; any tab may. Never throws. */
+	async function withServer<T>(f: (t: Transport, key: CryptoKey) => Promise<T>, none: T) {
+		try {
+			const m = await repo.getSync();
+			if (closed || m.state !== 'on' || !m.token || !m.key) return none;
+			return await f(transport(m.token), m.key);
+		} catch {
+			return none;
+		}
+	}
+
+	const versions = (noteId: string): Promise<Version[]> =>
+		withServer((t, key) => fetchVersions(t, key, noteId), []);
+	const dismiss = (id: string): Promise<void> => withServer((t) => t.dismiss(id), undefined);
+
 	function close() {
 		closed = true;
 		stopEngine();
@@ -207,5 +224,5 @@ export function startSync(
 			document.removeEventListener('visibilitychange', onVisibility);
 	}
 
-	return { connect, disconnect, syncNow, close };
+	return { connect, disconnect, syncNow, close, versions, dismiss };
 }

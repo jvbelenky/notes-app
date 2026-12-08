@@ -325,3 +325,36 @@ describe('two tabs', () => {
 		again.sync.close();
 	});
 });
+
+describe('versions', () => {
+	it('come from the server only while connected, in any tab; failures say nothing', async () => {
+		const a = await tab();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'one' });
+		await a.repo.putVersion({
+			id: 'v1',
+			noteId: n.id,
+			createdAt: 1,
+			kind: 'conflict',
+			type: 'plain',
+			title: '',
+			content: 'theirs',
+			dismissed: false
+		});
+		expect(await a.sync.versions(n.id)).toEqual([]);
+		await a.sync.connect(PASS);
+		await a.sync.syncNow();
+
+		const b = await tab({ repo: memoryRepo(), leader: false });
+		expect(await b.sync.versions(n.id)).toEqual([]);
+		await b.sync.connect(PASS);
+		expect((await b.sync.versions(n.id)).map((v) => v.content)).toEqual(['theirs']);
+		await b.sync.dismiss('v1');
+		expect(server.versionsOf(n.id)[0].dismissed).toBe(true);
+
+		const c = await tab({ repo: b.repo, leader: false, transport: () => offline });
+		expect(await c.sync.versions(n.id)).toEqual([]);
+		await c.sync.dismiss('v1');
+		for (const t of [a, b, c]) t.sync.close();
+	});
+});

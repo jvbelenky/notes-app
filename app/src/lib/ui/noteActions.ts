@@ -113,3 +113,8 @@ export function counts(text: string): string {
 	const c = text.length;
 	return `${w} word${w === 1 ? '' : 's'} · ${c} character${c === 1 ? '' : 's'}`;
 }
+
+/** Opens a note's History beside it, with `versionId` selected if given. */
+export function openHistory(noteId: string, versionId: string | null = null): void {
+	window.dispatchEvent(new CustomEvent('notes:history', { detail: { noteId, versionId } }));
+}

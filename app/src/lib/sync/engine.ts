@@ -248,6 +248,8 @@ export function createEngine({
 			}))
 		);
 		await transport.putVersions(sealed);
+		// a dismissal is written as a change to the version, so it comes back here until sent
+		for (const v of vs) if (v.kind === 'conflict' && v.dismissed) await transport.dismiss(v.id);
 		for (const v of vs) await repo.markVersionPushed(v.id);
 	}
 

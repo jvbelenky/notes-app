@@ -2,7 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
 	import { popover } from './popover';
-	import { counts, leaveCurrent, snoozeAt, snoozePresets } from './noteActions';
+	import { counts, leaveCurrent, openHistory, snoozeAt, snoozePresets } from './noteActions';
 	import { placeOf } from '../model/lifecycle';
 	import type { Note } from '../model/types';
 
@@ -45,6 +45,11 @@
 		void navigator.share({ title: note.title || undefined, text: note.content }).catch(() => {});
 	}
 
+	function history() {
+		onclose();
+		openHistory(note.id);
+	}
+
 	function leave(a: 'letGo' | 'trash' | 'untrash' | 'deleteForGood') {
 		onclose();
 		leaveCurrent(app, note.id, () => app.answer(note.id, a));
@@ -68,6 +73,9 @@
 		</button>
 		<button class="opt" role="menuitem" onclick={copy}
 			><span class="ic">{@html ICON.copy}</span>Copy all</button
+		>
+		<button class="opt" role="menuitem" onclick={history}
+			><span class="ic">{@html ICON.history}</span>History</button
 		>
 		{#if canShare}
 			<button class="opt" role="menuitem" onclick={share}

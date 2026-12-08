@@ -5,12 +5,15 @@
 	import { bootApp } from '../db/boot';
 	import { connectTabs } from '../sync/tabs';
 	import { startSync, type SyncSetup } from '../sync/setup';
+	import { createSnapshotter } from '../sync/versions';
 	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { placeOf, isBlank, isDue } from '../model/lifecycle';
 	import { byEdited } from '../model/search';
-	import type { Note, Tag } from '../model/types';
+	import type { Note, Tag, Version } from '../model/types';
 	import type { ChipPhase } from '../gestures/pointer';
 	import { isPhone, newNote } from './noteActions';
+	import ConflictBanner from './ConflictBanner.svelte';
+	import HistoryPanel from './HistoryPanel.svelte';
 	import NoteBar from './NoteBar.svelte';
 	import PlainEditor from './PlainEditor.svelte';
 	import { ICON } from './icons';
@@ -29,6 +32,7 @@
 	let ready = $state(false);
 	let sync = $state.raw<SyncSetup | null>(null);
 	let settingsOpen = $state(false);
+	let history = $state<{ noteId: string; versionId: string | null } | null>(null);
 	let tagSpace = $state<{ noteId: string; mode: 'drag' | 'tap' } | null>(null);
 	let tagSpaceRef = $state<{
 		moveChip(x: number, y: number): void;
@@ -57,11 +61,19 @@
 		addEventListener('pagehide', flush);
 		document.addEventListener('visibilitychange', hide);
 		let offTabs = () => {};
+		let offSnapshots = () => {};
 		let gone = false;
 		void bootApp(app).then((repo) => {
 			if (gone) return;
 			if (repo) offTabs = connectTabs(app, repo);
-			if (repo && SYNC_URL) sync = startSync(app, repo, SYNC_URL);
+			if (repo) offSnapshots = createSnapshotter(app, repo).stop;
+			if (repo && import.meta.env.DEV)
+				(window as unknown as Record<string, unknown>).__seedVersions = (vs: Version[]) =>
+					Promise.all(vs.map((v) => repo.putVersion(v)));
+			if (repo && SYNC_URL) {
+				sync = startSync(app, repo, SYNC_URL);
+				app.versionServer = sync;
+			}
 			const w = Math.max(180, Math.min(560, app.ui.railWidth));
 			if (w !== app.ui.railWidth) app.setUi('railWidth', w);
 			if (!isPhone()) resume();
@@ -72,7 +84,9 @@
 			off();
 			gone = true;
 			offTabs();
+			offSnapshots();
 			sync?.close();
+			app.versionServer = null;
 			removeEventListener('pagehide', flush);
 			document.removeEventListener('visibilitychange', hide);
 		};
@@ -113,6 +127,22 @@
 	const current = $derived(
 		app.notes.find((n) => n.id === app.ui.currentId && placeOf(n) !== 'gone')
 	);
+	// History belongs to the open note: it closes when another opens
+	const historyOpen = $derived(
+		!!history &&
+			history.noteId === current?.id &&
+			(app.ui.screen === 'list' || app.ui.screen === 'note')
+	);
+	$effect(() => {
+		if (history && history.noteId !== current?.id) history = null;
+	});
+	$effect(() => {
+		const open = (e: Event) => {
+			history = (e as CustomEvent<{ noteId: string; versionId: string | null }>).detail;
+		};
+		window.addEventListener('notes:history', open);
+		return () => window.removeEventListener('notes:history', open);
+	});
 	// the list opens the bubbles, and a finger carried into them drives the chip
 	$effect(() => {
 		const open = (e: Event) => {
@@ -221,7 +251,20 @@
 			{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
 				{#if current}
 					<NoteBar note={current} />
-					<PlainEditor note={current} />
+					{#if current.conflict}<ConflictBanner note={current} />{/if}
+					<div class="pane">
+						<PlainEditor note={current} />
+						{#if historyOpen && history}
+							{#key history.noteId}
+								<HistoryPanel
+									note={current}
+									selected={history.versionId}
+									onselect={(id) => history && (history = { ...history, versionId: id })}
+									onclose={() => (history = null)}
+								/>
+							{/key}
+						{/if}
+					</div>
 				{:else}
 					<p class="empty">Nothing open</p>
 				{/if}
@@ -322,6 +365,14 @@
 	}
 	.spacer {
 		flex: 1;
+	}
+	.pane {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+	}
+	.pane > :global(textarea) {
+		min-width: 0;
 	}
 	.m-gear {
 		display: none;

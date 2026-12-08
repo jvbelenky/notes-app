@@ -1,5 +1,5 @@
 import type { Repo } from '../db/idb';
-import type { MetaField, Note, Tag } from '../model/types';
+import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
 import * as life from '../model/lifecycle';
 import * as tagRules from '../model/tags';
@@ -32,6 +32,17 @@ export interface RemovedTag {
 }
 
 export type WriteListener = (key: string, local: boolean) => void;
+
+/** A note's content as it was before an edit. */
+export type Before = Pick<Note, 'type' | 'title' | 'content' | 'editedAt'>;
+export type EditListener = (id: string, before: Before) => void;
+export type UiListener = (key: keyof UiState) => void;
+
+/** The server's versions while syncing; neither call throws. */
+export interface VersionServer {
+	versions(noteId: string): Promise<Version[]>;
+	dismiss(id: string): Promise<void>;
+}
 
 export interface Toast {
 	text: string;
@@ -70,6 +81,10 @@ export class AppState {
 	private addedTag: { id: string; version: number; depth: number } | null = null;
 	/** Told `note:<id>` / `tag:<id>` after each write lands (quiet remote ones excepted). */
 	private writeListeners = new Set<WriteListener>();
+	private editListeners = new Set<EditListener>();
+	private uiListeners = new Set<UiListener>();
+	/** Set while sync is set up: History asks it for versions only the server holds. */
+	versionServer: VersionServer | null = null;
 	private batching = false;
 	private batchDepth = 0;
 	private repo: Repo | null = null;
@@ -87,6 +102,18 @@ export class AppState {
 	addWriteListener(fn: WriteListener): () => void {
 		this.writeListeners.add(fn);
 		return () => this.writeListeners.delete(fn);
+	}
+
+	/** Calls `fn` on each content edit, as it happens, with the content from before it. */
+	addEditListener(fn: EditListener): () => void {
+		this.editListeners.add(fn);
+		return () => this.editListeners.delete(fn);
+	}
+
+	/** Calls `fn` with each ui key set. */
+	addUiListener(fn: UiListener): () => void {
+		this.uiListeners.add(fn);
+		return () => this.uiListeners.delete(fn);
 	}
 
 	async init(repo: Repo, now: () => number = Date.now): Promise<void> {
@@ -125,9 +152,22 @@ export class AppState {
 		return n;
 	}
 
-	editContent(id: string, change: { content?: string; title?: string }): void {
+	editContent(id: string, change: { content?: string; title?: string; type?: NoteType }): void {
 		const n = this.note(id);
 		if (!n) return;
+		const before: Before = {
+			type: n.type,
+			title: n.title,
+			content: n.content,
+			editedAt: n.editedAt
+		};
+		for (const fn of this.editListeners) {
+			try {
+				fn(id, before);
+			} catch (e) {
+				console.error(e);
+			}
+		}
 		Object.assign(n, contentEdit(n, change, this.now()));
 		clearTimeout(this.pendingSaves.get(id));
 		this.pendingSaves.set(
@@ -220,6 +260,62 @@ export class AppState {
 		}
 		await Promise.all(writes);
 		return kept;
+	}
+
+	// ── versions ──────────────────────────────────────────────────
+
+	/** Versions kept on this device, newest first. */
+	async localVersions(noteId: string): Promise<Version[]> {
+		return (await this.repo?.versionsOf(noteId)) ?? [];
+	}
+
+	/** Versions the server holds, when syncing; [] otherwise. */
+	async serverVersions(noteId: string): Promise<Version[]> {
+		return (await this.versionServer?.versions(noteId)) ?? [];
+	}
+
+	/**
+	 * Keeps the current content as a version, then edits the note to `v`; the toast's Undo
+	 * edits it back. Resolves once the kept version is written.
+	 */
+	async restoreVersion(v: Version): Promise<void> {
+		const n = this.note(v.noteId);
+		if (!n) return;
+		const before = { type: n.type, title: n.title, content: n.content };
+		const kept: Version = {
+			id: crypto.randomUUID(),
+			noteId: n.id,
+			createdAt: n.editedAt,
+			kind: 'auto',
+			...before,
+			dismissed: false
+		};
+		const saved = life.isBlank(n) ? null : this.write((r) => r.putVersion(kept));
+		const restored = { type: v.type, title: v.title, content: v.content };
+		this.editContent(n.id, restored);
+		// typed over since: Undo would lose that typing, so it only closes the toast
+		const undo = () => {
+			const now = this.note(n.id);
+			if (
+				now &&
+				(Object.keys(restored) as (keyof typeof restored)[]).every((k) => now[k] === restored[k])
+			)
+				this.editContent(n.id, before);
+			else if (this.toast?.undo === undo) this.toast = null;
+		};
+		this.toast = { text: 'Restored', undo };
+		await saved;
+	}
+
+	/** Puts the other side's copy away: marked dismissed here and on the server. */
+	async dismissConflict(noteId: string): Promise<void> {
+		const id = this.note(noteId)?.conflict;
+		if (!id) return;
+		this.patch(noteId, { conflict: null });
+		const v = (await this.localVersions(noteId)).find((x) => x.id === id);
+		// written again, it is pushed again, and the push tells the server too
+		if (v && !v.dismissed) await this.write((r) => r.putVersion({ ...v, dismissed: true }));
+		await this.versionServer?.dismiss(id);
 	}
 
 	// ── organising ────────────────────────────────────────────────
@@ -441,6 +537,13 @@ export class AppState {
 	setUi<K extends keyof UiState>(k: K, v: UiState[K]): void {
 		this.ui[k] = v;
 		this.write((r) => r.putUi(k, $state.snapshot(this.ui[k])));
+		for (const fn of this.uiListeners) {
+			try {
+				fn(k);
+			} catch (e) {
+				console.error(e);
+			}
+		}
 	}
 
 	// ── internals ─────────────────────────────────────────────────
