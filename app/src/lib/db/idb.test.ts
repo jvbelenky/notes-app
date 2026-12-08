@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDB } from 'idb';
-import { openRepo, type Repo } from './idb';
+import { defaultSync, openRepo, type Repo } from './idb';
 import { memoryRepo } from './memory';
 import type { Note, Tag, Version } from '../model/types';
 
@@ -203,6 +203,28 @@ describe.each<[string, () => Promise<Repo>]>([
 		got.agreed.a = 99;
 		expect((await repo.getSync()).revs).toEqual({ a: 1 });
 		expect((await repo.getSync()).agreed).toEqual({ a: 2 });
+	});
+
+	it('progress is saved only while sync is on with the same token', async () => {
+		const repo = await open();
+		const progress = { cursor: 7, revs: { 'note:a': 3 }, agreed: { a: 4 }, sent: { a: [5] } };
+		// off: nothing to save into
+		expect(await repo.saveProgress(progress, 'tok')).toBe(false);
+		expect(await repo.getSync()).toEqual(defaultSync());
+		await repo.putSync({ ...defaultSync(), token: 'tok', state: 'on' });
+		expect(await repo.saveProgress(progress, 'other')).toBe(false);
+		expect((await repo.getSync()).cursor).toBe(0);
+		expect(await repo.saveProgress(progress, 'tok')).toBe(true);
+		progress.revs['note:a'] = 99;
+		expect(await repo.getSync()).toEqual({
+			...defaultSync(),
+			token: 'tok',
+			state: 'on',
+			cursor: 7,
+			revs: { 'note:a': 3 },
+			agreed: { a: 4 },
+			sent: { a: [5] }
+		});
 	});
 
 	it('lists come back in key order', async () => {

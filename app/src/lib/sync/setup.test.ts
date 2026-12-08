@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppState } from '../state/app.svelte';
 import { memoryRepo } from '../db/memory';
 import { newNote } from '../model/edits';
-import type { Repo } from '../db/idb';
+import { defaultSync, type Repo } from '../db/idb';
 import { Offline, type Transport } from './client';
 import { fakeServer, type FakeServer } from './fakeServer';
 import { startSync, type SyncSetup } from './setup';
@@ -179,6 +179,66 @@ describe('after connecting', () => {
 		await settle();
 		expect(server.items.has(`note:${after.id}`)).toBe(false);
 		a.sync.close();
+	});
+});
+
+describe('disconnect during a run', () => {
+	async function gated() {
+		let gate: Promise<void> | null = null;
+		let release = () => {};
+		const transport = (t: string): Transport => {
+			const inner = server.connect(t);
+			return {
+				...inner,
+				pull: async (since) => {
+					const page = await inner.pull(since);
+					if (gate) await gate;
+					return page;
+				}
+			};
+		};
+		const hold = () => (gate = new Promise<void>((r) => (release = r)));
+		return { transport, hold, release: () => release() };
+	}
+
+	it('in the leader: nothing of the old connection is written back', async () => {
+		const g = await gated();
+		const a = await tab({ transport: g.transport });
+		await a.sync.connect(PASS);
+		await a.sync.syncNow();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'pending' });
+		g.hold();
+		const run = a.sync.syncNow();
+		await settle();
+		await a.sync.disconnect();
+		g.release();
+		await run;
+		await settle();
+		expect(await a.repo.getSync()).toEqual(defaultSync());
+		a.sync.close();
+	});
+
+	it('from a follower: nothing of the old connection is written back', async () => {
+		const g = await gated();
+		const repo = memoryRepo();
+		const leader = await tab({ repo, transport: g.transport });
+		const follower = await tab({ repo, leader: false });
+		await leader.sync.connect(PASS);
+		await leader.sync.syncNow();
+		const n = leader.app.createNote();
+		leader.app.editContent(n.id, { content: 'pending' });
+		g.hold();
+		const run = leader.sync.syncNow();
+		await settle();
+		await follower.sync.disconnect();
+		g.release();
+		await run;
+		await settle();
+		expect(await repo.getSync()).toEqual(defaultSync());
+		expect(leader.app.sync.status).toBe('off');
+		leader.sync.close();
+		follower.sync.close();
 	});
 });
 

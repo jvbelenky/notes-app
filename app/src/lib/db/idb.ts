@@ -30,6 +30,11 @@ export interface Repo {
 	clearDirty(key: string, ifUnchangedSince: number): Promise<void>;
 	getSync(): Promise<SyncMeta>;
 	putSync(m: SyncMeta): Promise<void>;
+	/**
+	 * Saves a run's progress, in one step, only while sync is on with `token`; returns whether
+	 * it did. A run that outlives a Disconnect so cannot write anything back.
+	 */
+	saveProgress(p: SyncProgress, token: string): Promise<boolean>;
 	putVersion(v: Version): Promise<void>;
 	/** Newest first. */
 	versionsOf(noteId: string): Promise<Version[]>;
@@ -37,6 +42,9 @@ export interface Repo {
 	markVersionPushed(id: string): Promise<void>;
 	deleteVersion(id: string): Promise<void>;
 }
+
+/** What one sync run learns. */
+export type SyncProgress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed' | 'sent'>;
 
 /** What the repo stores for a version: the app never sees `pushed`. */
 export type StoredVersion = Version & { pushed: boolean };
@@ -50,6 +58,10 @@ export const defaultSync = (): SyncMeta => ({
 	key: null,
 	state: 'off'
 });
+
+/** `m` with a run's progress, copied in. */
+export const withProgress = (m: SyncMeta, p: SyncProgress): SyncMeta =>
+	copySync({ ...m, cursor: p.cursor, revs: p.revs, agreed: p.agreed, sent: p.sent });
 
 /** A copy that shares nothing but the CryptoKey with the original. */
 export const copySync = (m: SyncMeta): SyncMeta => ({
@@ -155,6 +167,19 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 			return copySync({ ...defaultSync(), ...(await db.get('sync', 'meta')) });
 		},
 		putSync: (m) => guard(() => db.put('sync', copySync(m), 'meta')),
+		async saveProgress(p, token) {
+			let saved = false;
+			await guard(async () => {
+				const tx = db.transaction('sync', 'readwrite');
+				const m = { ...defaultSync(), ...(await tx.store.get('meta')) } as SyncMeta;
+				if (m.state === 'on' && m.token === token) {
+					await tx.store.put(withProgress(m, p), 'meta');
+					saved = true;
+				}
+				await tx.done;
+			});
+			return saved;
+		},
 		putVersion: (v) => guard(() => db.put('versions', { ...structuredClone(v), pushed: false })),
 		async versionsOf(noteId) {
 			const all: StoredVersion[] = await db.getAllFromIndex('versions', 'noteId', noteId);

@@ -2,6 +2,7 @@ import type { Note, SyncMeta, Tag } from '../model/types';
 import {
 	copySync,
 	defaultSync,
+	withProgress,
 	newestFirst,
 	normNote,
 	normTag,
@@ -71,6 +72,12 @@ export function memoryRepo(): Repo {
 		async putSync(m) {
 			// a CryptoKey is kept by reference: it cannot be cloned in every environment
 			sync = copySync(m);
+		},
+		async saveProgress(p, token) {
+			const m = { ...defaultSync(), ...sync };
+			if (m.state !== 'on' || m.token !== token) return false;
+			sync = withProgress(m, p);
+			return true;
 		},
 		async putVersion(v) {
 			versions.set(v.id, { ...structuredClone(v), pushed: false });

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppState } from '../state/app.svelte';
 import { memoryRepo } from '../db/memory';
-import type { Repo } from '../db/idb';
+import { defaultSync, type Repo } from '../db/idb';
 import { open } from './crypto';
 import { createEngine, type Engine } from './engine';
 import { fakeServer, type FakeServer } from './fakeServer';
@@ -22,10 +22,11 @@ interface Device {
 
 async function device(transport?: Transport): Promise<Device> {
 	const repo = memoryRepo();
+	await repo.putSync({ ...defaultSync(), token: TOKEN, key, state: 'on' });
 	const app = new AppState();
 	await app.init(repo, clock);
 	transport ??= server.connect(TOKEN);
-	const engine = createEngine({ repo, transport, key, app, now: clock });
+	const engine = createEngine({ repo, transport, key, token: TOKEN, app, now: clock });
 	return { app, repo, engine, transport };
 }
 

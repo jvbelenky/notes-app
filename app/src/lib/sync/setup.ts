@@ -76,6 +76,7 @@ export function startSync(
 					repo,
 					transport: transport(m.token!),
 					key: m.key!,
+					token: m.token!,
 					app,
 					onStatus: (s) => post({ status: s })
 				});

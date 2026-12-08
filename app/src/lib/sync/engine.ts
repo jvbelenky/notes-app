@@ -1,5 +1,5 @@
-import type { Repo } from '../db/idb';
-import type { Note, SyncMeta, Tag, Version } from '../model/types';
+import type { Repo, SyncProgress } from '../db/idb';
+import type { Note, Tag, Version } from '../model/types';
 import { isBlank } from '../model/lifecycle';
 import type { AppState, RemovedTag } from '../state/app.svelte';
 import { Offline, Refused, type PushItem, type Row, type Transport } from './client';
@@ -27,6 +27,8 @@ export interface EngineDeps {
 	repo: Repo;
 	transport: Transport;
 	key: CryptoKey;
+	/** The token `transport` sends: progress is saved only while it is the stored one. */
+	token: string;
 	app: AppState;
 	now?: () => number;
 	/** Told each status the engine sets. */
@@ -43,11 +45,14 @@ const RETRY_MAX = 300_000;
 type Pending =
 	{ kind: 'note'; id: string; value: Note } | { kind: 'tag'; id: string; value: Tag | null };
 
-type Progress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed' | 'sent'>;
+type Progress = SyncProgress;
 
 const MAX_SENT = 10;
 /** What a delete seals, so the server cannot forge one. */
 const TOMBSTONE = { deleted: true } as const;
+
+/** The run was stopped or sync disconnected under it: it ends without a word. */
+class Stopped extends Error {}
 
 const keyOf = (kind: string, id: string) => `${kind}:${id}`;
 const newId = () => crypto.randomUUID();
@@ -69,6 +74,7 @@ export function createEngine({
 	repo,
 	transport,
 	key,
+	token,
 	app,
 	now = Date.now,
 	onStatus
@@ -84,9 +90,9 @@ export function createEngine({
 
 	// ── one run ───────────────────────────────────────────────────
 
+	/** Saves progress unless sync was stopped or disconnected meanwhile; then the run ends. */
 	async function save(p: Progress) {
-		const m = await repo.getSync();
-		await repo.putSync({ ...m, cursor: p.cursor, revs: p.revs, agreed: p.agreed, sent: p.sent });
+		if (halted || !(await repo.saveProgress(p, token))) throw new Stopped();
 	}
 
 	/** Clears an item's outbox keys unless they were marked after `since`. */
@@ -317,6 +323,7 @@ export function createEngine({
 			await pushVersions();
 			setStatus('idle');
 		} catch (e) {
+			if (e instanceof Stopped) return;
 			if (e instanceof Refused) setStatus('refused');
 			else {
 				if (!(e instanceof Offline)) console.error('sync failed', e);
