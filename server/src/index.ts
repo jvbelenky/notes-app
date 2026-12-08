@@ -189,33 +189,32 @@ async function pushItems(req: Request, db: D1Database): Promise<Response> {
   return json({ results });
 }
 
+// One batch, whatever it carries: the inserts, then one prune for every note they touch.
+// A version too large for a row is left out (the device keeps it).
 async function putVersions(req: Request, db: D1Database): Promise<Response> {
   const b = await body(req);
   if (!Array.isArray(b.versions)) throw bad();
-  const versions: VersionIn[] = b.versions.map(parseVersion);
+  const versions: VersionIn[] = b.versions.map(parseVersion).filter((v: VersionIn) => v.blob.length <= MAX_BLOB);
   if (versions.length) {
-    await db.batch(
-      versions.map((v) =>
+    const noteIds = JSON.stringify([...new Set(versions.map((v) => v.noteId))]);
+    await db.batch([
+      ...versions.map((v) =>
         db
           .prepare('INSERT OR IGNORE INTO versions (id, note_id, created_at, kind, dismissed, blob) VALUES (?, ?, ?, ?, 0, ?)')
           .bind(v.id, v.noteId, v.createdAt, v.kind, v.blob)
-      )
-    );
-    for (const noteId of new Set(versions.map((v) => v.noteId))) await prune(db, noteId);
+      ),
+      db
+        .prepare(
+          `DELETE FROM versions WHERE note_id IN (SELECT value FROM json_each(?1))
+             AND created_at < ?2
+             AND NOT (kind = 'conflict' AND dismissed = 0)
+             AND id NOT IN (SELECT o.id FROM versions o WHERE o.note_id = versions.note_id
+                            ORDER BY o.created_at DESC LIMIT ?3)`
+        )
+        .bind(noteIds, Date.now() - 30 * DAY, KEEP_NEWEST)
+    ]);
   }
   return new Response(null, { status: 204 });
-}
-
-async function prune(db: D1Database, noteId: string) {
-  await db
-    .prepare(
-      `DELETE FROM versions WHERE note_id = ?1
-         AND created_at < ?2
-         AND NOT (kind = 'conflict' AND dismissed = 0)
-         AND id NOT IN (SELECT id FROM versions WHERE note_id = ?1 ORDER BY created_at DESC LIMIT ?3)`
-    )
-    .bind(noteId, Date.now() - 30 * DAY, KEEP_NEWEST)
-    .run();
 }
 
 async function listVersions(url: URL, db: D1Database): Promise<Response> {

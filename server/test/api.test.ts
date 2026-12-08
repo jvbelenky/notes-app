@@ -30,6 +30,39 @@ const version = (id: string, createdAt: number, kind = 'auto') => ({
 const listVersions = async () =>
   ((await (await call('GET', '/v1/versions?note=n1', A)).json()) as { versions: any[] }).versions;
 
+/** Calls the worker with a DB that counts queries as D1 does: a statement run alone is one, a batch is one. */
+async function counted(path: string, body: unknown) {
+  let queries = 0;
+  const wrap = (s: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(s, {
+      get(t, k) {
+        const v = Reflect.get(t, k);
+        if (k === 'bind') return (...a: unknown[]) => wrap(v.apply(t, a));
+        if (['first', 'run', 'all', 'raw'].includes(k as string)) {
+          return (...a: unknown[]) => (queries++, v.apply(t, a));
+        }
+        return typeof v === 'function' ? v.bind(t) : v;
+      }
+    });
+  const db = new Proxy(env.DB, {
+    get(t, k) {
+      if (k === 'prepare') return (q: string) => wrap(t.prepare(q));
+      if (k === 'batch') return (b: D1PreparedStatement[]) => (queries++, t.batch(b));
+      const v = Reflect.get(t, k);
+      return typeof v === 'function' ? v.bind(t) : v;
+    }
+  });
+  const res = await worker.fetch(
+    new Request(`https://x.test${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${A}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+    { DB: db }
+  );
+  return { res, queries };
+}
+
 describe('api', () => {
   it('claim is first-come', async () => {
     expect((await claim(A)).status).toBe(204);
@@ -121,36 +154,8 @@ describe('api', () => {
 
   it('a 60-item push is answered whole, within the Free plan\'s 50 queries', async () => {
     await claim(A);
-    // counts queries as D1 does: each statement run alone is one, a batch is one
-    let queries = 0;
-    const counted = (s: D1PreparedStatement): D1PreparedStatement =>
-      new Proxy(s, {
-        get(t, k) {
-          const v = Reflect.get(t, k);
-          if (k === 'bind') return (...a: unknown[]) => counted(v.apply(t, a));
-          if (['first', 'run', 'all', 'raw'].includes(k as string)) {
-            return (...a: unknown[]) => (queries++, v.apply(t, a));
-          }
-          return typeof v === 'function' ? v.bind(t) : v;
-        }
-      });
-    const db = new Proxy(env.DB, {
-      get(t, k) {
-        if (k === 'prepare') return (q: string) => counted(t.prepare(q));
-        if (k === 'batch') return (b: D1PreparedStatement[]) => (queries++, t.batch(b));
-        const v = Reflect.get(t, k);
-        return typeof v === 'function' ? v.bind(t) : v;
-      }
-    });
     const items = Array.from({ length: 60 }, (_, i) => note(`n${i}`, 0));
-    const res = await worker.fetch(
-      new Request('https://x.test/v1/push', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${A}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items })
-      }),
-      { DB: db }
-    );
+    const { res, queries } = await counted('/v1/push', { items });
     expect(res.status).toBe(200);
     expect(queries).toBeLessThanOrEqual(50);
     const { results } = (await res.json()) as { results: any[] };
@@ -198,5 +203,37 @@ describe('api', () => {
     const versions = Array.from({ length: 60 }, (_, i) => version(`r${i}`, recent + i));
     await call('POST', '/v1/versions', A, { versions });
     expect(await listVersions()).toHaveLength(60);
+  });
+
+  it('versions of 60 notes go in within the Free plan\'s 50 queries, each note pruned', async () => {
+    await claim(A);
+    const old = Date.now() - 60 * DAY;
+    const versions = Array.from({ length: 60 }, (_, n) =>
+      Array.from({ length: 52 }, (_, i) => ({ ...version(`n${n}v${i}`, old + i), noteId: `n${n}` }))
+    ).flat();
+    // stored first, so the request under test carries one new version per note
+    for (let i = 0; i < versions.length; i += 500)
+      await call('POST', '/v1/versions', A, { versions: versions.slice(i, i + 500) });
+    const fresh = Array.from({ length: 60 }, (_, n) => ({ ...version(`n${n}new`, old + 100), noteId: `n${n}` }));
+    const { res, queries } = await counted('/v1/versions', { versions: fresh });
+    expect(res.status).toBe(204);
+    expect(queries).toBeLessThanOrEqual(50);
+    const of = async (n: string) =>
+      ((await (await call('GET', `/v1/versions?note=${n}`, A)).json()) as { versions: any[] }).versions;
+    for (const n of ['n0', 'n59']) {
+      const list = await of(n);
+      expect(list).toHaveLength(50);
+      expect(list[0].id).toBe(`${n}new`);
+    }
+  });
+
+  it('a version too large for a row is left out; the rest go in', async () => {
+    await claim(A);
+    const big = { ...version('big', Date.now()), blob: 'v'.repeat(2_000_001) };
+    const res = await call('POST', '/v1/versions', A, {
+      versions: [version('a', Date.now()), big, version('b', Date.now())]
+    });
+    expect(res.status).toBe(204);
+    expect((await listVersions()).map((v) => v.id).sort()).toEqual(['a', 'b']);
   });
 });

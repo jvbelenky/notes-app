@@ -657,6 +657,69 @@ describe('sync engine', () => {
 		expect(server.items.get(`note:${n.id}`)?.rev).toBe(1);
 		expect(a.app.sync.status).toBe('idle');
 	});
+
+	it('text another tab saved while the syncing tab merged is kept', async () => {
+		const a = await device();
+		const phone = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'base' });
+		await sync(a, phone);
+		// a second tab on A's device, sharing its storage
+		const tab = new AppState();
+		await tab.init(a.repo, clock);
+		t += 1_000;
+		phone.app.editContent(n.id, { content: 'phone' });
+		await sync(phone);
+		t += 1_000;
+		// saved by the other tab after A last read the note: A has not heard of it yet
+		tab.editContent(n.id, { content: 'tab' });
+		await tab.flush();
+		await sync(a);
+		const stored = (await a.repo.getNote(n.id))!;
+		const texts = [stored.content, ...(await a.repo.versionsOf(n.id)).map((v) => v.content)];
+		expect(texts).toContain('tab');
+		expect(texts).toContain('phone');
+		expect(noteOf(a, n.id)?.content).toBe(stored.content);
+		expect(noteOf(a, n.id)?.conflict).toBe(stored.conflict);
+		// and both devices settle on the same note
+		await sync(a, phone, a);
+		expect(noteOf(phone, n.id)?.content).toBe(noteOf(a, n.id)?.content);
+	});
+
+	it('history goes up in requests a worker can take; one too large stays here', async () => {
+		const inner = server.connect(TOKEN);
+		const sent: { n: number; bytes: number }[] = [];
+		const transport: Transport = {
+			...inner,
+			putVersions: (vs) => {
+				sent.push({ n: vs.length, bytes: vs.reduce((s, v) => s + v.blob.length, 0) });
+				return inner.putVersions(vs);
+			}
+		};
+		const a = await device(transport);
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const v = (i: number, content = 'x') => ({
+			id: `v${i}`,
+			noteId: `n${i}`,
+			createdAt: i,
+			kind: 'auto' as const,
+			type: 'plain' as const,
+			title: '',
+			content,
+			dismissed: false
+		});
+		for (let i = 0; i < 45; i++) await a.repo.putVersion(v(i));
+		await a.repo.putVersion(v(45, 'x'.repeat(1_500_000)));
+		await sync(a);
+		expect(a.app.sync.status).toBe('idle');
+		expect(sent.every((s) => s.n <= 20 && s.bytes <= 4_000_000)).toBe(true);
+		expect(sent.reduce((s, x) => s + x.n, 0)).toBe(45);
+		expect(server.versionsOf('n0')).toHaveLength(1);
+		expect(server.versionsOf('n45')).toEqual([]);
+		expect(await a.repo.unpushedVersions()).toEqual([]);
+		expect(await a.repo.versionsOf('n45')).toHaveLength(1);
+		expect(warn).toHaveBeenCalled();
+	});
 });
 
 describe('httpTransport', () => {

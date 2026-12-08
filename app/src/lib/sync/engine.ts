@@ -51,6 +51,21 @@ const MAX_SENT = 10;
 /** Items per push request, and their blobs' total length: a request must fit a worker's limits. */
 const CHUNK_ITEMS = 20;
 const CHUNK_BYTES = 4_000_000;
+/** A blob the server can store in one row (its MAX_BLOB). */
+const MAX_BLOB = 1_900_000;
+/** Splits `blobs`' indexes into runs of at most CHUNK_ITEMS, CHUNK_BYTES long in all. */
+function chunks(blobs: string[]): [number, number][] {
+	const out: [number, number][] = [];
+	for (let i = 0; i < blobs.length;) {
+		let j = i + 1;
+		let bytes = blobs[i].length;
+		while (j < blobs.length && j - i < CHUNK_ITEMS && bytes + blobs[j].length <= CHUNK_BYTES)
+			bytes += blobs[j++].length;
+		out.push([i, j]);
+		i = j;
+	}
+	return out;
+}
 /** What a delete seals, so the server cannot forge one. */
 const TOMBSTONE = { deleted: true } as const;
 
@@ -222,20 +237,10 @@ export function createEngine({
 		for (let tries = 0; pending.length && tries < MAX_TRIES; tries++) {
 			const again: Pending[] = [];
 			const items = await Promise.all(pending.map((p) => toPush(p, m)));
-			for (let i = 0; i < pending.length;) {
-				let j = i + 1;
-				let bytes = items[i].blob.length;
-				while (
-					j < pending.length &&
-					j - i < CHUNK_ITEMS &&
-					bytes + items[j].blob.length <= CHUNK_BYTES
-				)
-					bytes += items[j++].blob.length;
+			for (const [i, j] of chunks(items.map((x) => x.blob)))
 				again.push(
 					...(await pushChunk(pending.slice(i, j), items.slice(i, j), m, contentDirty, marks))
 				);
-				i = j;
-			}
 			pending = again;
 		}
 	}
@@ -297,10 +302,23 @@ export function createEngine({
 				blob: await seal(key, 'version', v.id, v)
 			}))
 		);
-		await transport.putVersions(sealed);
-		// a dismissal is written as a change to the version, so it comes back here until sent
-		for (const v of vs) if (v.kind === 'conflict' && v.dismissed) await transport.dismiss(v.id);
-		for (const v of vs) await repo.markVersionPushed(v.id);
+		const fits = vs.filter((_, i) => sealed[i].blob.length <= MAX_BLOB);
+		const fitSealed = sealed.filter((x) => x.blob.length <= MAX_BLOB);
+		// too large: it stays here, marked so it is not sealed again every run
+		for (const v of vs)
+			if (!fits.includes(v)) {
+				console.warn('sync: a version is too large for the server; kept on this device');
+				await repo.markVersionPushed(v.id);
+			}
+		// each request's worth is marked once it lands, so a cut connection resends only the rest
+		for (const [i, j] of chunks(fitSealed.map((x) => x.blob))) {
+			await transport.putVersions(fitSealed.slice(i, j));
+			for (const v of fits.slice(i, j)) {
+				// a dismissal is written as a change to the version, so it comes back here until sent
+				if (v.kind === 'conflict' && v.dismissed) await transport.dismiss(v.id);
+				await repo.markVersionPushed(v.id);
+			}
+		}
 	}
 
 	/** Pulls every page; true if it merged into an item still waiting to be pushed. */
