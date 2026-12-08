@@ -43,7 +43,8 @@ const DEFAULT_UI: UiState = {
 	showTypeIcon: true
 };
 
-const META_FIELDS = new Set<string>(META_KEYS.filter((k) => k !== 'deleted'));
+/** Fields stamped in fieldTimes: the undoable ones, plus conflict, which undo leaves alone. */
+const META_FIELDS = new Set<string>([...META_KEYS.filter((k) => k !== 'deleted'), 'conflict']);
 const SAVE_DELAY = 300;
 
 export class AppState {
@@ -89,7 +90,7 @@ export class AppState {
 			const now = this.now();
 			const fieldTimes = { ...n.fieldTimes };
 			for (const k of META_FIELDS) fieldTimes[k as MetaField] = now;
-			Object.assign(n, { ...newNote(n.id, now), fieldTimes });
+			Object.assign(n, { ...newNote(n.id, now), fieldTimes }); // resets conflict to null too
 			this.history.forget(n.id);
 		} else {
 			this.notes.push(newNote(crypto.randomUUID(), this.now()));
@@ -109,7 +110,7 @@ export class AppState {
 			id,
 			setTimeout(() => {
 				this.pendingSaves.delete(id);
-				this.saveNote(n);
+				this.saveContent(n);
 			}, SAVE_DELAY)
 		);
 	}
@@ -119,7 +120,7 @@ export class AppState {
 		for (const [id, timer] of this.pendingSaves) {
 			clearTimeout(timer);
 			const n = this.note(id);
-			if (n) this.saveNote(n);
+			if (n) this.saveContent(n);
 		}
 		this.pendingSaves.clear();
 		await Promise.all(this.writes);
@@ -218,6 +219,7 @@ export class AppState {
 			order: tagRules.lastOrder(this.tags),
 			x: null,
 			y: null,
+			changedAt: 0,
 			...t
 		};
 		const depth = this.stepDepth();
@@ -440,9 +442,13 @@ export class AppState {
 	/** Swaps in a new tag list and persists only what changed. */
 	private replaceTags(next: Tag[]): void {
 		const before = new Map($state.snapshot(this.tags).map((t) => [t.id, JSON.stringify(t)]));
+		const now = this.now();
 		this.tags = next;
 		for (const t of this.tags) {
-			if (before.get(t.id) !== JSON.stringify(t)) this.saveTag(t);
+			if (before.get(t.id) !== JSON.stringify(t)) {
+				t.changedAt = now;
+				this.saveTag(t);
+			}
 			before.delete(t.id);
 		}
 		for (const id of before.keys()) this.write((r) => r.deleteTag(id));
@@ -451,6 +457,15 @@ export class AppState {
 	private saveNote(n: Note): void {
 		const plain = $state.snapshot(n);
 		this.write((r) => r.putNote(plain));
+	}
+
+	/** Saves a note after a content edit, which also marks its content for pushing. */
+	private saveContent(n: Note): void {
+		const plain = $state.snapshot(n);
+		this.write(async (r) => {
+			await r.putNote(plain);
+			await r.markDirty(`content:${plain.id}`);
+		});
 	}
 
 	private saveTag(t: Tag): void {

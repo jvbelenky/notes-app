@@ -21,6 +21,7 @@ const tag = (id: string, over: Partial<Tag> = {}): Tag => ({
 	order: 0,
 	x: null,
 	y: null,
+	changedAt: 0,
 	...over
 });
 

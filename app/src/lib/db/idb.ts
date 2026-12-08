@@ -1,5 +1,10 @@
 import { openDB } from 'idb';
-import type { Note, Tag } from '../model/types';
+import type { Note, SyncMeta, Tag, Version } from '../model/types';
+
+export interface WriteOpts {
+	/** A change that came from the server: not marked for pushing. */
+	remote?: boolean;
+}
 
 export interface Repo {
 	loadAll(): Promise<{
@@ -7,11 +12,45 @@ export interface Repo {
 		tags: Tag[];
 		ui: Record<string, unknown>;
 	}>;
-	putNote(n: Note): Promise<void>;
-	putTag(t: Tag): Promise<void>;
-	deleteTag(id: string): Promise<void>;
+	getNote(id: string): Promise<Note | undefined>;
+	getTag(id: string): Promise<Tag | undefined>;
+	putNote(n: Note, opts?: WriteOpts): Promise<void>;
+	putTag(t: Tag, opts?: WriteOpts): Promise<void>;
+	deleteTag(id: string, opts?: WriteOpts): Promise<void>;
 	putUi(key: string, value: unknown): Promise<void>;
+	/** Keys `note:<id>`, `tag:<id>`, `content:<id>` changed locally since their last push. */
+	outbox(): Promise<string[]>;
+	markDirty(key: string): Promise<void>;
+	/** Removes the key unless it was marked again after `ifUnchangedSince`. */
+	clearDirty(key: string, ifUnchangedSince: number): Promise<void>;
+	getSync(): Promise<SyncMeta>;
+	putSync(m: SyncMeta): Promise<void>;
+	putVersion(v: Version): Promise<void>;
+	/** Newest first. */
+	versionsOf(noteId: string): Promise<Version[]>;
+	unpushedVersions(): Promise<Version[]>;
+	markVersionPushed(id: string): Promise<void>;
+	deleteVersion(id: string): Promise<void>;
 }
+
+/** What the repo stores for a version: the app never sees `pushed`. */
+export type StoredVersion = Version & { pushed: boolean };
+
+export const defaultSync = (): SyncMeta => ({
+	cursor: 0,
+	revs: {},
+	agreed: {},
+	token: null,
+	key: null,
+	state: 'off'
+});
+
+/** Fills in what data from before sync lacks. */
+export const normNote = (n: Note): Note => ({ ...n, conflict: n.conflict ?? null });
+export const normTag = (t: Tag): Tag => ({ ...t, changedAt: t.changedAt ?? 0 });
+
+export const publicVersion = ({ pushed: _pushed, ...v }: StoredVersion): Version => v;
+export const newestFirst = (a: Version, b: Version): number => b.createdAt - a.createdAt;
 
 async function guard(write: () => Promise<unknown>): Promise<void> {
 	try {
@@ -22,11 +61,25 @@ async function guard(write: () => Promise<unknown>): Promise<void> {
 }
 
 export async function openRepo(name = 'notes'): Promise<Repo> {
-	const db = await openDB(name, 1, {
-		upgrade(d) {
-			d.createObjectStore('notes', { keyPath: 'id' });
-			d.createObjectStore('tags', { keyPath: 'id' });
-			d.createObjectStore('ui');
+	const db = await openDB(name, 2, {
+		async upgrade(d, oldVersion, _new, tx) {
+			if (oldVersion < 1) {
+				d.createObjectStore('notes', { keyPath: 'id' });
+				d.createObjectStore('tags', { keyPath: 'id' });
+				d.createObjectStore('ui');
+			}
+			d.createObjectStore('outbox');
+			d.createObjectStore('sync');
+			d.createObjectStore('versions', { keyPath: 'id' }).createIndex('noteId', 'noteId');
+			if (oldVersion >= 1) {
+				// everything that exists locally has never been pushed
+				const at = Date.now();
+				const outbox = tx.objectStore('outbox');
+				const notes = await tx.objectStore('notes').getAllKeys();
+				const tags = await tx.objectStore('tags').getAllKeys();
+				for (const id of notes) await outbox.put(at, `note:${String(id)}`);
+				for (const id of tags) await outbox.put(at, `tag:${String(id)}`);
+			}
 		}
 	});
 	return {
@@ -40,11 +93,66 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 			]);
 			const ui: Record<string, unknown> = {};
 			keys.forEach((k, i) => (ui[String(k)] = values[i]));
-			return { notes, tags, ui };
+			return { notes: notes.map(normNote), tags: tags.map(normTag), ui };
 		},
-		putNote: (n) => guard(() => db.put('notes', structuredClone(n))),
-		putTag: (t) => guard(() => db.put('tags', structuredClone(t))),
-		deleteTag: (id) => guard(() => db.delete('tags', id)),
-		putUi: (key, value) => guard(() => db.put('ui', structuredClone(value), key))
+		async getNote(id) {
+			const n = await db.get('notes', id);
+			return n && normNote(n);
+		},
+		async getTag(id) {
+			const t = await db.get('tags', id);
+			return t && normTag(t);
+		},
+		putNote: (n, opts) =>
+			guard(async () => {
+				const tx = db.transaction(['notes', 'outbox'], 'readwrite');
+				tx.objectStore('notes').put(structuredClone(n));
+				if (!opts?.remote) tx.objectStore('outbox').put(Date.now(), `note:${n.id}`);
+				await tx.done;
+			}),
+		putTag: (t, opts) =>
+			guard(async () => {
+				const tx = db.transaction(['tags', 'outbox'], 'readwrite');
+				tx.objectStore('tags').put(structuredClone(t));
+				if (!opts?.remote) tx.objectStore('outbox').put(Date.now(), `tag:${t.id}`);
+				await tx.done;
+			}),
+		deleteTag: (id, opts) =>
+			guard(async () => {
+				const tx = db.transaction(['tags', 'outbox'], 'readwrite');
+				tx.objectStore('tags').delete(id);
+				if (!opts?.remote) tx.objectStore('outbox').put(Date.now(), `tag:${id}`);
+				await tx.done;
+			}),
+		putUi: (key, value) => guard(() => db.put('ui', structuredClone(value), key)),
+		outbox: async () => (await db.getAllKeys('outbox')).map(String),
+		markDirty: (key) => guard(() => db.put('outbox', Date.now(), key)),
+		async clearDirty(key, ifUnchangedSince) {
+			const tx = db.transaction('outbox', 'readwrite');
+			const at = await tx.store.get(key);
+			if (at !== undefined && at <= ifUnchangedSince) await tx.store.delete(key);
+			await tx.done;
+		},
+		async getSync() {
+			return { ...defaultSync(), ...(await db.get('sync', 'meta')) };
+		},
+		putSync: (m) => guard(() => db.put('sync', m, 'meta')),
+		putVersion: (v) => guard(() => db.put('versions', { ...structuredClone(v), pushed: false })),
+		async versionsOf(noteId) {
+			const all: StoredVersion[] = await db.getAllFromIndex('versions', 'noteId', noteId);
+			return all.map(publicVersion).sort(newestFirst);
+		},
+		async unpushedVersions() {
+			const all: StoredVersion[] = await db.getAll('versions');
+			return all.filter((v) => !v.pushed).map(publicVersion);
+		},
+		markVersionPushed: (id) =>
+			guard(async () => {
+				const tx = db.transaction('versions', 'readwrite');
+				const v = await tx.store.get(id);
+				if (v) await tx.store.put({ ...v, pushed: true });
+				await tx.done;
+			}),
+		deleteVersion: (id) => guard(() => db.delete('versions', id))
 	};
 }

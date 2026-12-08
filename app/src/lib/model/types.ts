@@ -1,7 +1,7 @@
 export type NoteType = 'plain' | 'rich' | 'whiteboard';
 export type Triage = 'new' | 'on' | 'now';
 export type MetaField =
-	'tags' | 'order' | 'archived' | 'trashedAt' | 'triage' | 'triageDue' | 'snoozeStep';
+	'tags' | 'order' | 'archived' | 'trashedAt' | 'triage' | 'triageDue' | 'snoozeStep' | 'conflict';
 
 export interface Note {
 	id: string;
@@ -18,6 +18,8 @@ export interface Note {
 	triageDue: number;
 	snoozeStep: number;
 	deleted: boolean;
+	/** Id of a conflict version holding the other side's content, or null. */
+	conflict: string | null;
 	fieldTimes: Partial<Record<MetaField, number>>;
 }
 
@@ -30,6 +32,31 @@ export interface Tag {
 	order: number;
 	x: number | null;
 	y: number | null;
+	/** When this tag last changed on this device or was merged; stamped by AppState. */
+	changedAt: number;
 }
 
 export type Place = 'live' | 'archived' | 'trashed' | 'gone';
+
+export type VersionKind = 'auto' | 'conversion' | 'conflict';
+
+export interface Version {
+	id: string;
+	noteId: string;
+	createdAt: number;
+	kind: VersionKind;
+	type: NoteType;
+	title: string;
+	content: string;
+	dismissed: boolean;
+}
+
+export interface SyncMeta {
+	cursor: number;
+	revs: Record<string, number>;
+	/** The editedAt both sides last held, per note. */
+	agreed: Record<string, number>;
+	token: string | null;
+	key: CryptoKey | null;
+	state: 'off' | 'on' | 'refused';
+}

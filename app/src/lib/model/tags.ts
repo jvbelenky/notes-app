@@ -70,7 +70,8 @@ export function groupTags(tags: Tag[], ids: string[], newId: string): Tag[] {
 		group: true,
 		order: first.order,
 		x: first.x,
-		y: first.y
+		y: first.y,
+		changedAt: 0
 	};
 	const moved = tags.map((t) =>
 		ids.includes(t.id) ? { ...t, parent: newId, color: first.color, x: null, y: null } : t

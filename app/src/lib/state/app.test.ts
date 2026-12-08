@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppState } from './app.svelte';
 import { openRepo, type Repo } from '../db/idb';
+import { bootApp } from '../db/boot';
 import { newNote } from '../model/edits';
 import { DAY } from '../model/lifecycle';
 
@@ -456,5 +457,68 @@ describe('AppState', () => {
 		expect(app.canRedo).toBe(false);
 		app.undo();
 		expect(app.tags).toEqual([]);
+	});
+
+	it('tag changes stamp changedAt', async () => {
+		const app = await setup();
+		const tag = app.addTag({ name: 'x' });
+		expect(app.tags[0].changedAt).toBe(t);
+		t += 10;
+		app.moveTagOnCanvas(tag.id, 5, 6);
+		expect(app.tags[0].changedAt).toBe(t);
+		t += 10;
+		app.undo();
+		expect(app.tags[0].changedAt).toBe(t);
+		const stored = await (app as unknown as { repo: Repo }).repo.getTag(tag.id);
+		expect(stored?.changedAt).toBe(t);
+	});
+
+	it('deleting a tag leaves a dirty key for it', async () => {
+		const repo = await freshRepo();
+		const app = await setup(repo);
+		const tag = app.addTag({ name: 'x' });
+		await app.flush();
+		await repo.clearDirty(`tag:${tag.id}`, Infinity);
+		app.deleteTags([tag.id]);
+		await app.flush();
+		expect(await repo.getTag(tag.id)).toBeUndefined();
+		expect(await repo.outbox()).toContain(`tag:${tag.id}`);
+	});
+
+	it('editing content marks content, organising does not', async () => {
+		const repo = await freshRepo();
+		const app = await setup(repo);
+		const n = app.createNote();
+		await app.flush();
+		expect(await repo.outbox()).toEqual([`note:${n.id}`]);
+		app.editContent(n.id, { content: 'hi' });
+		await app.flush();
+		expect((await repo.outbox()).sort()).toEqual([`content:${n.id}`, `note:${n.id}`]);
+		await repo.clearDirty(`content:${n.id}`, Infinity);
+		app.answer(n.id, 'letGo');
+		await app.flush();
+		expect(await repo.outbox()).not.toContain(`content:${n.id}`);
+		expect(app.notes[0].fieldTimes.archived).toBe(t);
+	});
+
+	it('conflict is stamped but not undone', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		(app as unknown as { patch(id: string, p: object): void }).patch(n.id, { conflict: 'v1' });
+		expect(app.notes[0].fieldTimes.conflict).toBe(t);
+		app.answer(n.id, 'letGo');
+		app.undo();
+		expect(app.notes[0].conflict).toBe('v1');
+	});
+
+	it('init falls back to memory when IndexedDB fails', async () => {
+		const app = new AppState();
+		await bootApp(app, () => Promise.reject(new Error('blocked')), clock);
+		expect(app.toast?.text).toBe('Not saved');
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'works' });
+		await app.flush();
+		expect(app.notes[0].content).toBe('works');
+		expect(app.toast?.text).toBe('Not saved');
 	});
 });

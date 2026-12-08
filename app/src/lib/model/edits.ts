@@ -29,6 +29,7 @@ export function newNote(id: string, now: number): Note {
 		triageDue: 0,
 		snoozeStep: 0,
 		deleted: false,
+		conflict: null,
 		fieldTimes: {}
 	};
 }

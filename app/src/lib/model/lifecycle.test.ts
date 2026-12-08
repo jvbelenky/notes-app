@@ -32,6 +32,7 @@ function mk(over: Partial<Note> = {}): Note {
 		triageDue: 0,
 		snoozeStep: 0,
 		deleted: false,
+		conflict: null,
 		fieldTimes: {},
 		...over
 	};

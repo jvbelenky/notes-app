@@ -2,7 +2,7 @@
 	import { flushSync, onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { app } from '../state/app.svelte';
-	import { openRepo } from '../db/idb';
+	import { bootApp } from '../db/boot';
 	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { placeOf, isBlank, isDue } from '../model/lifecycle';
 	import { byEdited } from '../model/search';
@@ -49,18 +49,13 @@
 		const flush = () => void app.flush();
 		addEventListener('pagehide', flush);
 		document.addEventListener('visibilitychange', hide);
-		void openRepo()
-			.then((repo) => app.init(repo))
-			.catch(() => {
-				app.toast = { text: 'Not saved' };
-			})
-			.then(() => {
-				const w = Math.max(180, Math.min(560, app.ui.railWidth));
-				if (w !== app.ui.railWidth) app.setUi('railWidth', w);
-				if (!isPhone()) resume();
-				else if (!toStack() && app.ui.screen === 'triage') app.setUi('screen', 'list');
-				ready = true;
-			});
+		void bootApp(app).then(() => {
+			const w = Math.max(180, Math.min(560, app.ui.railWidth));
+			if (w !== app.ui.railWidth) app.setUi('railWidth', w);
+			if (!isPhone()) resume();
+			else if (!toStack() && app.ui.screen === 'triage') app.setUi('screen', 'list');
+			ready = true;
+		});
 		return () => {
 			off();
 			removeEventListener('pagehide', flush);

@@ -17,7 +17,8 @@ const tags: Tag[] = [
 		group: false,
 		order: 0,
 		x: null,
-		y: null
+		y: null,
+		changedAt: 0
 	}
 ];
 
