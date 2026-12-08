@@ -111,7 +111,7 @@ export function createSnapshotter(
 		const v: Version = {
 			id: crypto.randomUUID(),
 			noteId: id,
-			createdAt: before.editedAt,
+			createdAt: at,
 			kind: 'auto',
 			type: before.type,
 			title: before.title,

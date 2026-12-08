@@ -128,6 +128,25 @@ describe('snapshots', () => {
 		expect(await contents(n.id)).toEqual([]);
 	});
 
+	it('a restore keeps what was there even on a long-untouched note full of history', async () => {
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'from long ago' });
+		await app.flush();
+		vi.setSystemTime(Date.now() + 40 * DAY);
+		for (let i = 0; i < 50; i++)
+			await repo.putVersion(
+				version({ id: `old${i}`, noteId: n.id, createdAt: Date.now() - 35 * DAY + i })
+			);
+		await app.restoreVersion(version({ noteId: n.id, content: 'restored' }));
+		app.editContent(n.id, { content: 'restored, typed' });
+		await wait(61 * SEC);
+		app.editContent(n.id, { content: 'restored, typed more' });
+		await wait(61 * SEC);
+		const held = await repo.versionsOf(n.id);
+		expect(held.map((v) => v.content)).toContain('from long ago');
+		expect(held.map((v) => v.content)).toContain('restored, typed');
+	});
+
 	it('restore is an edit and Undo brings back what was there', async () => {
 		const n = app.createNote();
 		app.editContent(n.id, { content: 'v1' });

@@ -34,7 +34,7 @@ export interface RemovedTag {
 export type WriteListener = (key: string, local: boolean) => void;
 
 /** A note's content as it was before an edit. */
-export type Before = Pick<Note, 'type' | 'title' | 'content' | 'editedAt'>;
+export type Before = Pick<Note, 'type' | 'title' | 'content'>;
 export type EditListener = (id: string, before: Before) => void;
 export type UiListener = (key: keyof UiState) => void;
 
@@ -155,12 +155,7 @@ export class AppState {
 	editContent(id: string, change: { content?: string; title?: string; type?: NoteType }): void {
 		const n = this.note(id);
 		if (!n) return;
-		const before: Before = {
-			type: n.type,
-			title: n.title,
-			content: n.content,
-			editedAt: n.editedAt
-		};
+		const before: Before = { type: n.type, title: n.title, content: n.content };
 		for (const fn of this.editListeners) {
 			try {
 				fn(id, before);
@@ -285,7 +280,7 @@ export class AppState {
 		const kept: Version = {
 			id: crypto.randomUUID(),
 			noteId: n.id,
-			createdAt: n.editedAt,
+			createdAt: this.now(),
 			kind: 'auto',
 			...before,
 			dismissed: false
