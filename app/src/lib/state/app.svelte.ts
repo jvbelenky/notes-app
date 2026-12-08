@@ -75,6 +75,8 @@ export class AppState {
 	private history = createHistory();
 	private pendingSaves = new Map<string, ReturnType<typeof setTimeout>>();
 	private writes = new Set<Promise<void>>();
+	/** Counts writes started, so a reader can tell whether any began while it was reading. */
+	writeSeq = 0;
 
 	async init(repo: Repo, now: () => number = Date.now): Promise<void> {
 		this.repo = repo;
@@ -126,6 +128,11 @@ export class AppState {
 		);
 	}
 
+	/** Resolves once every write in flight has landed (or failed). */
+	async settled(): Promise<void> {
+		while (this.writes.size > 0) await Promise.all(this.writes);
+	}
+
 	/** Writes debounced edits now and waits for every write in flight. */
 	async flush(): Promise<void> {
 		for (const [id, timer] of this.pendingSaves) {
@@ -173,6 +180,9 @@ export class AppState {
 		opts: { quiet?: boolean } = {}
 	): Promise<string[]> {
 		const key = (k: string) => (opts.quiet ? undefined : k);
+		// quiet: the data came from storage itself, so apply it to memory only
+		const put = (op: (r: Repo) => Promise<void>, k: string) =>
+			opts.quiet ? Promise.resolve() : this.write(op, key(k));
 		const kept: string[] = [];
 		const writes: Promise<void>[] = [];
 		for (const r of notes) {
@@ -184,21 +194,19 @@ export class AppState {
 			if (n) Object.assign(n, structuredClone(r));
 			else this.notes.push(structuredClone(r));
 			const plain = $state.snapshot(this.note(r.id)!);
-			writes.push(this.write((repo) => repo.putNote(plain, { remote: true }), key(`note:${r.id}`)));
+			writes.push(put((repo) => repo.putNote(plain, { remote: true }), `note:${r.id}`));
 		}
 		for (const r of tags) {
 			const i = this.tags.findIndex((t) => t.id === r.id);
 			if ('deleted' in r) {
 				if (i >= 0) this.tags.splice(i, 1);
-				writes.push(
-					this.write((repo) => repo.deleteTag(r.id, { remote: true }), key(`tag:${r.id}`))
-				);
+				writes.push(put((repo) => repo.deleteTag(r.id, { remote: true }), `tag:${r.id}`));
 				continue;
 			}
 			if (i >= 0) this.tags[i] = structuredClone(r);
 			else this.tags.push(structuredClone(r));
 			const plain = structuredClone(r);
-			writes.push(this.write((repo) => repo.putTag(plain, { remote: true }), key(`tag:${r.id}`)));
+			writes.push(put((repo) => repo.putTag(plain, { remote: true }), `tag:${r.id}`));
 		}
 		await Promise.all(writes);
 		return kept;
@@ -539,6 +547,7 @@ export class AppState {
 	/** Fire-and-forget write; a failure shows its "Not saved" message. Resolves either way. */
 	private write(op: (r: Repo) => Promise<void>, key?: string): Promise<void> {
 		if (!this.repo) return Promise.resolve();
+		this.writeSeq++;
 		const p = op(this.repo).then(
 			() => {
 				if (key) this.onWrite?.(key);

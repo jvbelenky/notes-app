@@ -25,11 +25,21 @@ export function connectTabs(app: AppState, repo: Repo): () => void {
 
 async function reload(app: AppState, repo: Repo, key: string): Promise<void> {
 	const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+	// Read only when none of this tab's own writes is in flight or began during the read, so
+	// stored data is never older than what this tab holds.
+	const read = async <T>(get: () => Promise<T>): Promise<T> => {
+		for (;;) {
+			await app.settled();
+			const seq = app.writeSeq;
+			const got = await get();
+			if (seq === app.writeSeq) return got;
+		}
+	};
 	if (kind === 'tag') {
-		const tag = await repo.getTag(id);
+		const tag = await read(() => repo.getTag(id));
 		await app.applyRemote([], [tag ?? { id, deleted: true }], { quiet: true });
 	} else if (kind === 'note') {
-		const note = await repo.getNote(id);
+		const note = await read(() => repo.getNote(id));
 		if (!note) return;
 		const kept = await app.applyRemote([note], [], { quiet: true });
 		if (kept.includes(id)) takeNewerMeta(app, note);
@@ -54,7 +64,11 @@ export function syncLeader(run: () => void): void {
 	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
 	if (!locks) return run();
 	void locks.request('notes-sync', () => {
-		run();
+		try {
+			run();
+		} catch (e) {
+			console.error(e);
+		}
 		return new Promise<never>(() => {});
 	});
 }

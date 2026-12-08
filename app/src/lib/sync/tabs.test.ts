@@ -92,6 +92,32 @@ describe('connectTabs', () => {
 		off();
 	});
 
+	it('a message in flight does not undo what this tab changed meanwhile', async () => {
+		const { a, b, repoB, off } = await twoTabs();
+		const n = a.createNote();
+		await a.flush();
+		await settle();
+		// A writes; while B's reload is under way, B organises the same note
+		const getNote = repoB.getNote.bind(repoB);
+		let organised = false;
+		repoB.getNote = async (id) => {
+			const old = await getNote(id);
+			if (!organised) {
+				organised = true;
+				b.answer(n.id, 'letGo');
+			}
+			return old;
+		};
+		a.editContent(n.id, { content: 'from A' });
+		await a.flush();
+		await settle();
+		await b.flush();
+		await settle();
+		expect(b.notes.find((x) => x.id === n.id)?.archived).toBe(true);
+		expect((await repoB.getNote(n.id))?.archived).toBe(true);
+		off();
+	});
+
 	it('keeps its own newer metadata over an older message', async () => {
 		const { a, b, off } = await twoTabs();
 		const n = a.createNote();
