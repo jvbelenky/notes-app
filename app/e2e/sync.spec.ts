@@ -25,6 +25,11 @@ async function open(page: Page) {
 
 async function device(browser: Browser, viewport = DESKTOP): Promise<Device> {
 	const context = await browser.newContext({ viewport });
+	// the app captures Date.now when it starts, so the hook goes in before it loads (see ticker)
+	await context.addInitScript(() => {
+		const real = Date.now.bind(Date);
+		Date.now = () => (window as unknown as { __now?: number }).__now ?? real();
+	});
 	const page = await context.newPage();
 	await open(page);
 	return { context, page };
@@ -45,6 +50,19 @@ async function connect(page: Page, passphrase = PASS) {
 
 /** Saves pending typing and runs sync now, as focus would. */
 const syncNow = (page: Page) => page.evaluate(() => (window as any).__syncNow());
+
+/**
+ * Newer stamps win a merge, but the host clock can step back (WSL2 does, by about a second),
+ * which flips who wins. A test that depends on the order of edits on two devices sets the
+ * clock itself (devices from `device()` can): each call moves both pages to a later time.
+ */
+function ticker(...pages: Page[]) {
+	let t = Date.now();
+	return async () => {
+		t += 10_000;
+		await Promise.all(pages.map((p) => p.evaluate((now) => ((window as any).__now = now), t)));
+	};
+}
 
 async function write(page: Page, text: string) {
 	await page.keyboard.press('Control+n');
@@ -241,7 +259,9 @@ test('concurrent edits show the banner on both devices', async ({ browser }) => 
 	await expect(dot(b.page, 'In sync')).toBeVisible();
 	for (const p of [a.page, b.page]) await p.keyboard.press('Escape');
 
+	const tick = ticker(a.page, b.page);
 	const base = `both ${uid()}`;
+	await tick();
 	await write(a.page, base);
 	await syncNow(a.page);
 	await syncNow(b.page);
@@ -251,10 +271,14 @@ test('concurrent edits show the banner on both devices', async ({ browser }) => 
 	await expect(editor(b.page)).toHaveValue(base);
 
 	// both edit before either hears of the other; B's is the later one
+	await tick();
 	await editor(a.page).fill(`${base} from A`);
 	await syncNow(a.page);
+	await tick();
 	await editor(b.page).fill(`${base} from B`);
+	await tick();
 	await syncNow(b.page);
+	await tick();
 	await syncNow(a.page);
 
 	for (const p of [a.page, b.page]) {
@@ -268,6 +292,7 @@ test('concurrent edits show the banner on both devices', async ({ browser }) => 
 		await panel.getByRole('button', { name: 'Close' }).click();
 	}
 
+	await tick();
 	await a.page.locator('[data-conflict]').getByRole('button', { name: 'Dismiss' }).click();
 	await expect(a.page.locator('[data-conflict]')).toHaveCount(0);
 	await syncNow(a.page);
