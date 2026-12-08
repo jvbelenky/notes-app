@@ -73,6 +73,28 @@ describe('api', () => {
     expect((await push([note('n1', 1)])).results[0]).toMatchObject({ ok: true, rev: 2 });
   });
 
+  it('missing row accepts any baseRev', async () => {
+    await claim(A);
+    expect((await push([note('n1', 7)])).results[0]).toMatchObject({ ok: true, rev: 1 });
+  });
+
+  it('negative or fractional baseRev is 400', async () => {
+    await claim(A);
+    for (const baseRev of [-1, 1.5]) {
+      expect((await call('POST', '/v1/push', A, { items: [note('n1', baseRev)] })).status).toBe(400);
+    }
+  });
+
+  it('a re-push moves the item to a higher seq', async () => {
+    await claim(A);
+    await push([note('n1', 0)]);
+    const cursor = (await pull()).cursor;
+    await push([note('n1', 1)]);
+    const p = await pull(`since=${cursor}`);
+    expect(p.items).toHaveLength(1);
+    expect(p.items[0]).toMatchObject({ id: 'n1', rev: 2 });
+  });
+
   it('pull pages by cursor', async () => {
     await claim(A);
     await push([note('a', 0), note('b', 0), note('c', 0)]);

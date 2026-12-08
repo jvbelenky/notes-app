@@ -50,6 +50,11 @@ const bad = () => new HttpError(400);
 
 const str = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : (() => { throw bad(); })());
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : (() => { throw bad(); })());
+const nonNegInt = (v: unknown): number => {
+  const n = num(v);
+  if (!Number.isInteger(n) || n < 0) throw bad();
+  return n;
+};
 const oneOf = <T extends string>(v: unknown, set: readonly T[]): T =>
   set.includes(v as T) ? (v as T) : (() => { throw bad(); })();
 
@@ -60,7 +65,7 @@ function parsePush(v: any): Push {
   return {
     kind: oneOf(v.kind, ['note', 'tag'] as const),
     id: str(v.id),
-    baseRev: num(v.baseRev),
+    baseRev: nonNegInt(v.baseRev),
     stamp: num(v.stamp),
     deleted,
     blob
@@ -133,10 +138,10 @@ async function pull(url: URL, db: D1Database): Promise<Response> {
   return json({ items, cursor: items.length ? items[items.length - 1].seq : since, more });
 }
 
-// The swap succeeds only if the row is absent and baseRev is 0, or the row's
+// The swap succeeds only if the row is absent (whatever baseRev: nothing to conflict with), or the row's
 // rev equals baseRev and it is not a tombstone (deletes are final). The same
 // condition guards the seq bump and the write, so they commit together or not at all.
-const COND = `((NOT EXISTS (SELECT 1 FROM items WHERE kind = ?1 AND id = ?2) AND ?3 = 0)
+const COND = `(NOT EXISTS (SELECT 1 FROM items WHERE kind = ?1 AND id = ?2)
   OR EXISTS (SELECT 1 FROM items WHERE kind = ?1 AND id = ?2 AND rev = ?3 AND deleted = 0))`;
 
 async function pushOne(db: D1Database, p: Push) {
@@ -147,7 +152,7 @@ async function pushOne(db: D1Database, p: Push) {
     db
       .prepare(
         `INSERT INTO items (kind, id, rev, seq, stamp, deleted, blob)
-         SELECT ?1, ?2, ?3 + 1, CAST(value AS INTEGER), ?4, ?5, ?6 FROM meta
+         SELECT ?1, ?2, CASE WHEN EXISTS (SELECT 1 FROM items WHERE kind = ?1 AND id = ?2) THEN ?3 + 1 ELSE 1 END, CAST(value AS INTEGER), ?4, ?5, ?6 FROM meta
          WHERE key = 'seq' AND ${COND}
          ON CONFLICT (kind, id) DO UPDATE SET
            rev = excluded.rev, seq = excluded.seq, stamp = excluded.stamp,
@@ -254,8 +259,11 @@ export default {
       try {
         res = await route(req, env.DB);
       } catch (e) {
-        if (!(e instanceof HttpError)) throw e;
-        res = new Response(null, { status: e.status });
+        if (e instanceof HttpError) res = new Response(null, { status: e.status });
+        else {
+          console.error(e);
+          res = new Response(null, { status: 500 });
+        }
       }
     }
     const out = new Response(res.body, res);
