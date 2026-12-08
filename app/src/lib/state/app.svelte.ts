@@ -31,6 +31,8 @@ export interface RemovedTag {
 	deleted: true;
 }
 
+export type WriteListener = (key: string, local: boolean) => void;
+
 export interface Toast {
 	text: string;
 	undo?: () => void;
@@ -66,8 +68,8 @@ export class AppState {
 
 	/** The tag made last: `version` after making it, `depth` of history before. */
 	private addedTag: { id: string; version: number; depth: number } | null = null;
-	/** Called with `note:<id>` / `tag:<id>` after each write lands, except quiet remote ones. */
-	onWrite: ((key: string) => void) | null = null;
+	/** Told `note:<id>` / `tag:<id>` after each write lands (quiet remote ones excepted). */
+	private writeListeners = new Set<WriteListener>();
 	private batching = false;
 	private batchDepth = 0;
 	private repo: Repo | null = null;
@@ -77,6 +79,15 @@ export class AppState {
 	private writes = new Set<Promise<void>>();
 	/** Counts writes started, so a reader can tell whether any began while it was reading. */
 	writeSeq = 0;
+
+	/**
+	 * Calls `fn` with each write's key once it lands, and whether it was a local change (one
+	 * marked for pushing) rather than a remote one. Returns a function that stops it.
+	 */
+	addWriteListener(fn: WriteListener): () => void {
+		this.writeListeners.add(fn);
+		return () => this.writeListeners.delete(fn);
+	}
 
 	async init(repo: Repo, now: () => number = Date.now): Promise<void> {
 		this.repo = repo;
@@ -179,10 +190,9 @@ export class AppState {
 		tags: (Tag | RemovedTag)[],
 		opts: { quiet?: boolean } = {}
 	): Promise<string[]> {
-		const key = (k: string) => (opts.quiet ? undefined : k);
 		// quiet: the data came from storage itself, so apply it to memory only
 		const put = (op: (r: Repo) => Promise<void>, k: string) =>
-			opts.quiet ? Promise.resolve() : this.write(op, key(k));
+			opts.quiet ? Promise.resolve() : this.write(op, k, false);
 		const kept: string[] = [];
 		const writes: Promise<void>[] = [];
 		for (const r of notes) {
@@ -545,12 +555,19 @@ export class AppState {
 	}
 
 	/** Fire-and-forget write; a failure shows its "Not saved" message. Resolves either way. */
-	private write(op: (r: Repo) => Promise<void>, key?: string): Promise<void> {
+	private write(op: (r: Repo) => Promise<void>, key?: string, local = true): Promise<void> {
 		if (!this.repo) return Promise.resolve();
 		this.writeSeq++;
 		const p = op(this.repo).then(
 			() => {
-				if (key) this.onWrite?.(key);
+				if (!key) return;
+				for (const fn of this.writeListeners) {
+					try {
+						fn(key, local);
+					} catch (e) {
+						console.error(e);
+					}
+				}
 			},
 			() => {
 				this.toast = { text: 'Not saved' };

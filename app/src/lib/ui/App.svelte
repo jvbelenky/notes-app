@@ -4,6 +4,7 @@
 	import { app } from '../state/app.svelte';
 	import { bootApp } from '../db/boot';
 	import { connectTabs } from '../sync/tabs';
+	import { startSync, type SyncSetup } from '../sync/setup';
 	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { placeOf, isBlank, isDue } from '../model/lifecycle';
 	import { byEdited } from '../model/search';
@@ -15,6 +16,7 @@
 	import { ICON } from './icons';
 	import Rail from './Rail.svelte';
 	import SettingsPop from './SettingsPop.svelte';
+	import SyncDot from './SyncDot.svelte';
 	import TabBar from './TabBar.svelte';
 	import TagCanvas from './TagCanvas.svelte';
 	import TagSheet from './TagSheet.svelte';
@@ -22,7 +24,10 @@
 	import Toast from './Toast.svelte';
 	import Triage from './Triage.svelte';
 
+	const SYNC_URL = import.meta.env.PUBLIC_SYNC_URL ?? '';
+
 	let ready = $state(false);
+	let sync = $state.raw<SyncSetup | null>(null);
 	let settingsOpen = $state(false);
 	let tagSpace = $state<{ noteId: string; mode: 'drag' | 'tap' } | null>(null);
 	let tagSpaceRef = $state<{
@@ -41,6 +46,7 @@
 				moveChip: (x: number, y: number) => tagSpaceRef?.moveChip(x, y),
 				drop: (x: number, y: number) => tagSpaceRef?.drop(x, y)
 			};
+			w.__syncNow = () => sync?.syncNow();
 		}
 		const off = installShortcuts(app);
 		const hide = () => {
@@ -55,6 +61,7 @@
 		void bootApp(app).then((repo) => {
 			if (gone) return;
 			if (repo) offTabs = connectTabs(app, repo);
+			if (repo && SYNC_URL) sync = startSync(app, repo, SYNC_URL);
 			const w = Math.max(180, Math.min(560, app.ui.railWidth));
 			if (w !== app.ui.railWidth) app.setUi('railWidth', w);
 			if (!isPhone()) resume();
@@ -65,6 +72,7 @@
 			off();
 			gone = true;
 			offTabs();
+			sync?.close();
 			removeEventListener('pagehide', flush);
 			document.removeEventListener('visibilitychange', hide);
 		};
@@ -198,6 +206,7 @@
 					>
 						{@html ICON.gear}
 					</button>
+					<SyncDot only="phone" />
 				</div>
 			{/if}
 			{#if app.ui.screen === 'triage'}
@@ -231,7 +240,7 @@
 		<TabBar onsettings={toggleSettings} />
 	</div>
 	{#if settingsOpen}
-		<SettingsPop onclose={() => (settingsOpen = false)} />
+		<SettingsPop {sync} onclose={() => (settingsOpen = false)} />
 	{/if}
 	{#if tagSpace}
 		{#key tagSpace}

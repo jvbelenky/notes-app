@@ -8,6 +8,11 @@ declare global {
 		// interface PageState {}
 		// interface Platform {}
 	}
+
+	interface ImportMetaEnv {
+		/** The sync worker's URL, set at build time; unset or empty leaves sync out. */
+		readonly PUBLIC_SYNC_URL?: string;
+	}
 }
 
 export {};

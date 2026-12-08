@@ -2,6 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
 	import NoteList from './NoteList.svelte';
+	import SyncDot from './SyncDot.svelte';
 
 	let { onsettings }: { onsettings: () => void } = $props();
 
@@ -52,6 +53,7 @@
 			<button class="icon-btn m-gear" aria-label="Settings" data-settings-btn onclick={onsettings}>
 				{@html ICON.gear}
 			</button>
+			<SyncDot only="phone" />
 		</div>
 	</div>
 	<NoteList />

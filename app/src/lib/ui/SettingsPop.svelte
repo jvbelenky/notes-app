@@ -2,8 +2,39 @@
 	import { app } from '../state/app.svelte';
 	import { formatDate } from '../model/date';
 	import { pushKeyLayer } from '../keys';
+	import type { SyncSetup } from '../sync/setup';
 
-	let { onclose }: { onclose: () => void } = $props();
+	let { onclose, sync = null }: { onclose: () => void; sync?: SyncSetup | null } = $props();
+
+	let passphrase = $state('');
+	let busy = $state(false);
+	/** The last Connect could not reach the server. */
+	let unreachable = $state(false);
+	const connected = $derived(app.sync.status !== 'off' && app.sync.status !== 'refused');
+
+	async function connect(e: SubmitEvent) {
+		e.preventDefault();
+		if (!sync || busy || !passphrase) return;
+		busy = true;
+		unreachable = false;
+		try {
+			const result = await sync.connect(passphrase);
+			unreachable = result === 'offline';
+			if (result === 'on') passphrase = '';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function disconnect() {
+		if (!sync || busy) return;
+		busy = true;
+		try {
+			await sync.disconnect();
+		} finally {
+			busy = false;
+		}
+	}
 
 	const DEFAULT_FORMAT = 'MMM D, h:mm A';
 	const FORMATS = [
@@ -97,6 +128,32 @@
 		/>
 		Note-type icon
 	</label>
+	{#if sync}
+		<div class="tw">
+			<span>Sync</span>
+			{#if connected}
+				<div class="sync">
+					<button class="btn" disabled={busy} onclick={disconnect}>Disconnect</button>
+				</div>
+			{:else}
+				<form class="sync" onsubmit={connect}>
+					<input
+						class="fmt-in pass"
+						type="password"
+						autocomplete="off"
+						aria-label="Passphrase"
+						bind:value={passphrase}
+					/>
+					<button class="btn" type="submit" disabled={busy || !passphrase}>Connect</button>
+					{#if app.sync.status === 'refused'}
+						<span class="sync-err">Wrong passphrase</span>
+					{:else if unreachable}
+						<span class="sync-off">Offline</span>
+					{/if}
+				</form>
+			{/if}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -168,6 +225,39 @@
 		font-size: 12px;
 		color: var(--muted);
 		font-variant-numeric: tabular-nums;
+	}
+	.sync {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		align-items: center;
+	}
+	.pass {
+		flex: 1;
+		min-width: 0;
+		font-family: inherit;
+	}
+	.btn {
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		padding: 4px 10px;
+		font-size: 12.5px;
+		background: transparent;
+	}
+	.btn:hover {
+		background: var(--hover);
+	}
+	.btn:disabled {
+		opacity: 0.5;
+		pointer-events: none;
+	}
+	.sync-err {
+		font-size: 12px;
+		color: var(--t-red);
+	}
+	.sync-off {
+		font-size: 12px;
+		color: var(--t-orange);
 	}
 	.cb {
 		display: flex;

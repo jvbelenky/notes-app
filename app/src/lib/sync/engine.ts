@@ -12,8 +12,12 @@ export interface Engine {
 	/** Pushes dirty items and unpushed versions, then pulls until the server has no more. */
 	run(): Promise<void>;
 	readonly status: SyncStatus | 'off';
-	/** Runs now, then on focus, when shown, after poke and every minute; resolves after the first run. */
+	/**
+	 * Runs now, then on focus, when shown, after poke and every minute (shown or not: only one
+	 * tab runs it); resolves after the first run.
+	 */
 	start(): Promise<void>;
+	/** Stops the cadence; no further run starts, and one in flight no longer sets the status. */
 	stop(): void;
 	/** Call after a local write: runs 2 s after the last one. */
 	poke(): void;
@@ -25,6 +29,8 @@ export interface EngineDeps {
 	key: CryptoKey;
 	app: AppState;
 	now?: () => number;
+	/** Told each status the engine sets. */
+	onStatus?: (status: SyncStatus) => void;
 }
 
 const MAX_TRIES = 3;
@@ -59,7 +65,23 @@ function settleNote(m: Progress, row: Row, remote: Note | null) {
 	delete m.sent[row.id];
 }
 
-export function createEngine({ repo, transport, key, app, now = Date.now }: EngineDeps): Engine {
+export function createEngine({
+	repo,
+	transport,
+	key,
+	app,
+	now = Date.now,
+	onStatus
+}: EngineDeps): Engine {
+	/** Stopped from outside: nothing more is sent, and a run in flight no longer shows. */
+	let halted = false;
+
+	function setStatus(status: SyncStatus) {
+		if (halted) return;
+		app.sync.status = status;
+		onStatus?.(status);
+	}
+
 	// ── one run ───────────────────────────────────────────────────
 
 	async function save(p: Progress) {
@@ -285,19 +307,20 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 	}
 
 	async function once(): Promise<void> {
-		app.sync.status = 'syncing';
+		if (halted) return;
+		setStatus('syncing');
 		try {
 			const { cursor, revs, agreed, sent } = await repo.getSync();
 			const m: Progress = { cursor, revs, agreed, sent };
 			await push(m);
 			if (await pull(m)) await push(m);
 			await pushVersions();
-			app.sync.status = 'idle';
+			setStatus('idle');
 		} catch (e) {
-			if (e instanceof Refused) app.sync.status = 'refused';
+			if (e instanceof Refused) setStatus('refused');
 			else {
 				if (!(e instanceof Offline)) console.error('sync failed', e);
-				app.sync.status = 'offline';
+				setStatus('offline');
 			}
 		}
 	}
@@ -342,7 +365,7 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 		clearTimeout(retryTimer);
 		retryTimer = undefined;
 		const status = app.sync.status;
-		if (status === 'refused') return stop();
+		if (status === 'refused') return halt();
 		if (status !== 'offline') {
 			failures = 0;
 			return;
@@ -356,16 +379,20 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 	function start(): Promise<void> {
 		if (started) return current ?? Promise.resolve();
 		started = true;
+		halted = false;
 		if (typeof window !== 'undefined') window.addEventListener('focus', trigger);
 		if (typeof document !== 'undefined')
 			document.addEventListener('visibilitychange', onVisibility);
-		periodTimer = setInterval(() => {
-			if (visible()) trigger();
-		}, PERIOD);
+		periodTimer = setInterval(trigger, PERIOD);
 		return run();
 	}
 
 	function stop() {
+		halted = true;
+		halt();
+	}
+
+	function halt() {
 		started = false;
 		if (typeof window !== 'undefined') window.removeEventListener('focus', trigger);
 		if (typeof document !== 'undefined')

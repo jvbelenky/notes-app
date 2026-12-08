@@ -2,6 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { isDue } from '../model/lifecycle';
 	import { ICON } from './icons';
+	import SyncDot from './SyncDot.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 
 	let { onsettings }: { onsettings: () => void } = $props();
@@ -62,6 +63,7 @@
 	<button class="icon-btn gear" aria-label="Settings" data-settings-btn onclick={onsettings}>
 		{@html ICON.gear}
 	</button>
+	<SyncDot only="desktop" />
 </nav>
 
 <style>

@@ -122,6 +122,27 @@ describe('AppState', () => {
 		expect(app.canUndo).toBe(false);
 	});
 
+	it('write listeners hear each landed write, local or remote, until removed', async () => {
+		const app = await setup();
+		const heard: [string, boolean][] = [];
+		const other: string[] = [];
+		const off = app.addWriteListener((key, local) => heard.push([key, local]));
+		app.addWriteListener((key) => other.push(key));
+		const n = app.createNote();
+		await app.flush();
+		await app.applyRemote([{ ...app.noteSnapshot(n.id)!, content: 'remote' }], []);
+		await app.applyRemote([{ ...app.noteSnapshot(n.id)!, content: 'quiet' }], [], { quiet: true });
+		expect(heard).toEqual([
+			[`note:${n.id}`, true],
+			[`note:${n.id}`, false]
+		]);
+		off();
+		app.addTag({ name: 'later' });
+		await app.flush();
+		expect(heard).toHaveLength(2);
+		expect(other).toHaveLength(3);
+	});
+
 	it('persists reactive notes, tags and ui', async () => {
 		const repo = await freshRepo();
 		const app = await setup(repo);

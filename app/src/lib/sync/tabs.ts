@@ -10,7 +10,7 @@ import { META_FIELDS } from './merge';
 export function connectTabs(app: AppState, repo: Repo): () => void {
 	if (typeof BroadcastChannel === 'undefined') return () => {};
 	const channel = new BroadcastChannel('notes');
-	app.onWrite = (key) => channel.postMessage({ key });
+	const off = app.addWriteListener((key) => channel.postMessage({ key }));
 	let queue = Promise.resolve();
 	channel.onmessage = (e: MessageEvent) => {
 		const key = (e.data as { key?: unknown } | null)?.key;
@@ -18,7 +18,7 @@ export function connectTabs(app: AppState, repo: Repo): () => void {
 		queue = queue.then(() => reload(app, repo, key)).catch(() => {});
 	};
 	return () => {
-		app.onWrite = null;
+		off();
 		channel.close();
 	};
 }

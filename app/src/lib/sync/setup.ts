@@ -1,0 +1,210 @@
+import { defaultSync, type Repo } from '../db/idb';
+import type { AppState, SyncStatus } from '../state/app.svelte';
+import { httpTransport, Offline, Refused, type Transport } from './client';
+import { deriveKeys } from './crypto';
+import { createEngine, type Engine } from './engine';
+import { syncLeader } from './tabs';
+
+export type ConnectResult = 'on' | 'refused' | 'offline';
+
+export interface SyncSetup {
+	/** Claims the server with the passphrase's token, stores the keys and starts syncing. */
+	connect(passphrase: string): Promise<ConnectResult>;
+	/** Stops syncing and forgets the keys and everything learned from the server; notes stay. */
+	disconnect(): Promise<void>;
+	/** Saves pending typing and runs once now, in whichever tab syncs. */
+	syncNow(): Promise<void>;
+	close(): void;
+}
+
+export interface SetupDeps {
+	transport?: (token: string) => Transport;
+	/** Calls `run` once this tab is the one that syncs. */
+	lead?: (run: () => void) => void;
+}
+
+/**
+ * Messages on `BroadcastChannel('notes')`, beside the tabs' `{ key }`:
+ * `{ poke: true }` a follower was focused or wrote; `{ sync: 'changed' }` SyncMeta changed;
+ * `{ status }` the leader's status; `{ ask: true }` a tab wants it; `{ run, ran }` syncNow.
+ */
+type Message = {
+	poke?: unknown;
+	sync?: unknown;
+	status?: unknown;
+	ask?: unknown;
+	run?: unknown;
+	ran?: unknown;
+};
+
+const STATUSES: SyncStatus[] = ['off', 'idle', 'syncing', 'offline', 'refused'];
+
+/**
+ * Sync for one tab. Every tab can connect and disconnect; only the tab holding the lock runs
+ * the engine, and the others forward their focus and writes to it and show its status.
+ */
+export function startSync(
+	app: AppState,
+	repo: Repo,
+	url: string,
+	{ transport = (token) => httpTransport(url, token), lead = syncLeader }: SetupDeps = {}
+): SyncSetup {
+	const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('notes');
+	const post = (m: Message) => channel?.postMessage(m);
+	let leader = false;
+	let closed = false;
+	let engine: Engine | null = null;
+	let offWrites: (() => void) | null = null;
+	const waiting = new Map<string, () => void>();
+
+	function setStatus(status: SyncStatus) {
+		app.sync.status = status;
+		if (leader) post({ status });
+	}
+
+	/** Leader only: starts or stops the engine to match what is stored; `restart` drops it first. */
+	let refreshing = Promise.resolve();
+	function refresh(restart = false): Promise<void> {
+		refreshing = refreshing.then(async () => {
+			if (!leader || closed) return;
+			if (restart) stopEngine();
+			const m = await repo.getSync();
+			const on = m.state === 'on' && !!m.token && !!m.key;
+			if (engine && !on) stopEngine();
+			if (on && !engine) {
+				const e = createEngine({
+					repo,
+					transport: transport(m.token!),
+					key: m.key!,
+					app,
+					onStatus: (s) => post({ status: s })
+				});
+				engine = e;
+				offWrites = app.addWriteListener((_key, local) => {
+					if (local) e.poke();
+				});
+				// not awaited: a slow server must not hold up a disconnect queued behind it
+				void e.start();
+			}
+			// a refused Connect in this tab stays shown until something changes
+			if (!on && (restart || app.sync.status !== 'refused')) setStatus('off');
+		});
+		return refreshing;
+	}
+
+	function stopEngine() {
+		engine?.stop();
+		engine = null;
+		offWrites?.();
+		offWrites = null;
+	}
+
+	const forward = () => {
+		if (!leader) post({ poke: true });
+	};
+	const onVisibility = () => {
+		if (document.visibilityState === 'visible') forward();
+	};
+	// a follower's own writes reach the leader as `{ key }` from connectTabs, which cannot tell
+	// local from remote; followers never apply remote ones, so their local writes poke here
+	const offFollowerWrites = app.addWriteListener((_key, local) => {
+		if (local) forward();
+	});
+
+	if (channel) {
+		channel.onmessage = (e: MessageEvent) => {
+			const m = e.data as Message | null;
+			if (!m || typeof m !== 'object') return;
+			if (leader) {
+				if (m.poke === true) engine?.poke();
+				if (m.sync === 'changed') void refresh(true);
+				if (m.ask === true) post({ status: engine ? app.sync.status : 'off' });
+				if (typeof m.run === 'string') {
+					const id = m.run;
+					void refreshing.then(() => engine?.run()).then(() => post({ ran: id }));
+				}
+			} else {
+				if (typeof m.status === 'string' && STATUSES.includes(m.status as SyncStatus))
+					app.sync.status = m.status as SyncStatus;
+				if (typeof m.ran === 'string') waiting.get(m.ran)?.();
+			}
+		};
+	}
+	if (typeof window !== 'undefined') window.addEventListener('focus', forward);
+	if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+
+	// until the leader answers, show what is stored
+	void repo.getSync().then((m) => {
+		if (!leader && app.sync.status === 'off' && m.state === 'on') app.sync.status = 'idle';
+	});
+	post({ ask: true });
+
+	lead(() => {
+		if (closed) return;
+		leader = true;
+		void refresh();
+	});
+
+	async function connect(passphrase: string): Promise<ConnectResult> {
+		const { token, key } = await deriveKeys(passphrase);
+		try {
+			await transport(token).claim(token);
+		} catch (e) {
+			if (e instanceof Refused) {
+				app.sync.status = 'refused';
+				return 'refused';
+			}
+			if (e instanceof Offline) return 'offline';
+			throw e;
+		}
+		const old = await repo.getSync();
+		// a new server (or none before): what was learned from the old one means nothing here
+		const base = old.token === token ? old : defaultSync();
+		await repo.putSync({ ...base, token, key, state: 'on' });
+		for (const n of app.notes) {
+			// deleted before any sync: there is nothing on the server to delete
+			if (n.deleted && base.revs[`note:${n.id}`] === undefined) continue;
+			await repo.markDirty(`note:${n.id}`);
+		}
+		for (const t of app.tags) await repo.markDirty(`tag:${t.id}`);
+		app.sync.status = 'syncing';
+		if (leader) await refresh(true);
+		else post({ sync: 'changed' });
+		return 'on';
+	}
+
+	async function disconnect(): Promise<void> {
+		if (leader) stopEngine();
+		await repo.putSync(defaultSync());
+		app.sync.status = 'off';
+		if (leader) await refresh(true);
+		else post({ sync: 'changed' });
+	}
+
+	async function syncNow(): Promise<void> {
+		await app.flush();
+		if (leader || !channel) {
+			await refreshing;
+			await engine?.run();
+			return;
+		}
+		const id = crypto.randomUUID();
+		await new Promise<void>((resolve) => {
+			waiting.set(id, resolve);
+			post({ run: id });
+		});
+		waiting.delete(id);
+	}
+
+	function close() {
+		closed = true;
+		stopEngine();
+		offFollowerWrites();
+		channel?.close();
+		if (typeof window !== 'undefined') window.removeEventListener('focus', forward);
+		if (typeof document !== 'undefined')
+			document.removeEventListener('visibilitychange', onVisibility);
+	}
+
+	return { connect, disconnect, syncNow, close };
+}

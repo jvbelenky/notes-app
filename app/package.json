@@ -19,7 +19,8 @@
 		"test:e2e": "playwright test",
 		"format": "prettier --write .",
 		"lint": "prettier --check .",
-		"test:prod": "playwright test -c playwright.prod.config.ts"
+		"test:prod": "playwright test -c playwright.prod.config.ts",
+		"test:sync": "playwright test -c playwright.sync.config.ts"
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.65.1",

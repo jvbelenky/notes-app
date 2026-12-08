@@ -276,6 +276,48 @@ describe('sync engine', () => {
 		a.engine.stop();
 	});
 
+	it('once stopped, a run in flight leaves the status alone and none follows', async () => {
+		let release = () => {};
+		const gate = new Promise<void>((r) => (release = r));
+		const inner = server.connect(TOKEN);
+		const { transport, ctl } = flaky({
+			...inner,
+			pull: async (since) => {
+				await gate;
+				return inner.pull(since);
+			}
+		});
+		const a = await device(transport);
+		const started = a.engine.start();
+		await new Promise((r) => setTimeout(r, 5));
+		a.engine.poke();
+		void a.engine.run();
+		a.engine.stop();
+		a.app.sync.status = 'off';
+		const calls = ctl.calls;
+		release();
+		await started;
+		expect(a.app.sync.status).toBe('off');
+		expect(ctl.calls).toBe(calls);
+	});
+
+	it('runs every minute while the page is hidden too', async () => {
+		vi.stubGlobal('document', {
+			visibilityState: 'hidden',
+			addEventListener() {},
+			removeEventListener() {}
+		});
+		const { transport, ctl } = flaky(server.connect(TOKEN));
+		const a = await device(transport);
+		vi.useFakeTimers();
+		await a.engine.start();
+		const first = ctl.calls;
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(ctl.calls).toBeGreaterThan(first);
+		a.engine.stop();
+		vi.unstubAllGlobals();
+	});
+
 	it('after a failure retries at 5 s, doubling', async () => {
 		const { transport, ctl } = flaky(server.connect(TOKEN));
 		const a = await device(transport);
