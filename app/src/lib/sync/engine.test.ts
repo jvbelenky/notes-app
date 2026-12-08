@@ -20,13 +20,13 @@ interface Device {
 	transport: Transport;
 }
 
-async function device(transport?: Transport): Promise<Device> {
+async function device(transport?: Transport, now: () => number = clock): Promise<Device> {
 	const repo = memoryRepo();
 	await repo.putSync({ ...defaultSync(), token: TOKEN, key, state: 'on' });
 	const app = new AppState();
-	await app.init(repo, clock);
+	await app.init(repo, now);
 	transport ??= server.connect(TOKEN);
-	const engine = createEngine({ repo, transport, key, token: TOKEN, app, now: clock });
+	const engine = createEngine({ repo, transport, key, token: TOKEN, app, now });
 	return { app, repo, engine, transport };
 }
 
@@ -78,6 +78,7 @@ beforeEach(async () => {
 
 afterEach(() => {
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 });
 
 describe('sync engine', () => {
@@ -495,6 +496,153 @@ describe('sync engine', () => {
 		expect(b.app.tags.map((x) => x.id)).toEqual([tag.id]);
 		// the bad rows do not stall sync
 		expect(noteOf(b, other.id)?.content).toBe('later');
+	});
+
+	it('an organising change made after seeing another wins, whatever the clocks', async () => {
+		const a = await device(undefined, () => t + 60_000); // A's clock runs a minute ahead
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		const tag = a.app.addTag({ name: 'work' });
+		await sync(a, b);
+		a.app.answer(n.id, 'letGo');
+		a.app.renameTag(tag.id, 'job');
+		await sync(a, b);
+		expect(noteOf(b, n.id)?.archived).toBe(true);
+		t += 1000;
+		b.app.answer(n.id, 'restore');
+		b.app.renameTag(tag.id, 'chores');
+		await sync(b, a);
+		for (const d of [a, b]) {
+			expect(noteOf(d, n.id)?.archived).toBe(false);
+			expect(d.app.tags.map((x) => x.name)).toEqual(['chores']);
+		}
+	});
+
+	it('a merge whose local side won a field is pushed, so devices agree', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		await sync(a, b);
+		t += 1000;
+		a.app.answer(n.id, 'letGo');
+		await a.app.flush();
+		// A's archive stays here, clean, as data from before the stamps were fixed could
+		for (const k of await a.repo.outbox()) await a.repo.clearDirty(k, Infinity);
+		// B pushes an older unarchive
+		const stale = { ...b.app.noteSnapshot(n.id)!, archived: false };
+		stale.fieldTimes = { ...stale.fieldTimes, archived: t - 500 };
+		await b.app.applyRemote([stale], []);
+		await b.repo.markDirty(`note:${n.id}`);
+		await sync(b, a, b);
+		expect(noteOf(a, n.id)?.archived).toBe(true);
+		expect(noteOf(b, n.id)?.archived).toBe(true);
+	});
+
+	it('the other side of a conflict is stored with the note, not after it', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'base' });
+		await sync(a, b);
+		t += 1000;
+		a.app.editContent(n.id, { content: 'from A' });
+		t += 1000;
+		b.app.editContent(n.id, { content: 'from B' });
+		await sync(b);
+		// A dies after storing the merged note: a separate version write never happens
+		a.repo.putVersion = () => Promise.reject(new Error('gone'));
+		await sync(a);
+		const kept = await a.repo.versionsOf(n.id);
+		expect(kept.map((v) => [v.kind, v.content])).toEqual([['conflict', 'from A']]);
+		expect(noteOf(a, n.id)?.conflict).toBe(kept[0].id);
+	});
+
+	it('pushes at most 20 items a request', async () => {
+		const sizes: number[] = [];
+		const inner = server.connect(TOKEN);
+		const a = await device({
+			...inner,
+			push: (items) => (sizes.push(items.length), inner.push(items))
+		});
+		const ids: string[] = [];
+		for (let i = 0; i < 45; i++) {
+			const n = a.app.createNote();
+			a.app.editContent(n.id, { content: `note ${i}` });
+			ids.push(n.id);
+		}
+		await sync(a);
+		expect(a.app.sync.status).toBe('idle');
+		expect(Math.max(...sizes)).toBeLessThanOrEqual(20);
+		for (const id of ids) expect(server.items.has(`note:${id}`)).toBe(true);
+		expect(await a.repo.outbox()).toEqual([]);
+	});
+
+	it('a note too large for the server stays here and does not stop the rest', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		server.maxBlob = 10_000;
+		const sent: string[] = [];
+		const inner = server.connect(TOKEN);
+		const a = await device({
+			...inner,
+			push: (items) => (sent.push(...items.map((x) => x.id)), inner.push(items))
+		});
+		const big = a.app.createNote();
+		a.app.editContent(big.id, { content: 'secret '.repeat(5_000) });
+		const small = a.app.createNote();
+		a.app.editContent(small.id, { content: 'small' });
+		await sync(a);
+		expect(a.app.sync.status).toBe('idle');
+		expect(server.items.has(`note:${small.id}`)).toBe(true);
+		expect(server.items.has(`note:${big.id}`)).toBe(false);
+		expect(await a.repo.outbox()).toContain(`note:${big.id}`);
+		expect(noteOf(a, big.id)?.content).toContain('secret');
+		expect(warn).toHaveBeenCalled();
+		expect(warn.mock.calls.flat().join(' ')).not.toContain('secret');
+		// not sent again until it changes
+		sent.length = 0;
+		await sync(a);
+		expect(sent).not.toContain(big.id);
+		expect(a.app.sync.status).toBe('idle');
+		warn.mockRestore();
+	});
+
+	it('a push started after a clock step back still keeps edits made during it', async () => {
+		const gate = { open: () => {}, reached: () => {} };
+		const reached = new Promise<void>((r) => (gate.reached = r));
+		const inner = server.connect(TOKEN);
+		let slow = false;
+		const a = await device({
+			...inner,
+			async push(items) {
+				if (slow) {
+					slow = false;
+					gate.reached();
+					await new Promise<void>((r) => (gate.open = r));
+				}
+				return inner.push(items);
+			}
+		});
+		const n = a.app.createNote();
+		const real = Date.now();
+		const now = vi.spyOn(Date, 'now').mockReturnValue(real + 5_000);
+		a.app.editContent(n.id, { content: 'first' });
+		await a.app.flush();
+		slow = true;
+		const running = a.engine.run();
+		await reached;
+		now.mockReturnValue(real); // the wall clock steps back during the push
+		t += 1000;
+		a.app.answer(n.id, 'letGo');
+		await a.app.flush();
+		gate.open();
+		await running;
+		expect(await a.repo.outbox()).toContain(`note:${n.id}`);
+		now.mockRestore();
+		await sync(a);
+		const row = server.items.get(`note:${n.id}`)!;
+		expect((await open<{ archived: boolean }>(key, 'note', n.id, row.blob!)).archived).toBe(true);
 	});
 
 	it('one run at a time: a run asked for during a run follows it', async () => {

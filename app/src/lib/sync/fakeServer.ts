@@ -11,6 +11,8 @@ import {
 
 const DAY = 86_400_000;
 const KEEP_NEWEST = 50;
+/** As the worker: D1 rows top out at 2 MB. */
+const MAX_BLOB = 1_900_000;
 
 type StoredVersion = VersionBlob & { dismissed: boolean };
 
@@ -24,6 +26,8 @@ export interface FakeServer {
 	pageSize: number;
 	/** Fail the next push with Offline (a 500) right after committing this many of its items. */
 	failPushAfter: number | null;
+	/** Longest blob an item may carry; longer ones are answered `too-large`. */
+	maxBlob: number;
 }
 
 export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
@@ -35,6 +39,7 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 	const copy = <T>(v: T): T => structuredClone(v);
 
 	function pushOne(p: PushItem): PushResult {
+		if (p.blob.length > server.maxBlob) return { ok: false, error: 'too-large' };
 		const k = `${p.kind}:${p.id}`;
 		const cur = items.get(k);
 		if (cur && (cur.rev !== p.baseRev || cur.deleted)) return { ok: false, row: copy(cur) };
@@ -67,6 +72,7 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 		items,
 		pageSize: opts.pageSize ?? 500,
 		failPushAfter: null,
+		maxBlob: MAX_BLOB,
 		versionsOf: (noteId) =>
 			copy([...versions.values()].filter((v) => v.noteId === noteId)).sort(
 				(a, b) => b.createdAt - a.createdAt

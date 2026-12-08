@@ -39,7 +39,11 @@ export interface PushItem {
 	blob: string;
 }
 
-export type PushResult = { ok: true; rev: number; seq: number } | { ok: false; row: Row };
+/** Refused with the server's row, or `error` when the server cannot take the item at all. */
+export type PushResult =
+	| { ok: true; rev: number; seq: number }
+	| { ok: false; row: Row }
+	| { ok: false; error: 'too-large' };
 
 export interface Page {
 	items: Row[];

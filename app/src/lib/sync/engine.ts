@@ -4,7 +4,7 @@ import { isBlank } from '../model/lifecycle';
 import type { AppState, RemovedTag } from '../state/app.svelte';
 import { Offline, Refused, type PushItem, type Row, type Transport } from './client';
 import { open, seal } from './crypto';
-import { mergeNote, mergeTag } from './merge';
+import { mergeNote, mergeTag, sameSynced } from './merge';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'refused';
 
@@ -48,6 +48,9 @@ type Pending =
 type Progress = SyncProgress;
 
 const MAX_SENT = 10;
+/** Items per push request, and their blobs' total length: a request must fit a worker's limits. */
+const CHUNK_ITEMS = 20;
+const CHUNK_BYTES = 4_000_000;
 /** What a delete seals, so the server cannot forge one. */
 const TOMBSTONE = { deleted: true } as const;
 
@@ -55,6 +58,12 @@ const TOMBSTONE = { deleted: true } as const;
 class Stopped extends Error {}
 
 const keyOf = (kind: string, id: string) => `${kind}:${id}`;
+
+/** Same fields, same values, whatever their order. */
+function sameTag(a: Tag, b: Tag): boolean {
+	const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Tag>;
+	return [...keys].every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
+}
 const newId = () => crypto.randomUUID();
 
 /** The editedAt both sides hold: a push whose answer was lost may be what the server has. */
@@ -81,6 +90,10 @@ export function createEngine({
 }: EngineDeps): Engine {
 	/** Stopped from outside: nothing more is sent, and a run in flight no longer shows. */
 	let halted = false;
+	/** Items the server cannot take, as they were then: left here until they change. */
+	const tooLarge = new Set<string>();
+	const sizeKey = (p: Pending) =>
+		`${keyOf(p.kind, p.id)}@${p.kind === 'note' ? p.value.editedAt : (p.value?.changedAt ?? 0)}`;
 
 	function setStatus(status: SyncStatus) {
 		if (halted) return;
@@ -159,8 +172,8 @@ export function createEngine({
 				now: now(),
 				newId
 			});
-			if ((await app.applyRemote([note], [])).includes(p.id)) return 'keep';
-			if (loser) await repo.putVersion(loser);
+			const losers = new Map(loser ? [[p.id, loser]] : []);
+			if ((await app.applyRemote([note], [], { losers })).includes(p.id)) return 'keep';
 			settleNote(m, row, r);
 			// deletes are final: nothing more can be pushed
 			return r ? { kind: 'note', id: p.id, value: note } : 'done';
@@ -179,7 +192,8 @@ export function createEngine({
 	}
 
 	async function push(m: Progress): Promise<void> {
-		const startedAt = Date.now();
+		// every outbox mark read below is older than this, every one made later newer
+		const startedAt = await repo.stamp();
 		const keys = await repo.outbox();
 		const noteIds = new Set<string>();
 		const tagIds = new Set<string>();
@@ -195,44 +209,77 @@ export function createEngine({
 		for (const id of noteIds) {
 			const n = await repo.getNote(id);
 			const unsent = m.revs[keyOf('note', id)] === undefined;
-			if (!n || (unsent && isBlank(n))) await clear('note', id, startedAt - 1);
+			if (!n || (unsent && isBlank(n))) await clear('note', id, startedAt);
 			else pending.push({ kind: 'note', id, value: n });
 		}
 		for (const id of tagIds)
 			pending.push({ kind: 'tag', id, value: (await repo.getTag(id)) ?? null });
+		pending = pending.filter((p) => !tooLarge.has(sizeKey(p)));
 
 		for (let tries = 0; pending.length && tries < MAX_TRIES; tries++) {
-			const items = await Promise.all(pending.map((p) => toPush(p, m)));
-			// remembered before sending: if the answer is lost, the server may hold these
-			for (const p of pending) {
-				if (p.kind !== 'note' || p.value.deleted) continue;
-				const sent = (m.sent[p.id] ??= []);
-				if (!sent.includes(p.value.editedAt)) sent.push(p.value.editedAt);
-				if (sent.length > MAX_SENT) sent.shift();
-			}
-			await save(m);
-			const results = await transport.push(items);
 			const again: Pending[] = [];
-			const done: Pending[] = [];
-			for (const [i, p] of pending.entries()) {
-				const r = results[i];
-				if (r.ok) {
-					m.revs[keyOf(p.kind, p.id)] = r.rev;
-					if (p.kind === 'note') {
-						m.agreed[p.id] = p.value.editedAt;
-						delete m.sent[p.id];
-					}
-					done.push(p);
-					continue;
-				}
-				const next = await resolve(p, r.row, m, contentDirty);
-				if (next === 'done') done.push(p);
-				else if (next !== 'keep') again.push(next);
+			const items = await Promise.all(pending.map((p) => toPush(p, m)));
+			for (let i = 0; i < pending.length;) {
+				let j = i + 1;
+				let bytes = items[i].blob.length;
+				while (
+					j < pending.length &&
+					j - i < CHUNK_ITEMS &&
+					bytes + items[j].blob.length <= CHUNK_BYTES
+				)
+					bytes += items[j++].blob.length;
+				again.push(
+					...(await pushChunk(pending.slice(i, j), items.slice(i, j), m, contentDirty, startedAt))
+				);
+				i = j;
 			}
-			await save(m);
-			for (const p of done) await clear(p.kind, p.id, startedAt - 1);
 			pending = again;
 		}
+	}
+
+	/** Pushes one request's worth; returns what to push again. */
+	async function pushChunk(
+		pending: Pending[],
+		items: PushItem[],
+		m: Progress,
+		contentDirty: Set<string>,
+		startedAt: number
+	): Promise<Pending[]> {
+		// remembered before sending: if the answer is lost, the server may hold these
+		for (const p of pending) {
+			if (p.kind !== 'note' || p.value.deleted) continue;
+			const sent = (m.sent[p.id] ??= []);
+			if (!sent.includes(p.value.editedAt)) sent.push(p.value.editedAt);
+			if (sent.length > MAX_SENT) sent.shift();
+		}
+		await save(m);
+		const results = await transport.push(items);
+		const again: Pending[] = [];
+		const done: Pending[] = [];
+		for (const [i, p] of pending.entries()) {
+			const r = results[i];
+			if (!r.ok && 'error' in r) {
+				// stays here, marked, and is not sent again until it changes
+				console.warn(`sync: a ${p.kind} is too large for the server; kept on this device`);
+				tooLarge.add(sizeKey(p));
+				continue;
+			}
+			if (r.ok) {
+				m.revs[keyOf(p.kind, p.id)] = r.rev;
+				if (p.kind === 'note') {
+					m.agreed[p.id] = p.value.editedAt;
+					delete m.sent[p.id];
+				}
+				done.push(p);
+				continue;
+			}
+			const next = await resolve(p, r.row, m, contentDirty);
+			if (next === 'done') done.push(p);
+			else if (next !== 'keep') again.push(next);
+		}
+		await save(m);
+		for (const p of done) await clear(p.kind, p.id, startedAt);
+		return again;
 	}
 
 	async function pushVersions(): Promise<void> {
@@ -270,6 +317,8 @@ export function createEngine({
 			const notes: Note[] = [];
 			const tags: (Tag | RemovedTag)[] = [];
 			const losers = new Map<string, Version>();
+			// merged here into something other than the server's row: stored marked, to push
+			const mark = new Set<string>();
 			const gone: { kind: 'note' | 'tag'; id: string }[] = [];
 			for (const { row, value } of opened) {
 				const k = keyOf(row.kind, row.id);
@@ -287,18 +336,22 @@ export function createEngine({
 					});
 					notes.push(note);
 					if (loser) losers.set(row.id, loser);
+					if (remote && !sameSynced(note, remote)) mark.add(k);
 				} else if (value === null) {
 					if (app.tagSnapshot(row.id)) tags.push({ id: row.id, deleted: true });
 				} else {
 					const local = app.tagSnapshot(row.id) ?? null;
 					// deleted here and not pushed yet: the delete wins, pushed over this row
 					if (!local && dirty.has(k)) continue;
-					tags.push(mergeTag(local, value as Tag, row.stamp)!);
+					const merged = mergeTag(local, value as Tag, row.stamp)!;
+					tags.push(merged);
+					if (!sameTag(merged, value as Tag)) mark.add(k);
 				}
+				if (mark.has(k)) mergedDirty = true;
 				if (value === null) gone.push({ kind: row.kind, id: row.id });
 				else if (dirty.has(k)) mergedDirty = true;
 			}
-			const kept = new Set(await app.applyRemote(notes, tags));
+			const kept = new Set(await app.applyRemote(notes, tags, { losers, mark }));
 
 			for (const { row, value } of opened) {
 				// left alone: its rev stays old, so its push is refused and merges then
@@ -306,10 +359,12 @@ export function createEngine({
 				if (row.kind === 'note') settleNote(m, row, value as Note | null);
 				else m.revs[keyOf(row.kind, row.id)] = row.rev;
 			}
-			for (const [id, v] of losers) if (!kept.has(id)) await repo.putVersion(v);
 			m.cursor = page.cursor;
 			await save(m);
-			for (const g of gone) await clear(g.kind, g.id, Date.now());
+			if (gone.length) {
+				const at = await repo.stamp();
+				for (const g of gone) await clear(g.kind, g.id, at);
+			}
 			if (!page.more) return mergedDirty;
 		}
 	}
