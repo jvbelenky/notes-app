@@ -34,6 +34,12 @@ describe('sync crypto', () => {
 		expect(a1.key.algorithm.name).toBe('AES-GCM');
 	});
 
+	it('derives the known token: PBKDF2-SHA-256 600000 notes-app/v1, then HKDF-SHA-256 auth', () => {
+		// computed independently (Python hashlib / Node crypto): a changed parameter would lock
+		// every device out of the server it already claimed
+		expect(a1.token).toBe('04e4cf8959eec49b451e13434c912d2cc06a52ae702c53e0f8495568dc604012');
+	});
+
 	it('fresh nonce', async () => {
 		const x = await seal(a1.key, 'note', 'a', 'same');
 		const y = await seal(a1.key, 'note', 'a', 'same');
