@@ -54,29 +54,38 @@ export function mergeNote(
 		return { note: out, loser: null };
 	}
 
-	// Content: last-write-wins on editedAt.
+	// Content. Every merge is local-vs-server and the server serialises writes, so clocks are
+	// only trusted when both sides really edited:
+	//  (a) local not dirty: remote content wins outright.
+	//  (b) dirty, remote unchanged since agreement: local wins; editedAt never goes backwards.
+	//  (c) dirty, remote moved, content differs: conflict; newer editedAt stays in the note, the
+	//      other side becomes the loser. Equal editedAt resolves by a symmetric order (not
+	//      "remote wins", which would make two devices swap content instead of converging).
+	//  (d) dirty, remote moved, same content: no conflict; take remote.
 	let loser: Version | null = null;
-	const conflict =
-		ctx.localContentDirty && remote.editedAt !== ctx.agreedEditedAt && !sameContent(local, remote);
-	// Equal editedAt with different content: the side whose serialized (type, title, content)
-	// sorts higher wins. Not "remote wins", because that would make the two devices swap
-	// content instead of converging.
-	// Remote content unchanged since the sides agreed: a dirty local edit wins whatever the
-	// clocks say, otherwise a slow local clock would silently discard it.
-	const remoteUnchanged = ctx.localContentDirty && remote.editedAt === ctx.agreedEditedAt;
-	const remoteWins = remoteUnchanged
-		? false
-		: remote.editedAt !== local.editedAt
-			? remote.editedAt > local.editedAt
-			: tieRemoteWins(
-					[local.type, local.title, local.content],
-					[remote.type, remote.title, remote.content]
-				);
+	let remoteWins: boolean;
+	let conflict = false;
+	if (!ctx.localContentDirty) remoteWins = true;
+	else if (remote.editedAt === ctx.agreedEditedAt) remoteWins = false;
+	else if (sameContent(local, remote)) remoteWins = true;
+	else {
+		conflict = true;
+		remoteWins =
+			remote.editedAt !== local.editedAt
+				? remote.editedAt > local.editedAt
+				: tieRemoteWins(
+						[local.type, local.title, local.content],
+						[remote.type, remote.title, remote.content]
+					);
+	}
 	const winner = remoteWins ? remote : local;
 	out.type = winner.type;
 	out.title = winner.title;
 	out.content = winner.content;
-	out.editedAt = winner.editedAt;
+	out.editedAt =
+		ctx.localContentDirty && remote.editedAt === ctx.agreedEditedAt
+			? Math.max(local.editedAt, remote.editedAt)
+			: winner.editedAt;
 	if (conflict) {
 		const lost = remoteWins ? local : remote;
 		loser = {

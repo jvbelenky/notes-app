@@ -126,6 +126,7 @@ describe('mergeNote', () => {
 			ctx({ localContentDirty: true, agreedEditedAt: 10 })
 		);
 		expect(m.content).toBe('lc');
+		expect(m.editedAt).toBe(10);
 		expect(loser).toBeNull();
 		expect(m.conflict).toBeNull();
 	});
@@ -136,13 +137,22 @@ describe('mergeNote', () => {
 		expect(mergeNote(x, y, ctx())).toEqual(mergeNote(y, x, ctx()));
 	});
 
-	it('equal editedAt converges', () => {
+	it('not dirty: remote content wins even with an older editedAt', () => {
+		const local = note({ content: 'base', editedAt: 10 });
+		const remote = note({ content: 'lc', editedAt: 5 });
+		const { note: m, loser } = mergeNote(local, remote, ctx({ agreedEditedAt: 10 }));
+		expect(m.content).toBe('lc');
+		expect(m.editedAt).toBe(5);
+		expect(loser).toBeNull();
+	});
+
+	it('conflict with equal editedAt converges in both orders', () => {
 		const a = note({ content: 'A', editedAt: 20 });
 		const b = note({ content: 'B', editedAt: 20 });
-		expect(mergeNote(a, b, ctx()).note.content).toBe(mergeNote(b, a, ctx()).note.content);
-		const x = note({ archived: true, fieldTimes: { archived: 5 } });
-		const y = note({ archived: false, fieldTimes: { archived: 5 } });
-		expect(mergeNote(x, y, ctx()).note.archived).toBe(mergeNote(y, x, ctx()).note.archived);
+		const c = ctx({ localContentDirty: true });
+		expect(mergeNote(a, b, c).note.content).toBe(
+			mergeNote(b, a, ctx({ localContentDirty: true })).note.content
+		);
 	});
 
 	it('meta fields merge one by one', () => {
@@ -157,7 +167,7 @@ describe('mergeNote', () => {
 	it('trash merges like other metadata', () => {
 		const local = note({ content: 'mine', editedAt: 10 });
 		const remote = note({ trashedAt: 99, fieldTimes: { trashedAt: 99 } });
-		const { note: m } = mergeNote(local, remote, ctx());
+		const { note: m } = mergeNote(local, remote, ctx({ localContentDirty: true }));
 		expect(m.trashedAt).toBe(99);
 		expect(m.content).toBe('mine');
 	});
