@@ -16,6 +16,8 @@ export interface SyncSetup extends VersionServer {
 	disconnect(): Promise<void>;
 	/** Saves pending typing and runs once now, in whichever tab syncs. */
 	syncNow(): Promise<void>;
+	/** Whether sync is stored as on (a refused one too, until Disconnect). */
+	isOn(): Promise<boolean>;
 	close(): void;
 }
 
@@ -224,5 +226,7 @@ export function startSync(
 			document.removeEventListener('visibilitychange', onVisibility);
 	}
 
-	return { connect, disconnect, syncNow, close, versions, dismiss };
+	const isOn = async () => (await repo.getSync()).state === 'on';
+
+	return { connect, disconnect, syncNow, isOn, close, versions, dismiss };
 }

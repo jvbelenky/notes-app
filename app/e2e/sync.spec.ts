@@ -165,6 +165,35 @@ test('wrong passphrase', async ({ browser }) => {
 	await b.context.close();
 });
 
+test('refused while in use: Disconnect is offered', async ({ browser }) => {
+	const a = await device(browser);
+	await connect(a.page);
+	await expect(dot(a.page, 'In sync')).toBeVisible();
+	await a.page.keyboard.press('Escape');
+	// the server stops taking this passphrase (reset, or claimed again elsewhere)
+	await a.page.route('**/v1/**', (r) =>
+		r.fulfill({
+			status: r.request().method() === 'OPTIONS' ? 204 : 401,
+			headers: {
+				'Access-Control-Allow-Origin': '*',
+				'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+				'Access-Control-Allow-Headers': 'Authorization, Content-Type'
+			}
+		})
+	);
+	await syncNow(a.page);
+	await expect(dot(a.page, 'Wrong passphrase')).toBeVisible();
+	const pop = await settings(a.page);
+	await expect(pop.getByText('Wrong passphrase')).toBeVisible();
+	await expect(pop.getByLabel('Passphrase')).toBeVisible();
+	await pop.getByRole('button', { name: 'Disconnect' }).click();
+	await expect(anyDot(a.page)).toHaveCount(0);
+	await expect(pop.getByRole('button', { name: 'Disconnect' })).toHaveCount(0);
+	await a.page.reload();
+	await expect(anyDot(a.page)).toHaveCount(0);
+	await a.context.close();
+});
+
 test('dot', async ({ browser }) => {
 	const a = await device(browser);
 	await expect(anyDot(a.page)).toHaveCount(0);

@@ -11,6 +11,12 @@
 	/** The last Connect could not reach the server. */
 	let unreachable = $state(false);
 	const connected = $derived(app.sync.status !== 'off' && app.sync.status !== 'refused');
+	/** Sync is stored as on: refused mid-use, it can still be turned off. */
+	let storedOn = $state(false);
+	$effect(() => {
+		void app.sync.status;
+		void sync?.isOn().then((on) => (storedOn = on));
+	});
 
 	async function connect(e: SubmitEvent) {
 		e.preventDefault();
@@ -145,6 +151,11 @@
 						bind:value={passphrase}
 					/>
 					<button class="btn" type="submit" disabled={busy || !passphrase}>Connect</button>
+					{#if storedOn}
+						<button class="btn" type="button" disabled={busy} onclick={disconnect}
+							>Disconnect</button
+						>
+					{/if}
 					{#if app.sync.status === 'refused'}
 						<span class="sync-err">Wrong passphrase</span>
 					{:else if unreachable}
