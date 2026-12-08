@@ -462,10 +462,7 @@ export class AppState {
 	/** Saves a note after a content edit, which also marks its content for pushing. */
 	private saveContent(n: Note): void {
 		const plain = $state.snapshot(n);
-		this.write(async (r) => {
-			await r.putNote(plain);
-			await r.markDirty(`content:${plain.id}`);
-		});
+		this.write((r) => r.putNote(plain, { content: true }));
 	}
 
 	private saveTag(t: Tag): void {

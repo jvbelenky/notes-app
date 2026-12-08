@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDB } from 'idb';
-import { openRepo } from './idb';
+import { openRepo, type Repo } from './idb';
+import { memoryRepo } from './memory';
 import type { Note, Tag, Version } from '../model/types';
 
 let n = 0;
@@ -70,34 +71,6 @@ describe('idb repo', () => {
 		expect((await repo.loadAll()).notes[0].content).toBe('hello');
 	});
 
-	it('writes mark the outbox', async () => {
-		const repo = await openRepo(uniqueName());
-		await repo.putNote(note);
-		await repo.putTag(tag);
-		expect((await repo.outbox()).sort()).toEqual(['note:n1', 'tag:t1']);
-		await repo.deleteTag('t1');
-		expect(await repo.outbox()).toContain('tag:t1');
-	});
-
-	it('remote writes do not', async () => {
-		const repo = await openRepo(uniqueName());
-		await repo.putNote(note, { remote: true });
-		await repo.putTag(tag, { remote: true });
-		await repo.deleteTag('t1', { remote: true });
-		expect(await repo.outbox()).toEqual([]);
-		expect((await repo.getNote('n1'))?.content).toBe('hello');
-	});
-
-	it('clearDirty keeps a key written after the given time', async () => {
-		const repo = await openRepo(uniqueName());
-		vi.spyOn(Date, 'now').mockReturnValue(1000);
-		await repo.markDirty('note:n1');
-		await repo.clearDirty('note:n1', 999);
-		expect(await repo.outbox()).toEqual(['note:n1']);
-		await repo.clearDirty('note:n1', 1000);
-		expect(await repo.outbox()).toEqual([]);
-	});
-
 	it('v1 data survives the upgrade and is all dirty', async () => {
 		const name = uniqueName();
 		const old = await openDB(name, 1, {
@@ -120,9 +93,43 @@ describe('idb repo', () => {
 		expect(await repo.getNote('n1')).toEqual(note);
 		expect(await repo.getTag('t1')).toEqual(tag);
 	});
+});
+
+describe.each<[string, () => Promise<Repo>]>([
+	['idb', () => openRepo(uniqueName())],
+	['memory', async () => memoryRepo()]
+])('repo contract: %s', (_name, open) => {
+	it('writes mark the outbox', async () => {
+		const repo = await open();
+		await repo.putNote(note);
+		await repo.putTag(tag);
+		expect((await repo.outbox()).sort()).toEqual(['note:n1', 'tag:t1']);
+		await repo.deleteTag('t1');
+		expect(await repo.outbox()).toContain('tag:t1');
+	});
+
+	it('remote writes do not', async () => {
+		const repo = await open();
+		await repo.putNote(note, { remote: true });
+		await repo.putTag(tag, { remote: true });
+		await repo.deleteTag('t1', { remote: true });
+		expect(await repo.outbox()).toEqual([]);
+		expect((await repo.getNote('n1'))?.content).toBe('hello');
+		expect(await repo.getTag('t1')).toBeUndefined();
+	});
+
+	it('clearDirty keeps a key written after the given time', async () => {
+		const repo = await open();
+		vi.spyOn(Date, 'now').mockReturnValue(1000);
+		await repo.markDirty('note:n1');
+		await repo.clearDirty('note:n1', 999);
+		expect(await repo.outbox()).toEqual(['note:n1']);
+		await repo.clearDirty('note:n1', 1000);
+		expect(await repo.outbox()).toEqual([]);
+	});
 
 	it('sync meta defaults, and round-trips a CryptoKey', async () => {
-		const repo = await openRepo(uniqueName());
+		const repo = await open();
 		expect(await repo.getSync()).toEqual({
 			cursor: 0,
 			revs: {},
@@ -150,7 +157,7 @@ describe('idb repo', () => {
 	});
 
 	it('versions by note, newest first', async () => {
-		const repo = await openRepo(uniqueName());
+		const repo = await open();
 		const v = (id: string, noteId: string, createdAt: number): Version => ({
 			id,
 			noteId,
@@ -174,5 +181,33 @@ describe('idb repo', () => {
 		expect((await repo.unpushedVersions()).map((x) => x.id).sort()).toEqual(['a', 'c', 'd']);
 		await repo.deleteVersion('a');
 		expect((await repo.versionsOf('n1')).map((x) => x.id)).toEqual(['b', 'd']);
+	});
+
+	it('a content write marks note and content together', async () => {
+		const repo = await open();
+		await repo.putNote(note, { content: true });
+		expect((await repo.outbox()).sort()).toEqual(['content:n1', 'note:n1']);
+	});
+
+	it('sync meta is copied on read and write', async () => {
+		const repo = await open();
+		const m = await repo.getSync();
+		m.revs.x = 1;
+		expect((await repo.getSync()).revs).toEqual({});
+		const mine = { ...(await repo.getSync()), revs: { a: 1 }, agreed: { a: 2 } };
+		await repo.putSync(mine);
+		mine.revs.a = 99;
+		const got = await repo.getSync();
+		got.agreed.a = 99;
+		expect((await repo.getSync()).revs).toEqual({ a: 1 });
+		expect((await repo.getSync()).agreed).toEqual({ a: 2 });
+	});
+
+	it('lists come back in key order', async () => {
+		const repo = await open();
+		await repo.putNote({ ...note, id: 'b' });
+		await repo.putNote({ ...note, id: 'a' });
+		expect((await repo.loadAll()).notes.map((n) => n.id)).toEqual(['a', 'b']);
+		expect(await repo.outbox()).toEqual(['note:a', 'note:b']);
 	});
 });

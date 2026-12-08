@@ -1,5 +1,6 @@
 import type { Note, SyncMeta, Tag } from '../model/types';
 import {
+	copySync,
 	defaultSync,
 	newestFirst,
 	normNote,
@@ -16,12 +17,14 @@ export function memoryRepo(): Repo {
 	const ui = new Map<string, unknown>();
 	const outbox = new Map<string, number>();
 	const versions = new Map<string, StoredVersion>();
+	const byKey = <T>(m: Map<string, T>): T[] =>
+		[...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v);
 	let sync: SyncMeta = defaultSync();
 	return {
 		async loadAll() {
 			return {
-				notes: [...notes.values()].map((n) => normNote(structuredClone(n))),
-				tags: [...tags.values()].map((t) => normTag(structuredClone(t))),
+				notes: byKey(notes).map((n) => normNote(structuredClone(n))),
+				tags: byKey(tags).map((t) => normTag(structuredClone(t))),
 				ui: Object.fromEntries(ui)
 			};
 		},
@@ -35,7 +38,11 @@ export function memoryRepo(): Repo {
 		},
 		async putNote(n, opts) {
 			notes.set(n.id, structuredClone(n));
-			if (!opts?.remote) outbox.set(`note:${n.id}`, Date.now());
+			if (!opts?.remote) {
+				const at = Date.now();
+				outbox.set(`note:${n.id}`, at);
+				if (opts?.content) outbox.set(`content:${n.id}`, at);
+			}
 		},
 		async putTag(t, opts) {
 			tags.set(t.id, structuredClone(t));
@@ -49,7 +56,7 @@ export function memoryRepo(): Repo {
 			ui.set(key, structuredClone(value));
 		},
 		async outbox() {
-			return [...outbox.keys()];
+			return [...outbox.keys()].sort();
 		},
 		async markDirty(key) {
 			outbox.set(key, Date.now());
@@ -59,23 +66,25 @@ export function memoryRepo(): Repo {
 			if (at !== undefined && at <= ifUnchangedSince) outbox.delete(key);
 		},
 		async getSync() {
-			return { ...defaultSync(), ...sync };
+			return copySync({ ...defaultSync(), ...sync });
 		},
 		async putSync(m) {
 			// a CryptoKey is kept by reference: it cannot be cloned in every environment
-			sync = { ...m, revs: { ...m.revs }, agreed: { ...m.agreed } };
+			sync = copySync(m);
 		},
 		async putVersion(v) {
 			versions.set(v.id, { ...structuredClone(v), pushed: false });
 		},
 		async versionsOf(noteId) {
-			return [...versions.values()]
+			return byKey(versions)
 				.filter((v) => v.noteId === noteId)
 				.map(publicVersion)
 				.sort(newestFirst);
 		},
 		async unpushedVersions() {
-			return [...versions.values()].filter((v) => !v.pushed).map(publicVersion);
+			return byKey(versions)
+				.filter((v) => !v.pushed)
+				.map(publicVersion);
 		},
 		async markVersionPushed(id) {
 			const v = versions.get(id);

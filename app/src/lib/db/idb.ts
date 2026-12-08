@@ -1,6 +1,11 @@
 import { openDB } from 'idb';
 import type { Note, SyncMeta, Tag, Version } from '../model/types';
 
+export interface NoteWriteOpts extends WriteOpts {
+	/** The content changed too: also marks `content:<id>`, in the same transaction. */
+	content?: boolean;
+}
+
 export interface WriteOpts {
 	/** A change that came from the server: not marked for pushing. */
 	remote?: boolean;
@@ -14,7 +19,7 @@ export interface Repo {
 	}>;
 	getNote(id: string): Promise<Note | undefined>;
 	getTag(id: string): Promise<Tag | undefined>;
-	putNote(n: Note, opts?: WriteOpts): Promise<void>;
+	putNote(n: Note, opts?: NoteWriteOpts): Promise<void>;
 	putTag(t: Tag, opts?: WriteOpts): Promise<void>;
 	deleteTag(id: string, opts?: WriteOpts): Promise<void>;
 	putUi(key: string, value: unknown): Promise<void>;
@@ -43,6 +48,13 @@ export const defaultSync = (): SyncMeta => ({
 	token: null,
 	key: null,
 	state: 'off'
+});
+
+/** A copy that shares nothing but the CryptoKey with the original. */
+export const copySync = (m: SyncMeta): SyncMeta => ({
+	...m,
+	revs: { ...m.revs },
+	agreed: { ...m.agreed }
 });
 
 /** Fills in what data from before sync lacks. */
@@ -107,7 +119,11 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 			guard(async () => {
 				const tx = db.transaction(['notes', 'outbox'], 'readwrite');
 				tx.objectStore('notes').put(structuredClone(n));
-				if (!opts?.remote) tx.objectStore('outbox').put(Date.now(), `note:${n.id}`);
+				if (!opts?.remote) {
+					const at = Date.now();
+					tx.objectStore('outbox').put(at, `note:${n.id}`);
+					if (opts?.content) tx.objectStore('outbox').put(at, `content:${n.id}`);
+				}
 				await tx.done;
 			}),
 		putTag: (t, opts) =>
@@ -134,9 +150,9 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 			await tx.done;
 		},
 		async getSync() {
-			return { ...defaultSync(), ...(await db.get('sync', 'meta')) };
+			return copySync({ ...defaultSync(), ...(await db.get('sync', 'meta')) });
 		},
-		putSync: (m) => guard(() => db.put('sync', m, 'meta')),
+		putSync: (m) => guard(() => db.put('sync', copySync(m), 'meta')),
 		putVersion: (v) => guard(() => db.put('versions', { ...structuredClone(v), pushed: false })),
 		async versionsOf(noteId) {
 			const all: StoredVersion[] = await db.getAllFromIndex('versions', 'noteId', noteId);
