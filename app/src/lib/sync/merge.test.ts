@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import type { Note, Tag } from '../model/types';
+import { mergeNote, mergeTag } from './merge';
+
+function note(over: Partial<Note> = {}): Note {
+	return {
+		id: 'n1',
+		type: 'plain',
+		content: 'base',
+		title: 'T',
+		createdAt: 1,
+		editedAt: 10,
+		tags: [],
+		order: 0,
+		archived: false,
+		trashedAt: null,
+		triage: 'new',
+		triageDue: 0,
+		snoozeStep: 0,
+		deleted: false,
+		conflict: null,
+		fieldTimes: {},
+		...over
+	};
+}
+
+function ctx(over: Partial<Parameters<typeof mergeNote>[2]> = {}) {
+	let n = 0;
+	return {
+		localContentDirty: false,
+		agreedEditedAt: 10 as number | null,
+		now: 1000,
+		newId: () => `v${++n}`,
+		...over
+	};
+}
+
+function tag(over: Partial<Tag> = {}): Tag {
+	return {
+		id: 't1',
+		name: 'a',
+		color: '#fff',
+		parent: null,
+		group: false,
+		order: 0,
+		x: null,
+		y: null,
+		changedAt: 10,
+		...over
+	};
+}
+
+describe('mergeNote', () => {
+	it('local null takes remote as-is', () => {
+		const r = note({ title: 'R' });
+		const { note: m, loser } = mergeNote(null, r, ctx());
+		expect(m).toEqual(r);
+		expect(loser).toBeNull();
+	});
+
+	it('content on one side and tags on the other merge without conflict', () => {
+		const local = note({ tags: ['x'], fieldTimes: { tags: 50 } });
+		const remote = note({ content: 'new', editedAt: 20 });
+		const { note: m, loser } = mergeNote(local, remote, ctx({ agreedEditedAt: 10 }));
+		expect(m.content).toBe('new');
+		expect(m.editedAt).toBe(20);
+		expect(m.tags).toEqual(['x']);
+		expect(m.conflict).toBeNull();
+		expect(loser).toBeNull();
+	});
+
+	it('both edited content: newer wins, older is a conflict version', () => {
+		const local = note({ type: 'rich', title: 'L', content: 'lc', editedAt: 15 });
+		const remote = note({ title: 'R', content: 'rc', editedAt: 20 });
+		const { note: m, loser } = mergeNote(local, remote, ctx({ localContentDirty: true }));
+		expect(m.content).toBe('rc');
+		expect(m.title).toBe('R');
+		expect(m.type).toBe('plain');
+		expect(m.editedAt).toBe(20);
+		expect(loser).toEqual({
+			id: 'v1',
+			noteId: 'n1',
+			createdAt: 15,
+			kind: 'conflict',
+			type: 'rich',
+			title: 'L',
+			content: 'lc',
+			dismissed: false
+		});
+		expect(m.conflict).toBe('v1');
+		expect(m.fieldTimes.conflict).toBe(1000);
+	});
+
+	it('local newer: remote becomes the loser', () => {
+		const local = note({ content: 'lc', editedAt: 30 });
+		const remote = note({ content: 'rc', editedAt: 20 });
+		const { note: m, loser } = mergeNote(local, remote, ctx({ localContentDirty: true }));
+		expect(m.content).toBe('lc');
+		expect(loser?.content).toBe('rc');
+		expect(loser?.createdAt).toBe(20);
+	});
+
+	it('same content both sides is not a conflict', () => {
+		const local = note({ content: 'same', editedAt: 15 });
+		const remote = note({ content: 'same', editedAt: 20 });
+		const { note: m, loser } = mergeNote(local, remote, ctx({ localContentDirty: true }));
+		expect(loser).toBeNull();
+		expect(m.conflict).toBeNull();
+		expect(m.editedAt).toBe(20);
+	});
+
+	it('dirty local but remote unchanged since agreed is not a conflict', () => {
+		const local = note({ content: 'lc', editedAt: 15 });
+		const remote = note({ content: 'base', editedAt: 10 });
+		const { note: m, loser } = mergeNote(local, remote, ctx({ localContentDirty: true }));
+		expect(loser).toBeNull();
+		expect(m.content).toBe('lc');
+	});
+
+	it('equal editedAt converges', () => {
+		const a = note({ content: 'A', editedAt: 20 });
+		const b = note({ content: 'B', editedAt: 20 });
+		expect(mergeNote(a, b, ctx()).note.content).toBe(mergeNote(b, a, ctx()).note.content);
+		const x = note({ archived: true, fieldTimes: { archived: 5 } });
+		const y = note({ archived: false, fieldTimes: { archived: 5 } });
+		expect(mergeNote(x, y, ctx()).note.archived).toBe(mergeNote(y, x, ctx()).note.archived);
+	});
+
+	it('meta fields merge one by one', () => {
+		const local = note({ archived: true, tags: [], fieldTimes: { archived: 50, tags: 10 } });
+		const remote = note({ archived: false, tags: ['r'], fieldTimes: { archived: 20, tags: 40 } });
+		const { note: m } = mergeNote(local, remote, ctx());
+		expect(m.archived).toBe(true);
+		expect(m.tags).toEqual(['r']);
+		expect(m.fieldTimes).toMatchObject({ archived: 50, tags: 40 });
+	});
+
+	it('trash merges like other metadata', () => {
+		const local = note({ content: 'mine', editedAt: 10 });
+		const remote = note({ trashedAt: 99, fieldTimes: { trashedAt: 99 } });
+		const { note: m } = mergeNote(local, remote, ctx());
+		expect(m.trashedAt).toBe(99);
+		expect(m.content).toBe('mine');
+	});
+
+	it('tombstone wins over a later edit', () => {
+		const local = note({ content: 'later', editedAt: 500 });
+		expect(mergeNote(local, null, ctx()).note.deleted).toBe(true);
+		expect(mergeNote(local, note({ deleted: true, editedAt: 5 }), ctx()).note.deleted).toBe(true);
+		expect(mergeNote(note({ deleted: true }), note({ editedAt: 500 }), ctx()).note.deleted).toBe(true);
+	});
+
+	it('inputs are not mutated', () => {
+		const local = note({ tags: ['a'], fieldTimes: { tags: 1 }, content: 'l', editedAt: 15 });
+		const remote = note({ tags: ['b'], fieldTimes: { tags: 2 }, content: 'r', editedAt: 20 });
+		const l = structuredClone(local);
+		const r = structuredClone(remote);
+		const res = mergeNote(local, remote, ctx({ localContentDirty: true }));
+		mergeNote(local, null, ctx());
+		expect(local).toEqual(l);
+		expect(remote).toEqual(r);
+		expect(res.note).not.toBe(local);
+		expect(res.note.tags).not.toBe(remote.tags);
+		expect(res.note.fieldTimes).not.toBe(remote.fieldTimes);
+	});
+});
+
+describe('mergeTag', () => {
+	it('tags: newer changedAt wins; a newer delete removes; an older delete loses', () => {
+		const l = tag({ name: 'local', changedAt: 10 });
+		expect(mergeTag(l, tag({ name: 'remote', changedAt: 20 }), 0)?.name).toBe('remote');
+		expect(mergeTag(l, tag({ name: 'remote', changedAt: 5 }), 0)?.name).toBe('local');
+		expect(mergeTag(l, null, 20)).toBeNull();
+		expect(mergeTag(l, null, 5)).toBe(l);
+		expect(mergeTag(null, tag({ name: 'r' }), 0)?.name).toBe('r');
+		expect(mergeTag(null, null, 5)).toBeNull();
+	});
+});
