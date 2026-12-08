@@ -23,6 +23,14 @@ export interface UiState {
 export type Answer =
 	'now' | 'snooze' | 'letGo' | 'restore' | 'trash' | 'untrash' | 'deleteForGood' | 'done';
 
+export type SyncStatus = 'off' | 'idle' | 'syncing' | 'offline' | 'refused';
+
+/** A tag the server says is gone. */
+export interface RemovedTag {
+	id: string;
+	deleted: true;
+}
+
 export interface Toast {
 	text: string;
 	undo?: () => void;
@@ -54,6 +62,7 @@ export class AppState {
 	toast = $state<Toast | null>(null);
 	canUndo = $state(false);
 	canRedo = $state(false);
+	sync = $state({ status: 'off' as SyncStatus });
 
 	/** The tag made last: `version` after making it, `depth` of history before. */
 	private addedTag: { id: string; version: number; depth: number } | null = null;
@@ -136,6 +145,54 @@ export class AppState {
 		this.replaceTags(tags);
 		for (const n of this.notes) this.saveNote(n);
 		if (!this.notes.some((n) => n.id === this.ui.currentId)) this.setUi('currentId', null);
+	}
+
+	// ── sync ──────────────────────────────────────────────────────
+
+	/** A plain copy of a note as it is now, including unsaved typing. */
+	noteSnapshot(id: string): Note | undefined {
+		const n = this.note(id);
+		return n && $state.snapshot(n);
+	}
+
+	tagSnapshot(id: string): Tag | undefined {
+		const t = this.tags.find((x) => x.id === id);
+		return t && $state.snapshot(t);
+	}
+
+	/**
+	 * Swaps in items merged with the server, as they are: no history, no restamping, not marked
+	 * for pushing. A note with a pending save is left alone (its typing stays on screen and is
+	 * pushed once saved). Resolves once written, with the ids of the notes left alone.
+	 */
+	async applyRemote(notes: Note[], tags: (Tag | RemovedTag)[]): Promise<string[]> {
+		const kept: string[] = [];
+		const writes: Promise<void>[] = [];
+		for (const r of notes) {
+			if (this.pendingSaves.has(r.id)) {
+				kept.push(r.id);
+				continue;
+			}
+			const n = this.note(r.id);
+			if (n) Object.assign(n, structuredClone(r));
+			else this.notes.push(structuredClone(r));
+			const plain = $state.snapshot(this.note(r.id)!);
+			writes.push(this.write((repo) => repo.putNote(plain, { remote: true })));
+		}
+		for (const r of tags) {
+			const i = this.tags.findIndex((t) => t.id === r.id);
+			if ('deleted' in r) {
+				if (i >= 0) this.tags.splice(i, 1);
+				writes.push(this.write((repo) => repo.deleteTag(r.id, { remote: true })));
+				continue;
+			}
+			if (i >= 0) this.tags[i] = structuredClone(r);
+			else this.tags.push(structuredClone(r));
+			const plain = structuredClone(r);
+			writes.push(this.write((repo) => repo.putTag(plain, { remote: true })));
+		}
+		await Promise.all(writes);
+		return kept;
 	}
 
 	// ── organising ────────────────────────────────────────────────
@@ -470,14 +527,15 @@ export class AppState {
 		this.write((r) => r.putTag(plain));
 	}
 
-	/** Fire-and-forget write; a failure shows its "Not saved" message. */
-	private write(op: (r: Repo) => Promise<void>): void {
-		if (!this.repo) return;
+	/** Fire-and-forget write; a failure shows its "Not saved" message. Resolves either way. */
+	private write(op: (r: Repo) => Promise<void>): Promise<void> {
+		if (!this.repo) return Promise.resolve();
 		const p = op(this.repo).catch(() => {
 			this.toast = { text: 'Not saved' };
 		});
 		this.writes.add(p);
 		p.finally(() => this.writes.delete(p));
+		return p;
 	}
 }
 

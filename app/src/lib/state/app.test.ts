@@ -7,6 +7,7 @@ import { newNote } from '../model/edits';
 import { DAY } from '../model/lifecycle';
 
 let dbCount = 0;
+const plainCopy = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const freshRepo = () => openRepo(`app-test-${++dbCount}`);
 
 let t = 1_000_000;
@@ -520,5 +521,54 @@ describe('AppState', () => {
 		await app.flush();
 		expect(app.notes[0].content).toBe('works');
 		expect(app.toast?.text).toBe('Not saved');
+	});
+
+	it('sync status starts off', async () => {
+		const app = await setup();
+		expect(app.sync.status).toBe('off');
+	});
+
+	it('applyRemote swaps in items without history, outbox or restamping', async () => {
+		const repo = await freshRepo();
+		const app = await setup(repo);
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'local' });
+		const tag = app.addTag({ name: 'old' });
+		const gone = app.addTag({ name: 'gone' });
+		await app.flush();
+		for (const k of await repo.outbox()) await repo.clearDirty(k, Infinity);
+		const canUndo = app.canUndo;
+		t += 1000;
+		const remote = { ...newNote(n.id, 5), content: 'remote', editedAt: 7, fieldTimes: { tags: 3 } };
+		const added = { ...newNote('other', 5), content: 'new' };
+		const kept = await app.applyRemote(
+			[remote, added],
+			[
+				{ ...plainCopy(tag), name: 'new', changedAt: 9 },
+				{ id: gone.id, deleted: true }
+			]
+		);
+		expect(kept).toEqual([]);
+		expect(app.notes.find((x) => x.id === n.id)).toEqual(remote);
+		expect(app.notes.find((x) => x.id === 'other')?.content).toBe('new');
+		expect(app.tags.map((x) => [x.name, x.changedAt])).toEqual([['new', 9]]);
+		expect(app.canUndo).toBe(canUndo);
+		expect(await repo.outbox()).toEqual([]);
+		expect(await repo.getNote(n.id)).toEqual(remote);
+		expect(await repo.getTag(gone.id)).toBeUndefined();
+		expect((await repo.getTag(tag.id))?.name).toBe('new');
+	});
+
+	it('applyRemote leaves a note with a pending save on screen and dirty', async () => {
+		const repo = await freshRepo();
+		const app = await setup(repo);
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'typing' });
+		const kept = await app.applyRemote([{ ...newNote(n.id, 5), content: 'remote' }], []);
+		expect(kept).toEqual([n.id]);
+		expect(app.notes[0].content).toBe('typing');
+		await app.flush();
+		expect(await repo.outbox()).toContain(`content:${n.id}`);
+		expect((await repo.getNote(n.id))?.content).toBe('typing');
 	});
 });

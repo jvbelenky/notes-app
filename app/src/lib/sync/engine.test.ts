@@ -1,0 +1,370 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppState } from '../state/app.svelte';
+import { memoryRepo } from '../db/memory';
+import type { Repo } from '../db/idb';
+import { open } from './crypto';
+import { createEngine, type Engine } from './engine';
+import { fakeServer, type FakeServer } from './fakeServer';
+import { httpTransport, Offline, Refused, type Transport } from './client';
+
+const TOKEN = 'token';
+let key: CryptoKey;
+let server: FakeServer;
+let t = 1_000_000;
+const clock = () => t;
+
+interface Device {
+	app: AppState;
+	repo: Repo;
+	engine: Engine;
+	transport: Transport;
+}
+
+async function device(transport?: Transport): Promise<Device> {
+	const repo = memoryRepo();
+	const app = new AppState();
+	await app.init(repo, clock);
+	transport ??= server.connect(TOKEN);
+	const engine = createEngine({ repo, transport, key, app, now: clock });
+	return { app, repo, engine, transport };
+}
+
+/** Saves what is typed, then runs each device in turn. */
+async function sync(...ds: Device[]) {
+	for (const d of ds) {
+		await d.app.flush();
+		// outbox times and the push start are Date.now(): keep them apart
+		await new Promise((r) => setTimeout(r, 2));
+		await d.engine.run();
+	}
+}
+
+const noteOf = (d: Device, id: string) => d.app.notes.find((n) => n.id === id);
+
+/** A transport that can be switched to throw, counting calls. */
+function flaky(inner: Transport) {
+	const ctl = { fail: null as Error | null, calls: 0 };
+	const wrap =
+		<A extends unknown[], R>(f: (...a: A) => Promise<R>) =>
+		async (...a: A): Promise<R> => {
+			ctl.calls++;
+			if (ctl.fail) throw ctl.fail;
+			return f(...a);
+		};
+	const transport: Transport = {
+		claim: wrap(inner.claim),
+		pull: wrap(inner.pull),
+		push: wrap(inner.push),
+		putVersions: wrap(inner.putVersions),
+		versions: wrap(inner.versions),
+		dismiss: wrap(inner.dismiss)
+	};
+	return { transport, ctl };
+}
+
+beforeAll(async () => {
+	key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+		'encrypt',
+		'decrypt'
+	]);
+});
+
+beforeEach(async () => {
+	t = 1_000_000;
+	server = fakeServer({ pageSize: 2 });
+	await server.connect(TOKEN).claim(TOKEN);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+describe('sync engine', () => {
+	it('a note typed on A shows on B after both run', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'hello' });
+		await sync(a, b);
+		expect(noteOf(b, n.id)?.content).toBe('hello');
+		expect(await a.repo.outbox()).toEqual([]);
+		expect(await b.repo.outbox()).toEqual([]);
+		expect(a.app.sync.status).toBe('idle');
+		expect(b.app.sync.status).toBe('idle');
+		const row = server.items.get(`note:${n.id}`)!;
+		expect(await open(key, 'note', n.id, row.blob!)).toMatchObject({
+			content: 'hello',
+			deleted: false
+		});
+	});
+
+	it('a tag made on A shows on B after both run', async () => {
+		const a = await device();
+		const b = await device();
+		const tag = a.app.addTag({ name: 'work' });
+		await sync(a, b);
+		expect(b.app.tags.map((x) => [x.id, x.name])).toEqual([[tag.id, 'work']]);
+		expect(await b.repo.getTag(tag.id)).toMatchObject({ name: 'work' });
+	});
+
+	it('a retag on A shows on B after both run', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		const tag = a.app.addTag({ name: 'work' });
+		await sync(a, b);
+		t += 1000;
+		a.app.toggleTag(n.id, tag.id);
+		await sync(a, b);
+		expect(noteOf(b, n.id)?.tags).toEqual([tag.id]);
+	});
+
+	it('an archive on A shows on B after both run', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		await sync(a, b);
+		t += 1000;
+		a.app.answer(n.id, 'letGo');
+		await sync(a, b);
+		expect(noteOf(b, n.id)?.archived).toBe(true);
+	});
+
+	it('a delete-for-good on A shows on B after both run', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		await sync(a, b);
+		t += 1000;
+		a.app.answer(n.id, 'deleteForGood');
+		await sync(a, b);
+		expect(noteOf(b, n.id)?.deleted).toBe(true);
+		expect((await b.repo.getNote(n.id))?.deleted).toBe(true);
+		expect(server.items.get(`note:${n.id}`)).toMatchObject({ deleted: true, blob: null });
+	});
+
+	it('a tag deleted on A goes from B', async () => {
+		const a = await device();
+		const b = await device();
+		const tag = a.app.addTag({ name: 'work' });
+		await sync(a, b);
+		t += 1000;
+		a.app.deleteTags([tag.id]);
+		await sync(a, b);
+		expect(b.app.tags).toEqual([]);
+		expect(await b.repo.getTag(tag.id)).toBeUndefined();
+		expect(server.items.get(`tag:${tag.id}`)).toMatchObject({ deleted: true });
+	});
+
+	it('concurrent content edits leave one conflict version on the server', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'base' });
+		await sync(a, b);
+		t += 1000;
+		a.app.editContent(n.id, { content: 'from A' });
+		t += 1000;
+		b.app.editContent(n.id, { content: 'from B' });
+		await sync(a, b, a);
+		const vs = server.versionsOf(n.id);
+		expect(vs).toHaveLength(1);
+		expect(vs[0].kind).toBe('conflict');
+		const lost = await open<{ content: string }>(key, 'version', vs[0].id, vs[0].blob);
+		expect(lost.content).toBe('from A');
+		for (const d of [a, b]) {
+			expect(noteOf(d, n.id)?.content).toBe('from B');
+			expect(noteOf(d, n.id)?.conflict).toBe(vs[0].id);
+		}
+		expect(await b.repo.unpushedVersions()).toEqual([]);
+		expect(await a.repo.outbox()).toEqual([]);
+		expect(await b.repo.outbox()).toEqual([]);
+	});
+
+	it('blank new notes are not pushed', async () => {
+		const a = await device();
+		a.app.createNote();
+		await sync(a);
+		expect(server.items.size).toBe(0);
+		expect(a.app.sync.status).toBe('idle');
+	});
+
+	it('a pull does not touch undo', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		const tag = a.app.addTag({ name: 'work' });
+		await sync(a);
+		expect(b.app.canUndo).toBe(false);
+		await sync(b);
+		expect(noteOf(b, n.id)).toBeDefined();
+		expect(b.app.canUndo).toBe(false);
+		b.app.answer(n.id, 'letGo');
+		t += 1000;
+		a.app.toggleTag(n.id, tag.id);
+		await sync(a, b);
+		expect(noteOf(b, n.id)?.tags).toEqual([tag.id]);
+		expect(b.app.canUndo).toBe(true);
+		b.app.undo();
+		expect(noteOf(b, n.id)?.archived).toBe(false);
+		expect(b.app.canUndo).toBe(false);
+	});
+
+	it('remote content for the open note keeps local unsaved typing', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'base' });
+		await sync(a, b);
+		t += 1000;
+		a.app.editContent(n.id, { content: 'from A' });
+		await sync(a);
+		t += 1000;
+		b.app.editContent(n.id, { content: 'typing on B' });
+		await new Promise((r) => setTimeout(r, 2));
+		await b.engine.run(); // no flush: the save is still pending
+		expect(noteOf(b, n.id)?.content).toBe('typing on B');
+		await b.app.flush();
+		expect(await b.repo.outbox()).toContain(`content:${n.id}`);
+		await sync(b, a);
+		// both edits survive: the newer on the note, the other as a conflict version
+		for (const d of [a, b]) expect(noteOf(d, n.id)?.content).toBe('typing on B');
+		const vs = server.versionsOf(n.id);
+		expect(vs).toHaveLength(1);
+		expect((await open<{ content: string }>(key, 'version', vs[0].id, vs[0].blob)).content).toBe(
+			'from A'
+		);
+	});
+
+	it('offline then online', async () => {
+		const { transport, ctl } = flaky(server.connect(TOKEN));
+		const a = await device(transport);
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		ctl.fail = new Offline();
+		await sync(a);
+		expect(a.app.sync.status).toBe('offline');
+		expect(await a.repo.outbox()).toEqual([`content:${n.id}`, `note:${n.id}`]);
+		ctl.fail = null;
+		await sync(a);
+		expect(a.app.sync.status).toBe('idle');
+		expect(await a.repo.outbox()).toEqual([]);
+		expect(server.items.has(`note:${n.id}`)).toBe(true);
+	});
+
+	it('refused token stops sync and keeps local data', async () => {
+		const { transport, ctl } = flaky(server.connect('wrong'));
+		const a = await device(transport);
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'kept' });
+		await a.app.flush();
+		await new Promise((r) => setTimeout(r, 2));
+		vi.useFakeTimers();
+		await a.engine.start();
+		expect(a.app.sync.status).toBe('refused');
+		const calls = ctl.calls;
+		a.engine.poke();
+		await vi.advanceTimersByTimeAsync(10 * 60_000);
+		expect(ctl.calls).toBe(calls);
+		expect(a.app.notes.map((x) => x.content)).toEqual(['kept']);
+		expect((await a.repo.getNote(n.id))?.content).toBe('kept');
+		expect(await a.repo.outbox()).toContain(`note:${n.id}`);
+		a.engine.stop();
+	});
+
+	it('after a failure retries at 5 s, doubling', async () => {
+		const { transport, ctl } = flaky(server.connect(TOKEN));
+		const a = await device(transport);
+		ctl.fail = new Offline();
+		vi.useFakeTimers();
+		await a.engine.start();
+		const first = ctl.calls;
+		await vi.advanceTimersByTimeAsync(4_900);
+		expect(ctl.calls).toBe(first);
+		await vi.advanceTimersByTimeAsync(200);
+		expect(ctl.calls).toBe(first + 1);
+		await vi.advanceTimersByTimeAsync(9_800);
+		expect(ctl.calls).toBe(first + 1);
+		ctl.fail = null;
+		await vi.advanceTimersByTimeAsync(200);
+		expect(a.app.sync.status).toBe('idle');
+		a.engine.stop();
+	});
+
+	it('poke runs 2 s after the last local write', async () => {
+		const { transport, ctl } = flaky(server.connect(TOKEN));
+		const a = await device(transport);
+		vi.useFakeTimers();
+		await a.engine.start();
+		const first = ctl.calls;
+		a.engine.poke();
+		await vi.advanceTimersByTimeAsync(1_500);
+		a.engine.poke();
+		await vi.advanceTimersByTimeAsync(1_500);
+		expect(ctl.calls).toBe(first);
+		await vi.advanceTimersByTimeAsync(600);
+		expect(ctl.calls).toBeGreaterThan(first);
+		a.engine.stop();
+	});
+
+	it('a push that fails after committing some items is retried whole', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		const tag = a.app.addTag({ name: 'work' });
+		server.failPushAfter = 1;
+		await sync(a);
+		expect(a.app.sync.status).toBe('offline');
+		await sync(a, b);
+		expect(a.app.sync.status).toBe('idle');
+		expect(await a.repo.outbox()).toEqual([]);
+		expect(noteOf(a, n.id)?.conflict).toBe(null);
+		expect(server.versionsOf(n.id)).toEqual([]);
+		expect(noteOf(b, n.id)?.content).toBe('x');
+		expect(b.app.tags.map((x) => x.id)).toEqual([tag.id]);
+	});
+
+	it('one run at a time: a run asked for during a run follows it', async () => {
+		const a = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		await a.app.flush();
+		await new Promise((r) => setTimeout(r, 2));
+		const first = a.engine.run();
+		const second = a.engine.run();
+		await Promise.all([first, second]);
+		expect(server.items.get(`note:${n.id}`)?.rev).toBe(1);
+		expect(a.app.sync.status).toBe('idle');
+	});
+});
+
+describe('httpTransport', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('sends the bearer token and maps failures', async () => {
+		const fetch = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], cursor: 3, more: false }))
+		);
+		vi.stubGlobal('fetch', fetch);
+		const tr = httpTransport('https://sync.example/', 'tok');
+		expect(await tr.pull(3)).toEqual({ items: [], cursor: 3, more: false });
+		expect(fetch).toHaveBeenCalledWith('https://sync.example/v1/pull?since=3', {
+			method: 'GET',
+			headers: { Authorization: 'Bearer tok' },
+			body: undefined
+		});
+		fetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+		await expect(tr.pull(0)).rejects.toBeInstanceOf(Refused);
+		fetch.mockResolvedValueOnce(new Response(null, { status: 500 }));
+		await expect(tr.push([])).rejects.toBeInstanceOf(Offline);
+		fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await expect(tr.putVersions([])).rejects.toBeInstanceOf(Offline);
+	});
+});
