@@ -5,7 +5,8 @@
   "scripts": {
     "test": "vitest run",
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply notes"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.12.21",
