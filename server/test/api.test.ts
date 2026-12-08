@@ -106,13 +106,13 @@ describe('api', () => {
     expect(p2.more).toBe(false);
   });
 
-  it('tombstone keeps no blob, and deletes are final', async () => {
+  it('tombstone keeps its sealed blob, and deletes are final', async () => {
     await claim(A);
     await push([note('n1', 0)]);
-    const del = (await push([note('n1', 1, { deleted: true, blob: null })])).results[0];
+    const del = (await push([note('n1', 1, { deleted: true, blob: 'sealed-delete' })])).results[0];
     expect(del).toMatchObject({ ok: true, rev: 2 });
     const row = (await pull()).items[0];
-    expect(row).toMatchObject({ deleted: true, blob: null });
+    expect(row).toMatchObject({ deleted: true, blob: 'sealed-delete' });
     const back = (await push([note('n1', row.rev)])).results[0];
     expect(back.ok).toBe(false);
     expect(back.row.deleted).toBe(true);

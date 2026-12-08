@@ -22,7 +22,7 @@ interface Push {
   baseRev: number;
   stamp: number;
   deleted: boolean;
-  blob: string | null;
+  blob: string;
 }
 interface VersionIn {
   id: string;
@@ -60,8 +60,9 @@ const oneOf = <T extends string>(v: unknown, set: readonly T[]): T =>
 
 function parsePush(v: any): Push {
   if (!v || typeof v !== 'object') throw bad();
+  // a tombstone carries a sealed blob too, so clients can tell a real delete from a forged one
   const deleted = v.deleted === true;
-  const blob = deleted ? null : str(v.blob);
+  const blob = str(v.blob);
   return {
     kind: oneOf(v.kind, ['note', 'tag'] as const),
     id: str(v.id),

@@ -45,6 +45,7 @@ export const defaultSync = (): SyncMeta => ({
 	cursor: 0,
 	revs: {},
 	agreed: {},
+	sent: {},
 	token: null,
 	key: null,
 	state: 'off'
@@ -54,7 +55,8 @@ export const defaultSync = (): SyncMeta => ({
 export const copySync = (m: SyncMeta): SyncMeta => ({
 	...m,
 	revs: { ...m.revs },
-	agreed: { ...m.agreed }
+	agreed: { ...m.agreed },
+	sent: Object.fromEntries(Object.entries(m.sent).map(([k, v]) => [k, [...v]]))
 });
 
 /** Fills in what data from before sync lacks. */

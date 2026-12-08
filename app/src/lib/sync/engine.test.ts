@@ -143,7 +143,7 @@ describe('sync engine', () => {
 		await sync(a, b);
 		expect(noteOf(b, n.id)?.deleted).toBe(true);
 		expect((await b.repo.getNote(n.id))?.deleted).toBe(true);
-		expect(server.items.get(`note:${n.id}`)).toMatchObject({ deleted: true, blob: null });
+		expect(server.items.get(`note:${n.id}`)).toMatchObject({ deleted: true });
 	});
 
 	it('a tag deleted on A goes from B', async () => {
@@ -327,6 +327,131 @@ describe('sync engine', () => {
 		expect(server.versionsOf(n.id)).toEqual([]);
 		expect(noteOf(b, n.id)?.content).toBe('x');
 		expect(b.app.tags.map((x) => x.id)).toEqual([tag.id]);
+	});
+
+	it('typing saved while a push is in flight is not lost to a refused push', async () => {
+		const gate = { open: () => {}, reached: () => {} };
+		const reached = new Promise<void>((r) => (gate.reached = r));
+		const inner = server.connect(TOKEN);
+		let slow = false;
+		const transport: Transport = {
+			...inner,
+			async push(items) {
+				if (slow) {
+					slow = false;
+					gate.reached();
+					await new Promise<void>((r) => (gate.open = r));
+				}
+				return inner.push(items);
+			}
+		};
+		const a = await device(transport);
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'base' });
+		const tag = a.app.addTag({ name: 'work' });
+		await sync(a, b);
+		t += 1000;
+		b.app.editContent(n.id, { content: 'from B' });
+		await sync(b);
+		t += 1000;
+		a.app.toggleTag(n.id, tag.id); // dirty for metadata only
+		await a.app.flush();
+		await new Promise((r) => setTimeout(r, 2));
+		slow = true;
+		const running = a.engine.run();
+		await reached;
+		t += 1000;
+		a.app.editContent(n.id, { content: 'typed on A' });
+		await a.app.flush(); // the save lands while the push is in flight
+		gate.open();
+		await running;
+		await sync(a, b);
+		for (const d of [a, b]) expect(noteOf(d, n.id)?.content).toBe('typed on A');
+		const vs = server.versionsOf(n.id);
+		expect(vs).toHaveLength(1);
+		expect((await open<{ content: string }>(key, 'version', vs[0].id, vs[0].blob)).content).toBe(
+			'from B'
+		);
+		expect(noteOf(b, n.id)?.tags).toEqual([tag.id]);
+	});
+
+	it('a push whose answer was lost, then more typing, is not a conflict with itself', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'base' });
+		await sync(a, b);
+		t += 1000;
+		a.app.editContent(n.id, { content: 'first' });
+		server.failPushAfter = 1; // commits, then answers 500
+		await sync(a);
+		expect(a.app.sync.status).toBe('offline');
+		t += 1000;
+		a.app.editContent(n.id, { content: 'second' });
+		await sync(a, b);
+		expect(a.app.sync.status).toBe('idle');
+		expect(server.versionsOf(n.id)).toEqual([]);
+		expect(noteOf(a, n.id)?.conflict).toBe(null);
+		expect(noteOf(b, n.id)?.content).toBe('second');
+		expect(await a.repo.outbox()).toEqual([]);
+	});
+
+	it('pushes stamp notes with editedAt, tags with changedAt, tag deletes with now', async () => {
+		const a = await device();
+		const n = a.app.createNote();
+		t += 500;
+		a.app.editContent(n.id, { content: 'x' });
+		const tag = a.app.addTag({ name: 'work' });
+		const made = t;
+		t += 1000;
+		await sync(a);
+		expect(server.items.get(`note:${n.id}`)?.stamp).toBe(noteOf(a, n.id)!.editedAt);
+		expect(server.items.get(`tag:${tag.id}`)?.stamp).toBe(made);
+		t += 1000;
+		a.app.deleteTags([tag.id]);
+		t += 1000;
+		await sync(a);
+		expect(server.items.get(`tag:${tag.id}`)?.stamp).toBe(t);
+	});
+
+	it('tombstones are sealed', async () => {
+		const a = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		await sync(a);
+		a.app.answer(n.id, 'deleteForGood');
+		await sync(a);
+		const row = server.items.get(`note:${n.id}`)!;
+		expect(row.deleted).toBe(true);
+		expect(await open(key, 'note', n.id, row.blob!)).toEqual({ deleted: true });
+	});
+
+	it('an unsealed tombstone does not delete the local note', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'keep me' });
+		const tag = a.app.addTag({ name: 'work' });
+		await sync(a, b);
+		// a server forging deletes: no blob, or a blob that is not a sealed delete
+		const nk = `note:${n.id}`;
+		const tk = `tag:${tag.id}`;
+		const live = server.items.get(nk)!.blob;
+		server.items.set(nk, { ...server.items.get(nk)!, rev: 9, seq: 100, deleted: true, blob: null });
+		server.items.set(tk, { ...server.items.get(tk)!, rev: 9, seq: 101, deleted: true, blob: live });
+		t += 1000;
+		const other = a.app.createNote();
+		a.app.editContent(other.id, { content: 'later' });
+		await sync(a);
+		server.items.get(`note:${other.id}`)!.seq = 102;
+		await sync(b);
+		expect(b.app.sync.status).toBe('idle');
+		expect(noteOf(b, n.id)).toMatchObject({ content: 'keep me', deleted: false });
+		expect((await b.repo.getNote(n.id))?.deleted).toBe(false);
+		expect(b.app.tags.map((x) => x.id)).toEqual([tag.id]);
+		// the bad rows do not stall sync
+		expect(noteOf(b, other.id)?.content).toBe('later');
 	});
 
 	it('one run at a time: a run asked for during a run follows it', async () => {

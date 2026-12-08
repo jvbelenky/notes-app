@@ -18,7 +18,7 @@ export class Offline extends Error {
 
 export type ItemKind = 'note' | 'tag';
 
-/** An item as the server holds it; a tombstone has blob null. */
+/** An item as the server holds it; a tombstone's blob seals `{ deleted: true }`. */
 export interface Row {
 	kind: ItemKind;
 	id: string;
@@ -35,7 +35,8 @@ export interface PushItem {
 	baseRev: number;
 	stamp: number;
 	deleted: boolean;
-	blob: string | null;
+	/** Sealed, a delete too: `{ deleted: true }`. */
+	blob: string;
 }
 
 export type PushResult = { ok: true; rev: number; seq: number } | { ok: false; row: Row };

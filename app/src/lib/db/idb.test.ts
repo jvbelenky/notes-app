@@ -134,6 +134,7 @@ describe.each<[string, () => Promise<Repo>]>([
 			cursor: 0,
 			revs: {},
 			agreed: {},
+			sent: {},
 			token: null,
 			key: null,
 			state: 'off'
@@ -146,6 +147,7 @@ describe.each<[string, () => Promise<Repo>]>([
 			cursor: 5,
 			revs: { a: 1 },
 			agreed: { a: 2 },
+			sent: { a: [3] },
 			token: 'tok',
 			key,
 			state: 'on'

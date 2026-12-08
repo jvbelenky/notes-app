@@ -56,6 +56,8 @@ export interface SyncMeta {
 	revs: Record<string, number>;
 	/** The editedAt both sides last held, per note. */
 	agreed: Record<string, number>;
+	/** editedAts pushed per note whose answer has not come back: the server may hold them. */
+	sent: Record<string, number[]>;
 	token: string | null;
 	key: CryptoKey | null;
 	state: 'off' | 'on' | 'refused';

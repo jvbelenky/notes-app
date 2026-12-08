@@ -22,7 +22,7 @@ export interface FakeServer {
 	versionsOf(noteId: string): StoredVersion[];
 	/** Rows returned per pull. */
 	pageSize: number;
-	/** Fail the next push with Offline after committing this many of its items. */
+	/** Fail the next push with Offline (a 500) right after committing this many of its items. */
 	failPushAfter: number | null;
 }
 
@@ -45,7 +45,7 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 			seq: ++seq,
 			stamp: p.stamp,
 			deleted: p.deleted,
-			blob: p.deleted ? null : p.blob
+			blob: p.blob
 		};
 		items.set(k, row);
 		return { ok: true, rev: row.rev, seq: row.seq };
@@ -96,11 +96,11 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 					await authorized();
 					const results: PushResult[] = [];
 					for (const p of batch) {
-						if (server.failPushAfter !== null && results.length >= server.failPushAfter) {
+						results.push(pushOne(copy(p)));
+						if (results.length === server.failPushAfter) {
 							server.failPushAfter = null;
 							throw new Offline('HTTP 500');
 						}
-						results.push(pushOne(copy(p)));
 					}
 					return results;
 				},

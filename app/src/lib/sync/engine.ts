@@ -37,17 +37,34 @@ const RETRY_MAX = 300_000;
 type Pending =
 	{ kind: 'note'; id: string; value: Note } | { kind: 'tag'; id: string; value: Tag | null };
 
-type Progress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed'>;
+type Progress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed' | 'sent'>;
+
+const MAX_SENT = 10;
+/** What a delete seals, so the server cannot forge one. */
+const TOMBSTONE = { deleted: true } as const;
 
 const keyOf = (kind: string, id: string) => `${kind}:${id}`;
 const newId = () => crypto.randomUUID();
+
+/** The editedAt both sides hold: a push whose answer was lost may be what the server has. */
+function agreedFor(m: Progress, id: string, remote: Note | null): number | null {
+	if (remote && m.sent[id]?.includes(remote.editedAt)) return remote.editedAt;
+	return m.agreed[id] ?? null;
+}
+
+/** Bookkeeping once a server row of a note is merged in. */
+function settleNote(m: Progress, row: Row, remote: Note | null) {
+	m.revs[keyOf('note', row.id)] = row.rev;
+	if (remote) m.agreed[row.id] = remote.editedAt;
+	delete m.sent[row.id];
+}
 
 export function createEngine({ repo, transport, key, app, now = Date.now }: EngineDeps): Engine {
 	// ── one run ───────────────────────────────────────────────────
 
 	async function save(p: Progress) {
 		const m = await repo.getSync();
-		await repo.putSync({ ...m, cursor: p.cursor, revs: p.revs, agreed: p.agreed });
+		await repo.putSync({ ...m, cursor: p.cursor, revs: p.revs, agreed: p.agreed, sent: p.sent });
 	}
 
 	/** Clears an item's outbox keys unless they were marked after `since`. */
@@ -56,13 +73,39 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 		if (kind === 'note') await repo.clearDirty(keyOf('content', id), since);
 	}
 
+	/**
+	 * A row's sealed payload: null for a sealed delete, undefined when it does not open or
+	 * disagrees with the row (a server cannot make a device delete or change anything).
+	 */
+	async function unseal(row: Row): Promise<Note | Tag | null | undefined> {
+		let v: unknown;
+		try {
+			if (row.blob === null) throw new Error('no blob');
+			v = await open(key, row.kind, row.id, row.blob);
+		} catch {
+			console.warn(`sync: skipped a ${row.kind} that does not open`);
+			return undefined;
+		}
+		const dead =
+			typeof v === 'object' && v !== null && (v as { deleted?: unknown }).deleted === true;
+		if (dead !== row.deleted) {
+			console.warn(`sync: skipped a ${row.kind} that does not match its row`);
+			return undefined;
+		}
+		return dead ? null : (v as Note | Tag);
+	}
+
+	/** Content is dirty if marked, or if it moved on from what both sides agreed (decided now). */
+	const contentDirtyOf = (local: Note, marked: boolean, agreed: number | null) =>
+		marked || local.editedAt !== agreed;
+
 	async function toPush(p: Pending, m: Progress): Promise<PushItem> {
-		const deleted = p.kind === 'note' ? p.value.deleted : p.value === null;
-		const blob = deleted
-			? null
-			: await seal(key, p.kind, p.id, p.kind === 'note' ? { ...p.value, deleted: false } : p.value);
+		const live =
+			p.kind === 'note' ? (p.value.deleted ? null : { ...p.value, deleted: false }) : p.value;
+		const blob = await seal(key, p.kind, p.id, live ?? TOMBSTONE);
+		const stamp = p.kind === 'note' ? p.value.editedAt : p.value ? p.value.changedAt : now();
 		const baseRev = m.revs[keyOf(p.kind, p.id)] ?? 0;
-		return { kind: p.kind, id: p.id, baseRev, stamp: now(), deleted, blob };
+		return { kind: p.kind, id: p.id, baseRev, stamp, deleted: live === null, blob };
 	}
 
 	/**
@@ -75,32 +118,34 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 		m: Progress,
 		contentDirty: Set<string>
 	): Promise<Pending | 'done' | 'keep'> {
-		const k = keyOf(p.kind, p.id);
+		const remote = await unseal(row);
+		if (remote === undefined) return 'keep';
 		if (p.kind === 'note') {
+			// read after the round trip, with no await before applyRemote: typing saved meanwhile counts
 			const local = app.noteSnapshot(p.id) ?? p.value;
-			const remote = row.deleted ? null : await open<Note>(key, 'note', p.id, row.blob!);
-			const { note, loser } = mergeNote(local, remote, {
-				localContentDirty: contentDirty.has(p.id),
-				agreedEditedAt: m.agreed[p.id] ?? null,
+			const r = remote as Note | null;
+			const agreed = agreedFor(m, p.id, r);
+			const { note, loser } = mergeNote(local, r, {
+				localContentDirty: contentDirtyOf(local, contentDirty.has(p.id), agreed),
+				agreedEditedAt: agreed,
 				now: now(),
 				newId
 			});
 			if ((await app.applyRemote([note], [])).includes(p.id)) return 'keep';
 			if (loser) await repo.putVersion(loser);
-			m.revs[k] = row.rev;
+			settleNote(m, row, r);
 			// deletes are final: nothing more can be pushed
-			return row.deleted ? 'done' : { kind: 'note', id: p.id, value: note };
+			return r ? { kind: 'note', id: p.id, value: note } : 'done';
 		}
-		m.revs[k] = row.rev;
-		if (row.deleted) {
+		m.revs[keyOf('tag', p.id)] = row.rev;
+		if (remote === null) {
 			await app.applyRemote([], [{ id: p.id, deleted: true }]);
 			return 'done';
 		}
 		const local = app.tagSnapshot(p.id) ?? null;
 		// deleted here: the delete wins, pushed over the row we now know
 		if (!local) return { kind: 'tag', id: p.id, value: null };
-		const remote = await open<Tag>(key, 'tag', p.id, row.blob!);
-		const merged = mergeTag(local, remote, row.stamp)!;
+		const merged = mergeTag(local, remote as Tag, row.stamp)!;
 		await app.applyRemote([], [merged]);
 		return { kind: 'tag', id: p.id, value: merged };
 	}
@@ -129,14 +174,26 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 			pending.push({ kind: 'tag', id, value: (await repo.getTag(id)) ?? null });
 
 		for (let tries = 0; pending.length && tries < MAX_TRIES; tries++) {
-			const results = await transport.push(await Promise.all(pending.map((p) => toPush(p, m))));
+			const items = await Promise.all(pending.map((p) => toPush(p, m)));
+			// remembered before sending: if the answer is lost, the server may hold these
+			for (const p of pending) {
+				if (p.kind !== 'note' || p.value.deleted) continue;
+				const sent = (m.sent[p.id] ??= []);
+				if (!sent.includes(p.value.editedAt)) sent.push(p.value.editedAt);
+				if (sent.length > MAX_SENT) sent.shift();
+			}
+			await save(m);
+			const results = await transport.push(items);
 			const again: Pending[] = [];
 			const done: Pending[] = [];
 			for (const [i, p] of pending.entries()) {
 				const r = results[i];
 				if (r.ok) {
 					m.revs[keyOf(p.kind, p.id)] = r.rev;
-					if (p.kind === 'note') m.agreed[p.id] = p.value.editedAt;
+					if (p.kind === 'note') {
+						m.agreed[p.id] = p.value.editedAt;
+						delete m.sent[p.id];
+					}
 					done.push(p);
 					continue;
 				}
@@ -172,12 +229,10 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 		for (;;) {
 			const page = await transport.pull(m.cursor);
 			const fresh = page.items.filter((r) => r.rev > (m.revs[keyOf(r.kind, r.id)] ?? 0));
-			const opened = await Promise.all(
-				fresh.map(async (row) => ({
-					row,
-					value: row.deleted ? null : await open<Note | Tag>(key, row.kind, row.id, row.blob!)
-				}))
-			);
+			// a row that does not open is skipped: local stays, its rev is not taken
+			const opened = (
+				await Promise.all(fresh.map(async (row) => ({ row, value: await unseal(row) })))
+			).filter((o): o is { row: Row; value: Note | Tag | null } => o.value !== undefined);
 			const dirty = new Set(await repo.outbox());
 
 			// Merge against what is on screen now and hand it over with no await in between,
@@ -190,16 +245,19 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 				const k = keyOf(row.kind, row.id);
 				if (row.kind === 'note') {
 					const local = app.noteSnapshot(row.id) ?? null;
-					if (!local && !value) continue;
-					const { note, loser } = mergeNote(local, value as Note | null, {
-						localContentDirty: dirty.has(keyOf('content', row.id)),
-						agreedEditedAt: m.agreed[row.id] ?? null,
+					const remote = value as Note | null;
+					if (!local && !remote) continue;
+					const agreed = agreedFor(m, row.id, remote);
+					const { note, loser } = mergeNote(local, remote, {
+						localContentDirty:
+							!!local && contentDirtyOf(local, dirty.has(keyOf('content', row.id)), agreed),
+						agreedEditedAt: agreed,
 						now: now(),
 						newId
 					});
 					notes.push(note);
 					if (loser) losers.set(row.id, loser);
-				} else if (row.deleted) {
+				} else if (value === null) {
 					if (app.tagSnapshot(row.id)) tags.push({ id: row.id, deleted: true });
 				} else {
 					const local = app.tagSnapshot(row.id) ?? null;
@@ -207,7 +265,7 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 					if (!local && dirty.has(k)) continue;
 					tags.push(mergeTag(local, value as Tag, row.stamp)!);
 				}
-				if (row.deleted) gone.push({ kind: row.kind, id: row.id });
+				if (value === null) gone.push({ kind: row.kind, id: row.id });
 				else if (dirty.has(k)) mergedDirty = true;
 			}
 			const kept = new Set(await app.applyRemote(notes, tags));
@@ -215,8 +273,8 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 			for (const { row, value } of opened) {
 				// left alone: its rev stays old, so its push is refused and merges then
 				if (row.kind === 'note' && kept.has(row.id)) continue;
-				m.revs[keyOf(row.kind, row.id)] = row.rev;
-				if (row.kind === 'note' && value) m.agreed[row.id] = (value as Note).editedAt;
+				if (row.kind === 'note') settleNote(m, row, value as Note | null);
+				else m.revs[keyOf(row.kind, row.id)] = row.rev;
 			}
 			for (const [id, v] of losers) if (!kept.has(id)) await repo.putVersion(v);
 			m.cursor = page.cursor;
@@ -229,8 +287,8 @@ export function createEngine({ repo, transport, key, app, now = Date.now }: Engi
 	async function once(): Promise<void> {
 		app.sync.status = 'syncing';
 		try {
-			const { cursor, revs, agreed } = await repo.getSync();
-			const m: Progress = { cursor, revs, agreed };
+			const { cursor, revs, agreed, sent } = await repo.getSync();
+			const m: Progress = { cursor, revs, agreed, sent };
 			await push(m);
 			if (await pull(m)) await push(m);
 			await pushVersions();
