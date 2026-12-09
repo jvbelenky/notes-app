@@ -6,7 +6,7 @@
 
 **Architecture:** One static build, three ways to run it. Cloudflare Pages serves it to the phone, with a service worker that caches the whole app for offline use and a manifest share target that turns shared text into a note. The Windows app is a Tauri v2 shell around the same build, bundled with its own copy of the files (no network needed to open it), built on a GitHub Actions Windows runner. The shell stays resident: closing hides the window, a second launch shows it, and a tray icon quits.
 
-**Tech Stack:** SvelteKit 3.5 (adapter-static), service worker via SvelteKit's `src/service-worker.ts`, Tauri 2.x with plugins `single-instance`, `autostart`, `window-state`, GitHub Actions (`windows-latest`, `tauri-apps/tauri-action@v0`), Wrangler Pages.
+**Tech Stack:** SvelteKit 3.5 (adapter-static), service worker via SvelteKit's `src/service-worker.ts`, Tauri 2.x with plugins `single-instance`, `autostart`, `window-state`, `updater`, `process`, GitHub Actions (`windows-latest`, `tauri-apps/tauri-action@v0`), Wrangler Pages.
 
 **Spec:** `docs/superpowers/specs/2026-12-05-notes-app-design.md` (Architecture; "Calls made after review": PWA host, Windows builds). Roadmap: `docs/superpowers/plans/2026-12-07-core-app.md`.
 
@@ -15,9 +15,10 @@
 Made while planning, for Vivian to check:
 
 - **Hosting:** `https://swipe-notes.pages.dev` (Vivian's pick). A custom domain can be added later without code changes.
-- **Repository:** a private GitHub repo `jvbelenky/notes-app` (Vivian's pick), used only for the Windows build.
-- **The Windows app bundles its files.** It opens with no network and never waits on Pages. The cost: a new version means installing the new installer. No auto-updater for now. One needs a signing key and a public place to fetch updates from, and the repo is private.
-- **Releases:** pushing a tag `v*` builds the installer and attaches it to a draft GitHub Release. Pushes to `main` build it as a workflow artifact, so a broken Windows build shows up right away.
+- **Repository:** a public GitHub repo `jvbelenky/notes-app` (Vivian's pick, 2026-12-08), used for the Windows build and its updates.
+- **The Windows app bundles its files.** It opens with no network and never waits on Pages.
+- **It updates itself.** The Tauri updater reads `https://github.com/jvbelenky/notes-app/releases/latest/download/latest.json`. Updates are signed, and the app accepts only ones signed by the key in its config. The check runs 1 minute after launch and every 6 hours. A found update downloads in the background and installs only while the window is hidden, so it never interrupts typing. Afterwards the app is running again, still hidden. The private key stays on Vivian's machine and in a GitHub secret.
+- **Releases:** pushing a tag `v*` builds the installer and publishes a GitHub Release with it and `latest.json`, which is what the installed app updates to. Pushes to `main` build the installer as a workflow artifact, so a broken Windows build shows up right away.
 - **Quitting:** closing the window only hides it, so a tray icon is the way out. Left-click shows the window; its menu has `Quit`.
 - **Start at login** is a Settings row, shown only in the Windows app, off by default. It starts the app hidden.
 - **Resume where left off:** a hidden window keeps everything. After a real restart, the stored UI state (Plan 1) brings back the open note and screen, and `window-state` brings back the window's size and position.
@@ -39,6 +40,7 @@ Made while planning, for Vivian to check:
 - Tauri identifier `com.jvbelenky.notes`; Pages project `swipe-notes`; sync URL `https://notes-sync.notes-sync-server.workers.dev`.
 - Commits: laconic lowercase messages, no `Co-Authored-By` or other trailers.
 - Nothing remote (GitHub repo, push, Pages deploy, Cloudflare) is done by a subagent. Task 7 is run by the controller, with Vivian.
+- The updater's private signing key and its password never enter the repo, a log, or a report. They live in `~/.tauri/notes.key` (and `.password`), and only in GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ## Review Focus
 
@@ -47,6 +49,7 @@ Made while planning, for Vivian to check:
 3. **A share with only a title and URL** (Chrome's usual), or the URL repeated inside the text, gives one clean note. Pinned in Task 3 (unit cases).
 4. **Opening the phone app with no network** after one online visit shows the notes, ready to type. Pinned in Task 2 (e2e-prod offline reload).
 5. **Clicking the pinned taskbar icon while the app is hidden** shows the running window rather than starting a second copy, and **Quit while typing** keeps the last words. Pinned in Task 6 (single-instance, Quit hides first) and checked by hand in Task 7.
+6. **An update found while Vivian is typing** waits until the window is hidden, and leaves the app running hidden after it installs. Pinned in Task 6 (install only when `main` is not visible) and checked by hand in Task 7 (release `v0.1.1`).
 
 ---
 
@@ -183,7 +186,7 @@ Rust can't be compiled in this WSL environment, which has no toolchain and no We
 - Modify: `app/package.json` (`@tauri-apps/cli` 2.x dev dependency, script `"tauri": "tauri"`), `app/.prettierignore` and `app/tsconfig.json`/svelte-check excludes for `src-tauri`, `.gitignore` (`app/src-tauri/target`, `app/src-tauri/gen/schemas` stays committed)
 
 **Interfaces:**
-- Consumes: `npm run build:deploy` (Task 4), `startAtLogin` (Task 5) through the `autostart` plugin.
+- Consumes: `npm run build:deploy` (Task 4), `startAtLogin` (Task 5) through the `autostart` plugin, and the updater public key, which the controller generates before dispatch (`npx tauri signer generate`) and passes in the dispatch.
 - Produces: an NSIS installer `Notes_<version>_x64-setup.exe`.
 
 - [ ] **Step 1: Write `tauri.conf.json`:**
@@ -192,17 +195,21 @@ Rust can't be compiled in this WSL environment, which has no toolchain and no We
   - One window: label `main`, title `Notes`, `width` 1100, `height` 720, `minWidth` 360, `minHeight` 400, **`visible: false`**.
   - `bundle.targets` `["nsis"]`, `bundle.icon` the generated set, `app.security.csp` `null`.
   - Capabilities: `core:default`, `autostart:allow-enable`, `autostart:allow-disable`, `autostart:allow-is-enabled`, `window-state:default`.
+  - `bundle.createUpdaterArtifacts: true`; `bundle.windows.nsis.installMode` `currentUser`, so updates need no admin prompt.
+  - `plugins.updater`: `pubkey` (from the dispatch), `endpoints` `["https://github.com/jvbelenky/notes-app/releases/latest/download/latest.json"]`, `windows.installMode` `quiet`.
 - [ ] **Step 2: Write `lib.rs`** with exactly this behaviour:
   - **`single-instance`** (registered first): a second launch shows, unminimises and focuses `main`.
   - **`autostart`**: `MacosLauncher::LaunchAgent`, args `["--hidden"]`.
   - **`window-state`**: restores and saves every flag except `VISIBLE`.
   - **In `setup`:** build a tray icon (the app icon, tooltip `Notes`). Left click shows and focuses `main`. Its menu has one item, `Quit`: it hides `main` (the page flushes unsaved typing on `visibilitychange`), waits 1 s, then `app.exit(0)`. Then show and focus `main` unless `std::env::args()` contains `--hidden`.
   - **`on_window_event`:** `CloseRequested` on `main` gives `api.prevent_close()` and `window.hide()`.
+  - **`updater`** (with `process`): an async loop started in `setup`. Wait 60 s, then every 6 h: `check()`. When an update is found, download it, then wait until `main` is not visible (checking each minute), then install. A failed check or download is logged and waits for the next round; it never shows anything. After installing, the app must be running again and hidden. Find how Tauri 2's NSIS update path relaunches the app (installer arguments, or relaunching with `--hidden`), implement that, and say in the report how it is done and what it rests on.
   - **`main.rs`:** `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` and calls `run()`.
 - [ ] **Step 3: Write `.github/workflows/windows.yml`:**
   - Triggers: `push` to `main`, tags `v*`, and `workflow_dispatch`. Runner: `windows-latest`.
   - Steps: checkout, `actions/setup-node@v4` (Node 22, npm cache on `app/package-lock.json`), `dtolnay/rust-toolchain@stable`, `swatinem/rust-cache@v2` (workspace `app/src-tauri`), `npm ci` in `app`, then `tauri-apps/tauri-action@v0` with `projectPath: app`.
-  - On tags: `tagName: ${{ github.ref_name }}`, `releaseName: Notes ${{ github.ref_name }}`, `releaseDraft: true`.
+  - Env for the build step: `TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}`.
+  - On tags: `tagName: ${{ github.ref_name }}`, `releaseName: Notes ${{ github.ref_name }}`, `releaseDraft: false`, `includeUpdaterJson: true`.
   - Otherwise: upload `app/src-tauri/target/release/bundle/nsis/*.exe` with `actions/upload-artifact@v4`, named `notes-windows`.
   - `permissions: contents: write`.
 - [ ] **Step 4: Check what can be checked here:**
@@ -216,7 +223,7 @@ Rust can't be compiled in this WSL environment, which has no toolchain and no We
 
 Not for a subagent: every step touches GitHub or Cloudflare.
 
-- [ ] **Step 1: Repository.** `gh repo create jvbelenky/notes-app --private --source . --remote origin`, then `git push -u origin main`. Confirm it's private: `gh repo view --json visibility`.
+- [ ] **Step 1: Repository.** Confirm with Vivian what going public exposes: the commit author email, and the docs naming them and their projects. Then `gh repo create jvbelenky/notes-app --public --source . --remote origin`. Set the two signing secrets from `~/.tauri/` with `gh secret set ... < file`, so they're never echoed. Then `git push -u origin main`.
 - [ ] **Step 2: First Windows build.** `gh run watch` on the run the push started, in the background. On failure, read `gh run view --log-failed`, fix it locally (the Rust or the workflow), and push again. Expected: green, with a `notes-windows` artifact.
 - [ ] **Step 3: Pages.** With the token loaded, run `npx wrangler pages project create swipe-notes --production-branch main`, then `npm run deploy`. The token's Pages permission covers both. Check that `https://swipe-notes.pages.dev` answers 200, and `/manifest.webmanifest` and `/service-worker.js` are served.
 - [ ] **Step 4: Phone (Vivian).** Open the address in Chrome, then Install. Connect with the passphrase. Check that the laptop's note appears. Share text from another app and check it lands in Notes as an open note. Share a note out with ⋯ → Share. Turn on airplane mode, reopen, and check the notes are there.
@@ -225,4 +232,5 @@ Not for a subagent: every step touches GitHub or Cloudflare.
   - Close and launch again from the Start menu: there's still one window.
   - Type, then tray → Quit right away, then reopen: the typing is there.
   - Turn on `Start at login` and sign out and in: the app is running hidden, and one click shows it.
-- [ ] **Step 6: Set `version` to `0.1.0`** in `app/package.json` and commit with message `v0.1.0`. Tag `v0.1.0`, push the tag, and check that a draft Release with the installer appears. Then update `docs/superpowers/plans/2026-12-07-core-app.md`'s roadmap line 3 with "done", and commit.
+- [ ] **Step 6: Set `version` to `0.1.0`** in `app/package.json` and commit with message `v0.1.0`. Tag `v0.1.0` and push the tag. Check that a Release appears with the installer and `latest.json`, and that `latest.json` names `0.1.0`. Vivian installs from this Release.
+- [ ] **Step 7: The update path.** Bump to `0.1.1`, tag and push. With the installed `0.1.0` app hidden, within 6 h plus a minute (or at its next launch plus a minute), it becomes `0.1.1` and is running hidden. Check the version in Windows' Installed apps. Then update `docs/superpowers/plans/2026-12-07-core-app.md`'s roadmap line 3 with "done", and commit.
