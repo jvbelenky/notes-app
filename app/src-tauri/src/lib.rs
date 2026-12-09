@@ -1,0 +1,144 @@
+use std::time::Duration;
+
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Manager, WindowEvent,
+};
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+
+const MAIN: &str = "main";
+const HIDDEN: &str = "--hidden";
+
+/// Every window-state flag but `VISIBLE`: whether the window shows is decided here, not restored.
+fn state_flags() -> StateFlags {
+    StateFlags::all() & !StateFlags::VISIBLE
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Hides the window first so the page saves pending typing on `visibilitychange`, then exits.
+fn quit(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.hide();
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        app.exit(0);
+    });
+}
+
+fn main_visible(app: &AppHandle) -> bool {
+    app.get_webview_window(MAIN)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+/// One update round: check, download, wait for the window to be hidden, install.
+/// `install` runs the NSIS installer and exits the process; the installer starts the app again.
+async fn update_round(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let mut builder = app.updater_builder();
+    // The updater relaunches the app with this process's arguments after `/ARGS`, and appends
+    // `installer_args` after them, so this lands among the relaunch arguments: the app comes
+    // back hidden. Not added twice when the app already runs with `--hidden`.
+    if !std::env::args().any(|a| a == HIDDEN) {
+        builder = builder.installer_arg(HIDDEN);
+    }
+    let saver = app.clone();
+    let updater = builder
+        .on_before_exit(move || {
+            let _ = saver.save_window_state(state_flags());
+        })
+        .build()?;
+
+    let Some(update) = updater.check().await? else {
+        return Ok(());
+    };
+    let bytes = update.download(|_, _| {}, || {}).await?;
+    while main_visible(app) {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+    update.install(bytes)?;
+    Ok(())
+}
+
+async fn update_loop(app: AppHandle) {
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    loop {
+        if let Err(e) = update_round(&app).await {
+            log::warn!("update failed: {e}");
+        }
+        tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
+    }
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app);
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![HIDDEN]),
+        ))
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(state_flags())
+                .build(),
+        )
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&quit_item])?;
+            let mut tray = TrayIconBuilder::with_id("main")
+                .tooltip("Notes")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| {
+                    if event.id().as_ref() == "quit" {
+                        quit(app);
+                    }
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            if !std::env::args().any(|a| a == HIDDEN) {
+                show_main(app.handle());
+            }
+
+            tauri::async_runtime::spawn(update_loop(app.handle().clone()));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == MAIN {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
