@@ -6,7 +6,7 @@
     {
       "binding": "DB",
       "database_name": "notes",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "73bbcce0-b823-49c1-8e18-0397c4fe1da0",
       "migrations_dir": "migrations"
     }
   ]
