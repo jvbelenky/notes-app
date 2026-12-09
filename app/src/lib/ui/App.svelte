@@ -6,6 +6,7 @@
 	import { connectTabs } from '../sync/tabs';
 	import { startSync, type SyncSetup } from '../sync/setup';
 	import { registerWorker } from '../pwa/register';
+	import { takeShare } from '../pwa/share';
 	import { createSnapshotter } from '../sync/versions';
 	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { placeOf, isBlank, isDue } from '../model/lifecycle';
@@ -81,6 +82,7 @@
 			if (!isPhone()) resume();
 			else if (!toStack() && app.ui.screen === 'triage') app.setUi('screen', 'list');
 			ready = true;
+			takeShare(app, location, window.history);
 		});
 		return () => {
 			off();
