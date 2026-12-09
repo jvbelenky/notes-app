@@ -17,6 +17,12 @@ fn state_flags() -> StateFlags {
     StateFlags::all() & !StateFlags::VISIBLE
 }
 
+/// Whether this process was started with `--hidden` (at login, or relaunched after an update).
+/// `args_os`, so a non-UTF-8 argument can't panic.
+fn launched_hidden() -> bool {
+    std::env::args_os().any(|a| a == HIDDEN)
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.show();
@@ -50,7 +56,7 @@ async fn update_round(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     // The updater relaunches the app with this process's arguments after `/ARGS`, and appends
     // `installer_args` after them, so this lands among the relaunch arguments: the app comes
     // back hidden. Not added twice when the app already runs with `--hidden`.
-    if !std::env::args().any(|a| a == HIDDEN) {
+    if !launched_hidden() {
         builder = builder.installer_arg(HIDDEN);
     }
     let saver = app.clone();
@@ -83,8 +89,11 @@ async fn update_loop(app: AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main(app);
+        // A second launch shows the running window, unless it is itself a hidden start.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !args.iter().any(|a| a == HIDDEN) {
+                show_main(app);
+            }
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -124,7 +133,7 @@ pub fn run() {
             }
             tray.build(app)?;
 
-            if !std::env::args().any(|a| a == HIDDEN) {
+            if !launched_hidden() {
                 show_main(app.handle());
             }
 
