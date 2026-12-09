@@ -3,8 +3,21 @@
 	import { formatDate } from '../model/date';
 	import { pushKeyLayer } from '../keys';
 	import type { SyncSetup } from '../sync/setup';
+	import { isDesktop, startAtLogin } from '../desktop';
 
 	let { onclose, sync = null }: { onclose: () => void; sync?: SyncSetup | null } = $props();
+
+	const desktop = isDesktop();
+	let atLogin = $state(false);
+	if (desktop) void startAtLogin.get().then((on) => (atLogin = on));
+	async function setAtLogin(on: boolean) {
+		atLogin = on;
+		try {
+			await startAtLogin.set(on);
+		} catch {
+			atLogin = await startAtLogin.get().catch(() => !on);
+		}
+	}
 
 	let passphrase = $state('');
 	let busy = $state(false);
@@ -134,6 +147,16 @@
 		/>
 		Note-type icon
 	</label>
+	{#if desktop}
+		<label class="cb">
+			<input
+				type="checkbox"
+				checked={atLogin}
+				onchange={(e) => setAtLogin(e.currentTarget.checked)}
+			/>
+			Start at login
+		</label>
+	{/if}
 	{#if sync}
 		<div class="tw">
 			<span>Sync</span>
