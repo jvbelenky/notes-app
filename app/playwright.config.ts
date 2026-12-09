@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
-	webServer: { command: 'npm run dev -- --port 4173', port: 4173 },
+	webServer: { command: 'npm run dev -- --port 4176 --strictPort', port: 4176 },
 	testDir: 'e2e',
 	// needs the worker: npm run test:sync
 	testIgnore: 'sync.spec.ts',
