@@ -11,7 +11,7 @@
 		"dev": "vite dev",
 		"build": "vite build",
 		"build:deploy": "vite build --mode deploy",
-		"deploy": "npm run build:deploy && npx wrangler pages deploy build --project-name swipe-notes --branch main",
+		"deploy": "npm run build:deploy && npx --prefix ../server wrangler pages deploy build --project-name swipe-notes --branch main",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p src/service-worker --noEmit",
