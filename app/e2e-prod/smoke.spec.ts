@@ -64,3 +64,43 @@ test('the build is installable: manifest and icons are served', async ({ page, r
 		expect((await request.get(new URL(i.src, page.url()).href)).ok()).toBe(true);
 	expect(m.icons.some((i: { purpose?: string }) => i.purpose === 'maskable')).toBe(true);
 });
+
+test('after one online visit the app opens offline with its notes', async ({
+	page,
+	context
+}, info) => {
+	await page.goto('/');
+	await page.evaluate(() => navigator.serviceWorker.ready);
+	if (!(await page.evaluate(() => navigator.serviceWorker.controller))) await page.reload();
+	await expect
+		.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+		.toBe(true);
+	if (info.project.name === 'phone') {
+		await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible();
+		await page.getByRole('button', { name: 'New note' }).click();
+	}
+	const editor = page.getByRole('textbox', { name: 'Note', exact: true });
+	await editor.fill('still here offline');
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					new Promise<string[]>((resolve) => {
+						const open = indexedDB.open('notes');
+						open.onsuccess = () => {
+							const get = open.result.transaction('notes').objectStore('notes').getAll();
+							get.onsuccess = () => resolve(get.result.map((n: { content: string }) => n.content));
+						};
+					})
+			)
+		)
+		.toContain('still here offline');
+
+	await context.setOffline(true);
+	await page.reload();
+	await expect(page.locator('[data-rail]')).toContainText('still here offline');
+	if (info.project.name === 'phone') await page.getByRole('button', { name: 'New note' }).click();
+	const again = page.getByRole('textbox', { name: 'Note', exact: true });
+	await again.fill('typed offline');
+	await expect(again).toHaveValue('typed offline');
+});

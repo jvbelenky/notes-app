@@ -5,6 +5,7 @@
 	import { bootApp } from '../db/boot';
 	import { connectTabs } from '../sync/tabs';
 	import { startSync, type SyncSetup } from '../sync/setup';
+	import { registerWorker } from '../pwa/register';
 	import { createSnapshotter } from '../sync/versions';
 	import { installShortcuts, pushKeyLayer } from '../keys';
 	import { placeOf, isBlank, isDue } from '../model/lifecycle';
@@ -42,6 +43,7 @@
 	const phone = new MediaQuery('max-width: 700px');
 
 	onMount(() => {
+		registerWorker();
 		if (import.meta.env.DEV) {
 			const w = window as unknown as Record<string, unknown>;
 			w.__seed = (n: Note[], t: Tag[]) => app.seed(n, t);
