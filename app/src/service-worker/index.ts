@@ -1,12 +1,8 @@
-/// <reference types="@sveltejs/kit" />
-/// <reference no-default-lib="true" />
-/// <reference lib="esnext" />
-/// <reference lib="webworker" />
+import { self as sw } from '$app/service-worker';
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
-import { cacheName, isAppRequest, precacheList, staleCaches } from './lib/pwa/cache';
+import { cacheName, isAppRequest, precacheList, staleCaches } from '../lib/pwa/cache';
 
-const sw = self as unknown as ServiceWorkerGlobalScope;
 const CACHE = cacheName(version);
 
 sw.addEventListener('install', (event) => {
@@ -16,7 +12,7 @@ sw.addEventListener('install', (event) => {
 				precacheList(
 					immutable.map((e) => e.path),
 					assets.map((e) => e.path)
-				)
+				).map((path) => new Request(path, { cache: 'reload' }))
 			)
 		)
 	);

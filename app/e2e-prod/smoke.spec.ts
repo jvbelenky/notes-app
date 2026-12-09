@@ -66,9 +66,10 @@ test('the build is installable: manifest and icons are served', async ({ page, r
 });
 
 test('after one online visit the app opens offline with its notes', async ({
-	page,
+	page: first,
 	context
 }, info) => {
+	let page = first;
 	await page.goto('/');
 	await page.evaluate(() => navigator.serviceWorker.ready);
 	if (!(await page.evaluate(() => navigator.serviceWorker.controller))) await page.reload();
@@ -97,7 +98,9 @@ test('after one online visit the app opens offline with its notes', async ({
 		.toContain('still here offline');
 
 	await context.setOffline(true);
-	await page.reload();
+	await page.close();
+	page = await context.newPage();
+	await page.goto('/');
 	await expect(page.locator('[data-rail]')).toContainText('still here offline');
 	if (info.project.name === 'phone') await page.getByRole('button', { name: 'New note' }).click();
 	const again = page.getByRole('textbox', { name: 'Note', exact: true });
