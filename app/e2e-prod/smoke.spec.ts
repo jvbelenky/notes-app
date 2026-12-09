@@ -48,3 +48,19 @@ test('the built app loads, keeps a typed note across reload, and has no dev hook
 	expect(errors).toEqual([]);
 	expect(elsewhere).toEqual([]);
 });
+
+test('the build is installable: manifest and icons are served', async ({ page, request }) => {
+	await page.goto('/');
+	const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+	const m = await (await request.get(href!)).json();
+	expect(m).toMatchObject({
+		name: 'Notes',
+		short_name: 'Notes',
+		display: 'standalone',
+		start_url: './',
+		scope: './'
+	});
+	for (const i of m.icons)
+		expect((await request.get(new URL(i.src, page.url()).href)).ok()).toBe(true);
+	expect(m.icons.some((i: { purpose?: string }) => i.purpose === 'maskable')).toBe(true);
+});
