@@ -14,6 +14,6 @@ A local-first notes app: a SvelteKit SPA that keeps everything in IndexedDB.
 3. `npx wrangler d1 create notes`, then put the printed id in `wrangler.jsonc`
 4. `npm run db:migrate -- --remote`
 5. `npm run deploy`
-6. Build the app with `PUBLIC_SYNC_URL=<printed workers.dev URL> npm run build`
+6. Deploy the app to Cloudflare Pages: `cd ../app && npm run deploy` (needs `CLOUDFLARE_API_TOKEN`; it builds with the sync URL from `.env.deploy`)
 
-Without `PUBLIC_SYNC_URL` the app has no sync.
+The app is served at https://swipe-notes.pages.dev. Without `PUBLIC_SYNC_URL` (plain `npm run build`) the app has no sync.
