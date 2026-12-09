@@ -72,6 +72,15 @@ jobs:
         with:
           workspaces: app/src-tauri
 
+      - name: tag matches app version
+        shell: bash
+        run: |
+          pkg=$(node -p "require('./app/package.json').version")
+          if [ "${GITHUB_REF_NAME#v}" != "$pkg" ]; then
+            echo "tag $GITHUB_REF_NAME does not match app/package.json version $pkg" >&2
+            exit 1
+          fi
+
       - name: npm ci
         working-directory: app
         run: npm ci

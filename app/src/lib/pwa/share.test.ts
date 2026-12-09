@@ -36,6 +36,12 @@ describe('takeShare', () => {
 		expect(app.ui.view).toBe('notes');
 		expect(visibleNotes(app).map((n) => n.id)).toContain(app.ui.currentId);
 	});
+	it('flushes the new note at once', () => {
+		const flush = vi.spyOn(AppState.prototype, 'flush');
+		run(false, 'notes');
+		expect(flush).toHaveBeenCalledTimes(1);
+		flush.mockRestore();
+	});
 	it('opens the note pane on the phone only', () => {
 		expect(run(true, 'notes').app.ui.screen).toBe('note');
 		expect(run(false, 'notes').app.ui.screen).toBe('list');

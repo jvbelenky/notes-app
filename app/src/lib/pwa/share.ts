@@ -20,6 +20,8 @@ export function takeShare(app: AppState, loc: Location, history: History): void 
 	const n = app.createNote();
 	app.editContent(n.id, { content: text });
 	openNote(app, n.id);
+	// The share params are stripped below, so write now: a fast reload must not lose the text.
+	void app.flush();
 	for (const k of KEYS) params.delete(k);
 	const q = params.toString();
 	history.replaceState(history.state, '', loc.pathname + (q ? '?' + q : '') + loc.hash);
