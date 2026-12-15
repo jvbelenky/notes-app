@@ -352,7 +352,8 @@ test.describe('tag bubbles', () => {
 		expect(r.y).toBeGreaterThanOrEqual(48);
 		expect(vp.width - (r.x + r.width)).toBeGreaterThanOrEqual(48);
 		expect(bar.y - (r.y + r.height)).toBeGreaterThanOrEqual(48);
-		// into the band beside the rim, clear of the outer 20px
+		// in, then into the band beside the rim, clear of the outer 20px
+		await moveChip(page, await center(page, 'sub'));
 		await moveChip(page, { x: r.x / 2 + 12, y: r.y + r.height / 2 });
 		await expect(level(page)).toHaveAttribute('data-level', '');
 	});
@@ -408,5 +409,49 @@ test.describe('tag bubbles', () => {
 		await expect(level(page)).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(level(page)).toHaveCount(0);
+	});
+
+	test('a chip resting on a membrane near the edge zooms once and stays in', async ({
+		page
+	}, info) => {
+		test.skip(info.project.name !== 'phone');
+		// a long name widens the row, pushing work out to the left edge
+		await open(page, 'drag', [note('n')], [...TAGS, tag('hh', { name: 'households' })]);
+		const w = (await bub(page, 'work').boundingBox())!;
+		const p = { x: w.x + 4, y: w.y + 4 };
+		// well out past where the zoomed rim will be
+		expect(p.x).toBeLessThan(30);
+		await moveChip(page, p);
+		await page.waitForTimeout(650);
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		// small moves in the band outside the new rim neither step out nor zoom again
+		const now = () => level(page).getAttribute('data-level');
+		for (const [dx, dy] of [
+			[2, 1],
+			[3, 2],
+			[1, 2]
+		]) {
+			await moveChip(page, { x: p.x + dx, y: p.y + dy });
+			expect(await now()).toBe('work');
+			await page.waitForTimeout(300);
+		}
+		expect(await now()).toBe('work');
+		// once in, leaving steps out
+		await moveChip(page, await center(page, 'sub'));
+		await moveChip(page, await outside(page));
+		await expect(level(page)).toHaveAttribute('data-level', '');
+	});
+
+	test('bubbles scrolled out of the membrane cannot be hit', async ({ page }, info) => {
+		test.skip(info.project.name !== 'phone');
+		const many = Array.from({ length: 48 }, (_, i) => tag('k' + i, { parent: 'big', order: i }));
+		await open(page, 'drag', [note('n')], [tag('big'), ...many]);
+		await holdOn(page, 'big');
+		const cloud = page.locator('.ts-level .ts-cloud');
+		await cloud.evaluate((el) => (el.scrollTop = 240));
+		// the membrane's own label, with bubbles scrolled up behind it
+		const l = await rimOf(page, 'big');
+		expect(await dropChip(page, l)).toBe(true);
+		expect(await onBubbles(page)).toEqual(['big']);
 	});
 });

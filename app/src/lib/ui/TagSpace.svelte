@@ -73,10 +73,20 @@
 	});
 
 	function rects() {
-		return [...root.querySelectorAll<HTMLElement>('[data-bub]:not(.ts-level)')].map((b) => ({
-			id: b.dataset.bub!,
-			r: b.getBoundingClientRect()
-		}));
+		// zoomed, only the parts of bubbles showing in the membrane's scroll box can be hit
+		const box = root.querySelector('.ts-level .ts-cloud')?.getBoundingClientRect();
+		return [...root.querySelectorAll<HTMLElement>('[data-bub]:not(.ts-level)')].flatMap((b) => {
+			let r = b.getBoundingClientRect();
+			if (box) {
+				const left = Math.max(r.left, box.left);
+				const top = Math.max(r.top, box.top);
+				const w = Math.min(r.right, box.right) - left;
+				const h = Math.min(r.bottom, box.bottom) - top;
+				if (w <= 0 || h <= 0) return [];
+				r = new DOMRect(left, top, w, h);
+			}
+			return [{ id: b.dataset.bub!, r }];
+		});
 	}
 
 	/** Whether the point is inside the zoomed membrane's rim. */
@@ -109,8 +119,9 @@
 			y,
 			timer: setTimeout(() => {
 				hold = null;
-				out = false;
 				zoom(id);
+				// a chip resting outside the new rim must come inside before leaving it counts
+				out = !!chip && !inRim(chip.x, chip.y);
 				vibrate(8);
 				// a finger still resting there may now be on a membrane inside: keep going
 				if (chip) aim(chip.x, chip.y);
