@@ -130,11 +130,14 @@ describe('spotInside', () => {
 			expect(Math.hypot(n.x - c.x, n.y - c.y)).toBeGreaterThanOrEqual(n.r + c.r);
 	});
 
-	test('a free requested spot is returned as is', () => {
-		const tags = [T('m', null), T('a', 'm', { px: -0.5, py: 0 })];
-		const s = spotInside(tags, 'm', { px: 0.5, py: 0 }, LEAF_R);
-		expect(s.px).toBeCloseTo(0.5);
-		expect(s.py).toBeCloseTo(0);
+	test('a spot is found near the request, clear of siblings', () => {
+		const tags = [T('m', null), T('a', 'm', { px: -0.4, py: 0 })];
+		const s = spotInside(tags, 'm', { px: 0.4, py: 0 }, LEAF_R);
+		expect(Math.hypot((s.px - 0.4) * s.R, s.py * s.R)).toBeLessThanOrEqual(2 * LEAF_R);
+		const a = s.siblings.get('a')!;
+		expect(Math.hypot((s.px - a.px) * s.R, (s.py - a.py) * s.R)).toBeGreaterThanOrEqual(
+			2 * LEAF_R + PAD - 1e-6
+		);
 	});
 
 	test('an empty membrane takes the requested spot, pulled inside the rim', () => {
@@ -190,9 +193,9 @@ describe('sized by contents (R6)', () => {
 		const R0 = radiusOf(tags, 'm');
 		const grown = [...tags, T('n', 'm')];
 		const R1 = radiusOf(grown, 'm');
-		expect(R1).toBeLessThanOrEqual(1.5 * R0);
+		expect(R1).toBeLessThanOrEqual(2.5 * R0);
 		const s = spotInside(tags, 'm', { px: 45 / R1, py: 0 }, LEAF_R);
-		expect(Math.hypot(s.px * R1 - 45, s.py * R1)).toBeLessThanOrEqual(2 * LEAF_R);
+		expect(Math.hypot(s.px * s.R - 45, s.py * s.R)).toBeLessThanOrEqual(2 * LEAF_R + PAD);
 	});
 
 	test('no two children overlap for n = 1..30 unplaced', () => {
@@ -231,5 +234,61 @@ describe('sized by contents (R6)', () => {
 		console.log(`perf radii=${tRadii.toFixed(1)}ms membraneAt=${tAt.toFixed(1)}ms`);
 		expect(tRadii).toBeLessThan(200);
 		expect(tAt).toBeLessThan(50);
+	});
+});
+
+describe('nothing overlaps (R7)', () => {
+	const gapOk = (
+		R: number,
+		sib: Map<string, { px: number; py: number }>,
+		s: { px: number; py: number },
+		tags: Tag[],
+		r: number
+	) => {
+		expect(Math.hypot(s.px, s.py) * R + r + PAD).toBeLessThanOrEqual(R + 1e-6);
+		for (const [id, p] of sib) {
+			const d = Math.hypot((p.px - s.px) * R, (p.py - s.py) * R);
+			expect(d).toBeGreaterThanOrEqual(radiusOf(tags, id) + r + PAD - 1e-6);
+		}
+	};
+
+	test('a centred lone child plus a new leaf: spot clear by PAD, R at most 4.1 x LEAF_R', () => {
+		const tags = [T('m', null), T('a', 'm', { px: 0, py: 0 })];
+		const s = spotInside(tags, 'm', { px: 0.5, py: 0 }, LEAF_R);
+		expect(s.R).toBeLessThanOrEqual(4.1 * LEAF_R);
+		gapOk(s.R, s.siblings, s, tags, LEAF_R);
+	});
+
+	test('property: n = 0..20 existing children (mixed), the spot never overlaps', () => {
+		for (let n = 0; n <= 20; n++) {
+			const tags = [
+				T('m', null),
+				...kids(n, 'm', (i) =>
+					i % 3 === 0 ? { px: ((i % 7) - 3) / 8, py: ((i % 5) - 2) / 8 } : {}
+				)
+			];
+			for (const at of [
+				{ px: 0, py: 0 },
+				{ px: 0.7, py: 0.1 },
+				{ px: -2, py: 3 }
+			]) {
+				const s = spotInside(tags, 'm', at, LEAF_R);
+				gapOk(s.R, s.siblings, s, tags, LEAF_R);
+			}
+		}
+	});
+
+	test('unplaced children never overlap, with PAD, for n = 1..30', () => {
+		for (let n = 2; n <= 30; n++) {
+			const tags = [T('m', null), ...kids(n)];
+			const R = radiusOf(tags, 'm');
+			const cs = circles(tags, 'm');
+			for (const c of cs) expect(Math.hypot(c.x, c.y) + c.r + PAD).toBeLessThanOrEqual(R + 1e-6);
+			for (let i = 0; i < cs.length; i++)
+				for (let j = i + 1; j < cs.length; j++)
+					expect(Math.hypot(cs[i].x - cs[j].x, cs[i].y - cs[j].y)).toBeGreaterThanOrEqual(
+						cs[i].r + cs[j].r + PAD - 1e-6
+					);
+		}
 	});
 });
