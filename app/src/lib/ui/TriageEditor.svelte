@@ -5,6 +5,7 @@
 
 	import type { Note } from '../model/types';
 	import { ICON } from './icons';
+	import NoteEditor from './NoteEditor.svelte';
 
 	let { note, ondone }: { note: Note; ondone: () => void } = $props();
 
@@ -21,11 +22,6 @@
 			return true;
 		})
 	);
-
-	function focusEnd(el: HTMLTextAreaElement) {
-		el.focus();
-		el.setSelectionRange(el.value.length, el.value.length);
-	}
 </script>
 
 <div
@@ -45,16 +41,7 @@
 		value={note.title}
 		oninput={(e) => app.editContent(note.id, { title: e.currentTarget.value })}
 	/>
-	<textarea
-		class="te-text"
-		aria-label="Note"
-		spellcheck="true"
-		value={note.content}
-		readonly={note.type !== 'plain'}
-		use:focusEnd
-		oninput={(e) =>
-			note.type === 'plain' && app.editContent(note.id, { content: e.currentTarget.value })}
-	></textarea>
+	<NoteEditor {note} compact />
 </div>
 <button class="te-done" onclick={ondone}>{@html ICON.check}<span>Done</span></button>
 
@@ -102,20 +89,6 @@
 		padding: 2px 0;
 		outline: none;
 	}
-	.te-text {
-		flex: 1;
-		min-height: 0;
-		border: 0;
-		background: transparent;
-		resize: none;
-		outline: none;
-		font-family: var(--font-note);
-		font-size: var(--note-size, 15px);
-		line-height: 1.5;
-		color: var(--fg);
-		overflow: auto;
-		padding: 0;
-	}
 	.te-done {
 		position: absolute;
 		right: max(16px, env(safe-area-inset-right, 0px));
@@ -142,9 +115,6 @@
 			width: 100%;
 			margin-bottom: 14px;
 			border-radius: 18px;
-		}
-		.te-text {
-			font-size: 17px;
 		}
 	}
 </style>

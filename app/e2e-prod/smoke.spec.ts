@@ -1,4 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+
+/** The file the build emitted for the chunk named `name` (chunk files are only hashes). */
+function chunkFile(name: string): string {
+	const manifest: Record<string, { file: string; name?: string }> = JSON.parse(
+		readFileSync(
+			new URL('../.svelte-kit/output/client/.vite/manifest.json', import.meta.url),
+			'utf8'
+		)
+	);
+	const hits = Object.values(manifest).filter((c) => c.name === name);
+	expect(hits).toHaveLength(1);
+	return hits[0].file;
+}
 
 test('the built app loads, keeps a typed note across reload, and has no dev hooks', async ({
 	page
@@ -47,6 +61,31 @@ test('the built app loads, keeps a typed note across reload, and has no dev hook
 	await expect(page.locator('[data-rail]')).toContainText('built and kept');
 	expect(errors).toEqual([]);
 	expect(elsewhere).toEqual([]);
+});
+
+test('plain note never loads the editor', async ({ page }, info) => {
+	await page.goto('/');
+	if (info.project.name === 'phone') {
+		await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible();
+		await page.getByRole('button', { name: 'New note' }).click();
+	}
+	const editor = page.getByRole('textbox', { name: 'Note', exact: true });
+	await editor.click();
+	await page.keyboard.type('just text');
+	await expect(editor).toHaveValue('just text');
+	const loaded = await page.evaluate(() =>
+		performance.getEntriesByType('resource').map((r) => r.name)
+	);
+	expect(loaded.some((u) => u.includes('/_app/'))).toBe(true);
+	// rich/editor.ts is emitted as the chunk named `editor`; TipTap itself, wherever the
+	// bundler puts it, is known by its own log prefix
+	const editorChunk = chunkFile('editor');
+	const scripts = loaded.filter((u) => new URL(u).pathname.endsWith('.js'));
+	const holdsTiptap = (u: string) =>
+		readFileSync(new URL('../build' + new URL(u).pathname, import.meta.url), 'utf8').includes(
+			'[tiptap'
+		);
+	expect(scripts.filter((u) => u.includes(editorChunk) || holdsTiptap(u))).toEqual([]);
 });
 
 test('the build is installable: manifest and icons are served', async ({ page, request }) => {

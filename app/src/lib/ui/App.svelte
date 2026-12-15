@@ -17,7 +17,7 @@
 	import ConflictBanner from './ConflictBanner.svelte';
 	import HistoryPanel from './HistoryPanel.svelte';
 	import NoteBar from './NoteBar.svelte';
-	import PlainEditor from './PlainEditor.svelte';
+	import NoteEditor from './NoteEditor.svelte';
 	import { ICON } from './icons';
 	import Rail from './Rail.svelte';
 	import SettingsPop from './SettingsPop.svelte';
@@ -255,7 +255,7 @@
 					<NoteBar note={current} />
 					{#if current.conflict}<ConflictBanner note={current} />{/if}
 					<div class="pane">
-						<PlainEditor note={current} />
+						<NoteEditor note={current} />
 						{#if historyOpen && history}
 							{#key history.noteId}
 								<HistoryPanel

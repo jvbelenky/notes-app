@@ -508,15 +508,15 @@ test.describe('nested projects, desktop', () => {
 test.describe('notes this build cannot edit', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
-	test('a rich note opens read-only and typing leaves it unchanged', async ({ page }) => {
-		const doc = '{"type":"doc","content":[]}';
-		await seed(page, [note('r', { type: 'rich', content: doc })]);
-		await row(page, 'r').click();
-		const ed = page.locator('[data-editor]');
-		await expect(ed).toHaveValue(doc);
-		await ed.click();
+	test('a whiteboard note opens read-only and typing leaves it unchanged', async ({ page }) => {
+		const board = '{"x":1}';
+		await seed(page, [note('w', { type: 'whiteboard', content: board })]);
+		await row(page, 'w').click();
+		const pane = page.locator('[data-main] .pane');
+		await expect(pane).toHaveText(board);
+		await pane.click();
 		await page.keyboard.type('xyz');
-		await expect(ed).toHaveValue(doc);
-		await expect(ed).toHaveAttribute('readonly', '');
+		await expect(pane).toHaveText(board);
+		await expect(pane.locator('textarea, [contenteditable="true"]')).toHaveCount(0);
 	});
 });

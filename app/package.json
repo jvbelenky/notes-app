@@ -46,6 +46,11 @@
 	"dependencies": {
 		"@tauri-apps/api": "^2.13.0",
 		"@tauri-apps/plugin-autostart": "^2.7.0",
+		"@tiptap/core": "3.35.2",
+		"@tiptap/extension-image": "3.35.2",
+		"@tiptap/extension-list": "3.35.2",
+		"@tiptap/pm": "3.35.2",
+		"@tiptap/starter-kit": "3.35.2",
 		"idb": "^8.0.4"
 	}
 }

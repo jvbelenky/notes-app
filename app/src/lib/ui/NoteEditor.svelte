@@ -1,0 +1,38 @@
+<script lang="ts">
+	import { textOf } from '../model/rich';
+	import type { Note } from '../model/types';
+	import PlainEditor from './PlainEditor.svelte';
+	import RichEditor from './RichEditor.svelte';
+
+	/** `compact`: the triage card's in-place editor, which also takes the caret at the end. */
+	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
+</script>
+
+{#if note.type === 'plain'}
+	<PlainEditor {note} {compact} />
+{:else if note.type === 'rich'}
+	{#key note.id}
+		<RichEditor {note} {compact} />
+	{/key}
+{:else}
+	<div class="readonly" class:compact>{textOf(note)}</div>
+{/if}
+
+<style>
+	.readonly {
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		overflow: auto;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px 16px;
+		font-family: var(--font-note);
+		font-size: var(--note-size);
+		line-height: 1.55;
+	}
+	.compact {
+		padding: 0;
+		line-height: 1.5;
+	}
+</style>

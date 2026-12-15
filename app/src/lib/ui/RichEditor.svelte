@@ -1,0 +1,233 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import type { Editor } from '@tiptap/core';
+	import { app } from '../state/app.svelte';
+	import { textOf } from '../model/rich';
+	import type { Note } from '../model/types';
+	import type { RichEditor } from '../rich/editor';
+	import { getEditor, setEditor, takePendingCaret, type EditorHandle } from './editorHandle';
+	import RichToolbar from './RichToolbar.svelte';
+
+	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
+
+	let host: HTMLDivElement;
+	let rich = $state.raw<RichEditor | null>(null);
+	let tick = $state(0);
+	let linking = $state(false);
+	// the content this editor last showed or wrote: anything else came from elsewhere
+	let last = '';
+	let handle: EditorHandle | null = null;
+
+	function release() {
+		rich?.destroy();
+		rich = null;
+		if (handle && getEditor() === handle) setEditor(null);
+		handle = null;
+	}
+
+	/** End of the last textblock inside top-level block `block` (clamped to the doc). */
+	function blockEnd(editor: Editor, block: number): number {
+		const doc = editor.state.doc;
+		const i = Math.max(0, Math.min(block, doc.childCount - 1));
+		let pos = 0;
+		doc.forEach((node, offset, n) => {
+			if (n !== i) return;
+			pos = offset + node.nodeSize - 1;
+			node.descendants((d, p) => {
+				if (d.isTextblock) pos = offset + 1 + p + d.nodeSize - 1;
+			});
+		});
+		return pos;
+	}
+
+	onMount(() => {
+		let gone = false;
+		const id = note.id;
+		void import('../rich/editor').then(({ createRichEditor }) => {
+			if (gone) return;
+			last = note.content;
+			let r: RichEditor;
+			try {
+				r = createRichEditor(host, {
+					content: last,
+					editable: true,
+					onChange: (json) => {
+						last = json;
+						app.editContent(id, { content: json });
+					},
+					onTransaction: () => tick++
+				});
+			} catch {
+				return; // holds something this build's editor would drop: stays read-only
+			}
+			rich = r;
+			const { editor } = r;
+			handle = {
+				noteId: id,
+				kind: 'rich',
+				focus: () => editor.commands.focus(),
+				selectionText: () => {
+					const { from, to } = editor.state.selection;
+					return editor.state.doc.textBetween(from, to, '\n');
+				}
+			};
+			setEditor(handle);
+			const block = takePendingCaret(id);
+			if (block !== null) editor.commands.focus(blockEnd(editor, block));
+			else if (compact) editor.commands.focus('end');
+		});
+		return () => {
+			gone = true;
+			release();
+		};
+	});
+
+	$effect(() => {
+		const content = note.content;
+		if (!rich || content === last) return;
+		last = content;
+		try {
+			rich.setContent(content);
+		} catch {
+			release();
+		}
+	});
+
+	function key(e: KeyboardEvent) {
+		const mod = e.ctrlKey || e.metaKey;
+		if (!mod || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+		e.preventDefault();
+		linking = true;
+	}
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="rich" class:compact onkeydown={key}>
+	{#if rich}
+		<RichToolbar editor={rich.editor} {tick} bind:linking />
+	{:else}
+		<div class="loading">{textOf(note)}</div>
+	{/if}
+	<div class="host" class:hidden={!rich} bind:this={host}></div>
+</div>
+
+<style>
+	.rich {
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		overflow: auto;
+		font-family: var(--font-note);
+		font-size: var(--note-size);
+		line-height: 1.55;
+	}
+	.host {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	.hidden {
+		display: none;
+	}
+	.loading,
+	.host :global([data-editor]) {
+		flex: 1;
+		outline: none;
+		padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px 16px;
+		overflow-wrap: anywhere;
+	}
+	.loading {
+		white-space: pre-wrap;
+	}
+	.compact {
+		line-height: 1.5;
+		font-size: var(--note-size, 15px);
+	}
+	.compact .loading,
+	.compact .host :global([data-editor]) {
+		padding: 12px 0 0;
+	}
+	.compact :global(.tb) {
+		margin: 0;
+	}
+	.host :global([data-editor] > :first-child) {
+		margin-top: 0;
+	}
+	.host :global([data-editor] p) {
+		margin: 0;
+	}
+	.host :global([data-editor] h1),
+	.host :global([data-editor] h2),
+	.host :global([data-editor] h3) {
+		margin: 0.9em 0 0.3em;
+		line-height: 1.25;
+	}
+	.host :global([data-editor] h1) {
+		font-size: 1.6em;
+	}
+	.host :global([data-editor] h2) {
+		font-size: 1.3em;
+	}
+	.host :global([data-editor] h3) {
+		font-size: 1.1em;
+	}
+	.host :global([data-editor] ul),
+	.host :global([data-editor] ol) {
+		margin: 0.3em 0;
+		padding-left: 1.5em;
+	}
+	.host :global([data-editor] blockquote) {
+		margin: 0.4em 0;
+		padding-left: 12px;
+		border-left: 3px solid var(--line);
+		color: var(--soft);
+	}
+	.host :global([data-editor] code) {
+		font-family: var(--font-mono);
+		font-size: 0.9em;
+		background: var(--hover);
+		border-radius: 4px;
+		padding: 1px 4px;
+	}
+	.host :global([data-editor] pre) {
+		font-family: var(--font-mono);
+		background: var(--hover);
+		border-radius: 8px;
+		padding: 10px 12px;
+		margin: 0.4em 0;
+		white-space: pre-wrap;
+	}
+	.host :global([data-editor] pre code) {
+		background: none;
+		padding: 0;
+	}
+	.host :global([data-editor] hr) {
+		border: 0;
+		border-top: 1px solid var(--line);
+		margin: 1em 0;
+	}
+	.host :global([data-editor] a) {
+		color: inherit;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	.host :global([data-editor] ul[data-type='taskList']) {
+		list-style: none;
+		padding-left: 0.2em;
+	}
+	.host :global([data-editor] ul[data-type='taskList'] li) {
+		display: flex;
+		gap: 8px;
+	}
+	.host :global([data-editor] img) {
+		max-width: 100%;
+		height: auto;
+	}
+	@media (max-width: 700px) {
+		.compact {
+			font-size: 17px;
+		}
+	}
+</style>
