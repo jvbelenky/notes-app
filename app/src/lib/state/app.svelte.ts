@@ -279,21 +279,23 @@ export class AppState {
 				}, `note:${r.id}`)
 			);
 		}
+		// a fresh array, never this.tags changed in place: tree indexes are keyed on the array
+		const next = [...this.tags];
 		for (const r of tags) {
-			const i = this.tags.findIndex((t) => t.id === r.id);
+			const i = next.findIndex((t) => t.id === r.id);
 			if ('deleted' in r) {
-				if (i >= 0) this.tags.splice(i, 1);
+				if (i >= 0) next.splice(i, 1);
 				writes.push(put((repo) => repo.deleteTag(r.id, { remote: true }), `tag:${r.id}`));
 				continue;
 			}
-			if (i >= 0) this.tags[i] = structuredClone(r);
-			else this.tags.push(structuredClone(r));
+			if (i >= 0) next[i] = structuredClone(r);
+			else next.push(structuredClone(r));
 			const plain = structuredClone(r);
 			writes.push(
 				put((repo) => repo.putTag(plain, { remote: remote(`tag:${r.id}`) }), `tag:${r.id}`)
 			);
 		}
-		this.tags = tree.withGroupFlags(this.tags);
+		if (tags.length > 0) this.tags = tree.withGroupFlags(next);
 		await Promise.all(writes);
 		return kept;
 	}
@@ -697,15 +699,17 @@ export class AppState {
 	private replaceTags(next: Tag[]): void {
 		const before = new Map($state.snapshot(this.tags).map((t) => [t.id, t]));
 		const now = this.now();
-		this.tags = tree.withGroupFlags(next);
-		for (const t of this.tags) {
+		// stamped before it is assigned, so no array already keyed in an index is changed
+		const changed = new Set<string>();
+		const stamped = tree.withGroupFlags(next).map((t) => {
 			const old = before.get(t.id);
-			if (!old || JSON.stringify(old) !== JSON.stringify(t)) {
-				t.changedAt = after(now, Math.max(old?.changedAt ?? 0, t.changedAt ?? 0));
-				this.saveTag(t);
-			}
 			before.delete(t.id);
-		}
+			if (old && JSON.stringify(old) === JSON.stringify(t)) return t;
+			changed.add(t.id);
+			return { ...t, changedAt: after(now, Math.max(old?.changedAt ?? 0, t.changedAt ?? 0)) };
+		});
+		this.tags = stamped;
+		for (const t of this.tags) if (changed.has(t.id)) this.saveTag(t);
 		for (const id of before.keys()) this.write((r) => r.deleteTag(id), `tag:${id}`);
 	}
 

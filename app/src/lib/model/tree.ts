@@ -44,13 +44,55 @@ function findLoop(parents: Map<string, string | null>): string[] | null {
 	return null;
 }
 
+/** Everything the tree asks of a tags array, worked out once per array. */
+type Index = {
+	byId: Map<string, Tag>;
+	parents: Map<string, string | null>;
+	/** Direct children in array order; `null` is the top level. */
+	kids: Map<string | null, Tag[]>;
+	/** The same, by `order`. */
+	sorted: Map<string | null, Tag[]>;
+	levels: Map<string, number>;
+};
+
+/** One index per tags array: a new array (as every edit makes) is indexed afresh; never mutate one in place. */
+const indexed = new WeakMap<Tag[], Index>();
+
+function index(tags: Tag[]): Index {
+	const hit = indexed.get(tags);
+	if (hit) return hit;
+	const byId = new Map(tags.map((t) => [t.id, t]));
+	const parents = resolvedParents(tags);
+	const kids = new Map<string | null, Tag[]>();
+	for (const t of tags) {
+		const p = parents.get(t.id) ?? null;
+		const list = kids.get(p);
+		if (list) list.push(t);
+		else kids.set(p, [t]);
+	}
+	const sorted = new Map([...kids].map(([p, list]) => [p, [...list].sort(byOrder)]));
+	const levels = new Map<string, number>();
+	const depth = (id: string): number => {
+		let d = levels.get(id);
+		if (d === undefined) {
+			d = 0;
+			for (const k of kids.get(id) ?? []) d = Math.max(d, 1 + depth(k.id));
+			levels.set(id, d);
+		}
+		return d;
+	};
+	for (const t of tags) depth(t.id);
+	const built = { byId, parents, kids, sorted, levels };
+	indexed.set(tags, built);
+	return built;
+}
+
 export const parentOf = (tags: Tag[], id: string): string | null =>
-	resolvedParents(tags).get(id) ?? null;
+	index(tags).parents.get(id) ?? null;
 
 /** Direct children by `order`; `null` is the top level. */
 export function childrenOf(tags: Tag[], id: string | null): Tag[] {
-	const parents = resolvedParents(tags);
-	return tags.filter((t) => parents.get(t.id) === id).sort(byOrder);
+	return [...(index(tags).sorted.get(id) ?? [])];
 }
 
 /** Every tag depth-first, each with its level, siblings by `order`. */
@@ -67,8 +109,7 @@ export function walk(
 
 /** Outermost first, not including the tag itself. */
 export function ancestors(tags: Tag[], id: string): Tag[] {
-	const parents = resolvedParents(tags);
-	const byId = new Map(tags.map((t) => [t.id, t]));
+	const { parents, byId } = index(tags);
 	const out: Tag[] = [];
 	for (let p = parents.get(id) ?? null; p !== null; p = parents.get(p) ?? null) {
 		out.unshift(byId.get(p)!);
@@ -77,13 +118,13 @@ export function ancestors(tags: Tag[], id: string): Tag[] {
 }
 
 export function descendantIds(tags: Tag[], id: string): Set<string> {
-	const parents = resolvedParents(tags);
+	const { kids } = index(tags);
 	const out = new Set<string>();
 	const walk = (from: string) => {
-		for (const [k, p] of parents) {
-			if (p === from && !out.has(k)) {
-				out.add(k);
-				walk(k);
+		for (const k of kids.get(from) ?? []) {
+			if (!out.has(k.id)) {
+				out.add(k.id);
+				walk(k.id);
 			}
 		}
 	};
@@ -102,15 +143,7 @@ export function inTag(tags: Tag[], note: Note, tagId: string): boolean {
 }
 
 /** How many levels of tags sit beneath this one; a leaf has none. */
-export function levelsBelow(tags: Tag[], id: string): number {
-	const parents = resolvedParents(tags);
-	const depth = (from: string): number => {
-		let deepest = 0;
-		for (const [k, p] of parents) if (p === from) deepest = Math.max(deepest, 1 + depth(k));
-		return deepest;
-	};
-	return depth(id);
-}
+export const levelsBelow = (tags: Tag[], id: string): number => index(tags).levels.get(id) ?? 0;
 
 export function canFile(tags: Tag[], id: string, into: string | null): boolean {
 	if (!tags.some((t) => t.id === id)) return false;
@@ -204,9 +237,10 @@ export function deleteTags(
 
 /** `group` just says "has children"; this is the only place that writes it. */
 export function withGroupFlags(tags: Tag[]): Tag[] {
-	const parents = resolvedParents(tags);
-	const parentIds = new Set(parents.values());
-	return tags.map((t) => (t.group === parentIds.has(t.id) ? t : { ...t, group: !t.group }));
+	const { kids } = index(tags);
+	const has = (id: string) => (kids.get(id)?.length ?? 0) > 0;
+	if (tags.every((t) => t.group === has(t.id))) return tags;
+	return tags.map((t) => (t.group === has(t.id) ? t : { ...t, group: !t.group }));
 }
 
 /** Each level of tags below a tag keeps this share of its color. */
@@ -216,7 +250,7 @@ export const keep = (levels: number): number => Math.round(100 * FADE ** levels)
 
 /** The color to show for a tag: umbrellas fade toward grey the more levels they hold. */
 export function shownColor(tags: Tag[], id: string): string {
-	const tag = tags.find((t) => t.id === id);
+	const tag = index(tags).byId.get(id);
 	const color = cssColor(tag?.color ?? 'gray');
 	const levels = tag ? levelsBelow(tags, id) : 0;
 	return levels === 0 ? color : `color-mix(in oklch, ${color} ${keep(levels)}%, var(--fade))`;

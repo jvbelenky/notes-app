@@ -623,6 +623,27 @@ describe('AppState', () => {
 		expect((await repo.getTag(tag.id))?.name).toBe('new');
 	});
 
+	it('applyRemote with notes only keeps the same tags array', async () => {
+		const app = await setup();
+		app.addTag({ name: 'kept' });
+		await app.flush();
+		const before = app.tags;
+		await app.applyRemote([{ ...newNote('other', 5), content: 'remote' }], []);
+		expect(app.tags).toBe(before);
+		await app.applyRemote([], []);
+		expect(app.tags).toBe(before);
+	});
+
+	it('applyRemote swaps in a new tags array when tags arrive', async () => {
+		const app = await setup();
+		const tag = app.addTag({ name: 'old' });
+		await app.flush();
+		const before = app.tags;
+		await app.applyRemote([], [{ ...plainCopy(tag), name: 'new', changedAt: 9 }]);
+		expect(app.tags).not.toBe(before);
+		expect(before.map((x) => x.name)).toEqual(['old']);
+	});
+
 	it('applyRemote leaves a note with a pending save on screen and dirty', async () => {
 		const repo = await freshRepo();
 		const app = await setup(repo);

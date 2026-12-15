@@ -143,6 +143,53 @@ describe('tree', () => {
 		const again = withGroupFlags(fine);
 		expect(again[0]).toBe(fine[0]);
 		expect(again[1]).toBe(fine[1]);
+		expect(again).toBe(fine);
+	});
+
+	test('the index answers as the parents do, loops and missing parents included', () => {
+		const cases = [
+			[T('a', null), T('b', 'a'), T('c', 'b'), T('d', 'a'), T('e', 'gone')],
+			[T('a', 'b', 5), T('b', 'a', 3), T('c', 'd', 2), T('d', 'c', 8), T('e', 'a')],
+			[T('a', 'c', 2), T('b', 'a', 2), T('c', 'b', 2), T('x', 'b')]
+		];
+		for (const tags of cases) {
+			const p = resolvedParents(tags);
+			for (const t of tags) {
+				expect(parentOf(tags, t.id)).toBe(p.get(t.id));
+				const up: string[] = [];
+				for (let q = p.get(t.id) ?? null; q !== null; q = p.get(q) ?? null) up.unshift(q);
+				expect(ancestors(tags, t.id).map((x) => x.id)).toEqual(up);
+				const below = tags
+					.filter((x) => up.length >= 0 && x.id !== t.id)
+					.filter((x) => {
+						for (let q = p.get(x.id) ?? null; q !== null; q = p.get(q) ?? null)
+							if (q === t.id) return true;
+						return false;
+					});
+				expect([...descendantIds(tags, t.id)].sort()).toEqual(below.map((x) => x.id).sort());
+				expect(childrenOf(tags, t.id).map((x) => x.id)).toEqual(
+					tags.filter((x) => p.get(x.id) === t.id).map((x) => x.id)
+				);
+			}
+		}
+	});
+
+	test('colors for a big deep tree stay cheap', () => {
+		const sizes = [4, 12, 36, 72, 100];
+		const tags: Tag[] = [];
+		let prev: Tag[] = [];
+		sizes.forEach((n, level) => {
+			const row = Array.from({ length: n }, (_, j) =>
+				T(`l${level}-${j}`, prev.length ? prev[j % prev.length].id : null, 1, { order: j })
+			);
+			tags.push(...row);
+			prev = row;
+		});
+		expect(tags.length).toBe(224);
+		expect(levelsBelow(tags, 'l0-0')).toBe(4);
+		const start = performance.now();
+		for (let i = 0; i < 500; i++) for (const t of tags) shownColor(tags, t.id);
+		expect(performance.now() - start).toBeLessThan(200);
 	});
 
 	test('two independent loops are each broken at their own oldest tag', () => {
