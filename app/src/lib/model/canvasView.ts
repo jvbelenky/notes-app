@@ -184,24 +184,34 @@ export function dropWish(
 	return { px: (0.7 * out.px) / away, py: (0.7 * out.py) / away };
 }
 
-/** How a narrow screen shows the canvas: canvas point v shows at (v - o) * k; `h` is the height it takes. */
+/** How a narrow screen shows the canvas: canvas point v shows at (v - o) * k; `w`×`h` is the room it takes. */
 export interface Fit {
 	k: number;
 	ox: number;
 	oy: number;
+	w: number;
 	h: number;
 }
 
-/** The placed top-level bubbles, scaled down (never up) as one to fit width `w`, `pad` around. */
-export function fitWidth(nodes: Drawn[], w: number, pad: number): Fit {
+/**
+ * The placed top-level bubbles, scaled down (never up) as one to fit width `w` with `pad`
+ * around, but never below `least`: wider than that, the arrangement runs past the width.
+ */
+export function fitWidth(nodes: Drawn[], w: number, pad: number, least = 0.05): Fit {
 	const tops = nodes.filter((n) => n.placed && n.parent === null);
-	if (!tops.length) return { k: 1, ox: -pad, oy: -pad, h: 2 * pad };
+	if (!tops.length) return { k: 1, ox: -pad, oy: -pad, w: 2 * pad, h: 2 * pad };
 	const x0 = Math.min(...tops.map((n) => n.cx - n.r));
 	const x1 = Math.max(...tops.map((n) => n.cx + n.r));
 	const y0 = Math.min(...tops.map((n) => n.cy - n.r));
 	const y1 = Math.max(...tops.map((n) => n.cy + n.r));
-	const k = Math.min(1, Math.max(0.05, (w - 2 * pad) / (x1 - x0)));
-	return { k, ox: x0 - pad / k, oy: y0 - pad / k, h: (y1 - y0) * k + 2 * pad };
+	const k = Math.min(1, Math.max(least, (w - 2 * pad) / (x1 - x0)));
+	return {
+		k,
+		ox: x0 - pad / k,
+		oy: y0 - pad / k,
+		w: (x1 - x0) * k + 2 * pad,
+		h: (y1 - y0) * k + 2 * pad
+	};
 }
 
 export const toScreen = (p: Point, f: Fit): Point => ({

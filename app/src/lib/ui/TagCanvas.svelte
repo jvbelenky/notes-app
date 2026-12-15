@@ -251,7 +251,7 @@
 	/** Zoomed, the membrane in view as drawn, with the tags it sits in (parent first). */
 	const zoomOf = () => {
 		const c = levelCircle();
-		return c ? { ...c, outer: outer.map((t) => t.id).reverse() } : undefined;
+		return c ? { ...c, outer: outer.map((t) => t.id) } : undefined;
 	};
 
 	/**

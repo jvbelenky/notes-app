@@ -211,6 +211,16 @@ describe('fitWidth', () => {
 		expect(fitWidth(ns, 5000, 16).k).toBe(1);
 	});
 
+	it('never below the least scale: then it runs wider than the width', () => {
+		const f = fitWidth(ns, 200, 16, 0.65);
+		expect(f.k).toBe(0.65);
+		const left = Math.min(...ns.map((n) => n.cx - n.r));
+		const right = Math.max(...ns.map((n) => n.cx + n.r));
+		expect(f.w).toBeCloseTo((right - left) * 0.65 + 32, 9);
+		expect(f.w).toBeGreaterThan(200);
+		expect(toScreen({ x: left, y: 0 }, f).x).toBeCloseTo(16, 9);
+	});
+
 	it('leaves out what has no place yet', () => {
 		const loose = [...TAGS, tag('far', { order: 5 })];
 		const all = drawn(loose, null, null, radii(loose));

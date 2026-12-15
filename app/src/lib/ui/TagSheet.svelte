@@ -31,7 +31,7 @@
 	import TagPill from './TagPill.svelte';
 	import { ICON } from './icons';
 
-	// The phone's tag editor: the desktop canvas's circles, still, scaled to the phone's width,
+	// The phone's tag editor: the desktop canvas's circles, still, scaled toward the phone's width,
 	// one level at a time (`level` is the tag zoomed into, null for all tags). Tap a bubble with
 	// tags inside to zoom into it, any other to edit it in a sheet; long-press any bubble for its
 	// sheet. Drag a tag (or a membrane by its name) into another to file it there, or into open
@@ -41,6 +41,8 @@
 	const SLOP = 8;
 	/** Room around the top level on the phone, in screen px. */
 	const PAD = 14;
+	/** The top level shrinks no further than this, so a leaf stays a fingertip wide (68 x 0.65 = 44 px); wider, it pans. */
+	const LEAST = 0.65;
 	/** Top-level tags without a place are laid out at least this wide (canvas px). */
 	const MIN_ROW = 400;
 
@@ -66,8 +68,10 @@
 	const scale = $derived(frame?.scale ?? 1);
 	const nodes = $derived(drawn(app.tags, lv, frame, sizes));
 	const byId = $derived(new Map(nodes.map((n) => [n.id, n])));
-	/** Zoomed, the frame already fits the phone; the top level is scaled down as one to fit. */
-	const fit: Fit = $derived(lv === null ? fitWidth(nodes, vw, PAD) : { k: 1, ox: 0, oy: 0, h: vh });
+	/** Zoomed, the frame already fits the phone; the top level shrinks as one toward the width, then pans. */
+	const fit: Fit = $derived(
+		lv === null ? fitWidth(nodes, vw, PAD, LEAST) : { k: 1, ox: 0, oy: 0, w: vw, h: vh }
+	);
 	const faded = $derived(drag ? within(app.tags, drag.id) : new Set<string>());
 	const cur = $derived(selId ? tagOf(selId) : undefined);
 	const curParent = $derived(cur ? parentOf(app.tags, cur.id) : null);
@@ -318,7 +322,7 @@
 	}
 
 	const fontOf = (mem: boolean) =>
-		Math.round(Math.min(mem ? 16 : 20, Math.max(9, 12 * scale * fit.k)));
+		Math.round(Math.min(mem ? 16 : 20, Math.max(12, 12 * scale * fit.k)));
 </script>
 
 {#snippet label(t: Tag)}
@@ -350,7 +354,12 @@
 		onkeydown={key}
 		oncontextmenu={(e) => e.preventDefault()}
 	>
-		<div class="tp-stage" bind:this={stage} style:height="{Math.max(fit.h, vh)}px">
+		<div
+			class="tp-stage"
+			bind:this={stage}
+			style:width="{Math.max(fit.w, vw)}px"
+			style:height="{Math.max(fit.h, vh)}px"
+		>
 			{#if lv !== null && frame}
 				{@const R = (sizes.get(lv) ?? LEAF_R) * frame.scale}
 				{#each outer as a, i (a.id)}
@@ -516,9 +525,8 @@
 	.tp-cloud {
 		flex: 1;
 		min-height: 0;
-		overflow-x: hidden;
-		overflow-y: auto;
-		touch-action: pan-y;
+		overflow: auto;
+		touch-action: pan-x pan-y;
 	}
 	.tp-stage {
 		position: relative;

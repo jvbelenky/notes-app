@@ -196,6 +196,24 @@ test.describe('tag canvas (desktop)', () => {
 		await expect(t(page, 'c')).toHaveAttribute('data-in', 'b');
 	});
 
+	test('zoomed two deep, the first rim band is the parent', async ({ page }) => {
+		await openTags(page, [
+			tag('a', { x: 40, y: 40 }),
+			tag('b', { parent: 'a' }),
+			tag('c', { parent: 'b' }),
+			tag('d', { parent: 'c' })
+		]);
+		await page.mouse.dblclick(...xy(await rim(t(page, 'a'))));
+		await page.mouse.dblclick(...xy(await rim(t(page, 'b'))));
+		await page.mouse.dblclick(...xy(await rim(t(page, 'c'))));
+		await expect(crumbs(page).getByRole('button')).toHaveText(['All tags', 'a', 'b', 'c']);
+		const lvl = await box(cv(page).locator('[data-level]'));
+		await drag(page, t(page, 'd'), { x: lvl.x + lvl.width / 2, y: lvl.y - 4 });
+		await expect(t(page, 'd')).toHaveCount(0);
+		await crumbs(page).getByRole('button', { name: 'b', exact: true }).click();
+		await expect(t(page, 'd')).toHaveAttribute('data-in', 'b');
+	});
+
 	test('a bubble inside a membrane moves the membrane', async ({ page }) => {
 		const before = await box(t(page, 'illuminate'));
 		await drag(page, t(page, 'lab'), { x: 900, y: 500 });
@@ -718,6 +736,33 @@ test.describe('tag editor (phone)', () => {
 		await touchDrag(page, at!, [{ x: at!.x, y: at!.y - 250 }], 10, 0);
 		await expect.poll(top).toBeGreaterThan(50);
 		await expect(bub(page, 'big')).toHaveAttribute('data-in', '');
+		await expect(sheet(page)).toHaveCount(0);
+	});
+
+	test('a wide top level keeps a readable size and pans sideways', async ({ page }) => {
+		await openTags(page, [
+			tag('m', { x: 40, y: 40 }),
+			tag('in', { parent: 'm' }),
+			tag('mid', { x: 700, y: 60, order: 1 }),
+			tag('far', { x: 1400, y: 40, order: 2 })
+		]);
+		await bub(page, 'far').waitFor({ state: 'attached' });
+		for (const id of ['in', 'mid', 'far'])
+			expect((await box(bub(page, id))).width).toBeGreaterThanOrEqual(44);
+		const font = await bub(page, 'mid').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+		expect(font).toBeGreaterThanOrEqual(12);
+		// the top left of the arrangement is in view
+		const cb = await box(cloud(page));
+		const m = await box(bub(page, 'm'));
+		expect(m.x).toBeGreaterThanOrEqual(cb.x);
+		expect(m.y).toBeGreaterThanOrEqual(cb.y);
+		const left = () => cloud(page).evaluate((e) => e.scrollLeft);
+		expect(await left()).toBe(0);
+		const farX = (await box(bub(page, 'far'))).x;
+		const from = { x: cb.x + cb.width - 40, y: cb.y + cb.height - 60 };
+		await touchDrag(page, from, [{ x: from.x - 250, y: from.y }], 10, 0);
+		await expect.poll(left).toBeGreaterThan(50);
+		expect((await box(bub(page, 'far'))).x).toBeLessThan(farX - 50);
 		await expect(sheet(page)).toHaveCount(0);
 	});
 
