@@ -235,6 +235,8 @@ Mockup: `mockups/notes-ui.html` (published as an artifact). Decisions from Vivia
 
 ### Organization: Stream, Projects, supercategories
 
+> Tags now nest to any depth: see `docs/superpowers/specs/2026-12-14-nested-tags-design.md`, which supersedes this section where they differ.
+
 Vivian's recurring problem: a general project tag grows too bulky and needs breaking into finer categories. Model picked: **two levels** — supercategories containing tags.
 
 - **The Projects view has two parts.** **Stream** at the top holds untagged notes (the transient ones). It's a grey blob that opens and closes just like a project. **Projects** below shows each project as a **colored blob**:
