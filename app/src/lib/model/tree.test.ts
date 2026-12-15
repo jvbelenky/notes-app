@@ -1,0 +1,142 @@
+import { describe, expect, test } from 'vitest';
+import {
+	ancestors,
+	canFile,
+	childrenOf,
+	deleteTags,
+	descendantIds,
+	fileTag,
+	levelsBelow,
+	nestTags,
+	parentOf,
+	resolvedParents,
+	takeOut,
+	withGroupFlags
+} from './tree';
+import { newNote } from './edits';
+import type { Tag } from './types';
+
+const T = (id: string, parent: string | null, changedAt = 1, extra: Partial<Tag> = {}): Tag => ({
+	id,
+	name: id,
+	color: 'blue',
+	parent,
+	group: false,
+	order: 0,
+	x: null,
+	y: null,
+	changedAt,
+	...extra
+});
+
+describe('tree', () => {
+	test('ancestors run outermost first', () => {
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b')];
+		expect(ancestors(tags, 'c').map((t) => t.id)).toEqual(['a', 'b']);
+		expect([...descendantIds(tags, 'a')].sort()).toEqual(['b', 'c']);
+		expect([levelsBelow(tags, 'a'), levelsBelow(tags, 'b'), levelsBelow(tags, 'c')]).toEqual([
+			2, 1, 0
+		]);
+	});
+
+	test('a synced loop is broken at its oldest tag', () => {
+		const two = [T('a', 'b', 5), T('b', 'a', 3)];
+		expect(resolvedParents(two).get('b')).toBeNull();
+		expect(resolvedParents(two).get('a')).toBe('b');
+		const three = [T('a', 'c', 9), T('b', 'a', 2), T('c', 'b', 7)];
+		expect(resolvedParents(three).get('b')).toBeNull();
+	});
+
+	test('a loop with equal ages is broken at the smallest id', () => {
+		const two = [T('b', 'a', 4), T('a', 'b', 4)];
+		expect(resolvedParents(two).get('a')).toBeNull();
+		expect(resolvedParents(two).get('b')).toBe('a');
+	});
+
+	test('a tag that is its own parent becomes top level', () => {
+		expect(parentOf([T('a', 'a')], 'a')).toBeNull();
+	});
+
+	test('a dangling parent counts as top level', () => {
+		expect(parentOf([T('a', 'gone')], 'a')).toBeNull();
+		expect(childrenOf([T('a', 'gone')], null).map((t) => t.id)).toEqual(['a']);
+	});
+
+	test('childrenOf comes in hand-arranged order; null is the top level', () => {
+		const ts = [
+			T('b', null, 1, { order: 2 }),
+			T('a', null, 1, { order: 1 }),
+			T('g', null, 1, { order: 0.5 }),
+			T('k2', 'g', 1, { order: 3 }),
+			T('k1', 'g', 1, { order: -1 })
+		];
+		expect(childrenOf(ts, null).map((t) => t.id)).toEqual(['g', 'a', 'b']);
+		expect(childrenOf(ts, 'g').map((t) => t.id)).toEqual(['k1', 'k2']);
+	});
+
+	test('no filing into itself or a descendant', () => {
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b')];
+		expect(canFile(tags, 'a', 'c')).toBe(false);
+		expect(fileTag(tags, 'a', 'a')).toBe(tags);
+		expect(canFile(tags, 'c', 'a')).toBe(true);
+		expect(canFile(tags, 'c', 'gone')).toBe(false);
+	});
+
+	test('filing keeps color and x/y', () => {
+		const tags = [T('a', null, 1, { color: 'pink' }), T('b', null, 1, { x: 40, y: 50 })];
+		const b = fileTag(tags, 'b', 'a', { px: 0.2, py: -0.1 }).find((t) => t.id === 'b')!;
+		expect(b).toMatchObject({ parent: 'a', color: 'blue', x: 40, y: 50, px: 0.2, py: -0.1 });
+	});
+
+	test('deleting moves children up one level', () => {
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b')];
+		expect(deleteTags(tags, [], ['b']).tags.find((t) => t.id === 'c')!.parent).toBe('a');
+	});
+
+	test('deleting strips notes and takes a tag with its parent to the next one up', () => {
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b'), T('d', null)];
+		const notes = [
+			{ ...newNote('n', 1), tags: ['a', 'd'] },
+			{ ...newNote('m', 1), tags: ['d'] }
+		];
+		const r = deleteTags(tags, notes, ['a', 'b']);
+		expect(r.tags.map((t) => [t.id, t.parent])).toEqual([
+			['c', null],
+			['d', null]
+		]);
+		expect([...r.notePatches.keys()]).toEqual(['n']);
+		expect(r.notePatches.get('n')!.tags).toEqual(['d']);
+	});
+
+	test('take out moves to the grandparent', () => {
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b')];
+		expect(takeOut(tags, ['c']).find((t) => t.id === 'c')!.parent).toBe('a');
+		expect(takeOut(tags, ['a'])).toEqual(tags);
+	});
+
+	test('group them nests at the shared level in the first color', () => {
+		const tags = [T('p', null), T('a', 'p', 1, { color: 'green', order: 3 }), T('b', 'p')];
+		const out = nestTags(tags, ['a', 'b'], 'n');
+		expect(out.find((t) => t.id === 'n')).toMatchObject({
+			parent: 'p',
+			color: 'green',
+			order: 3,
+			name: ''
+		});
+		expect(
+			out
+				.filter((t) => t.parent === 'n')
+				.map((t) => t.id)
+				.sort()
+		).toEqual(['a', 'b']);
+	});
+
+	test('group flag means has children', () => {
+		const out = withGroupFlags([T('a', null), T('b', 'a', 1, { group: true })]);
+		expect(out.map((t) => t.group)).toEqual([true, false]);
+		const fine = [T('a', null, 1, { group: true }), T('b', 'a')];
+		const again = withGroupFlags(fine);
+		expect(again[0]).toBe(fine[0]);
+		expect(again[1]).toBe(fine[1]);
+	});
+});

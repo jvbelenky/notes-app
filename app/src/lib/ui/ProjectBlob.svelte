@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { byEdited, byOrder } from '../model/search';
-	import { childrenOf, cssColor } from '../model/tags';
+	import { cssColor } from '../model/tags';
+	import { childrenOf } from '../model/tree';
 	import { mouseDraggable } from '../gestures/pointer';
 	import { ICON } from './icons';
 	import type { Note, Tag } from '../model/types';

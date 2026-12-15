@@ -2,7 +2,8 @@
 	import { app } from '../state/app.svelte';
 	import { hitBubble } from '../gestures/bubbleHit';
 	import { pushKeyLayer } from '../keys';
-	import { childrenOf, cssColor, nextColor, topTags } from '../model/tags';
+	import { cssColor, nextColor } from '../model/tags';
+	import { childrenOf } from '../model/tree';
 	import { snippet } from '../model/search';
 	import type { Tag } from '../model/types';
 	import { ICON } from './icons';
@@ -22,7 +23,7 @@
 	} = $props();
 
 	const note = $derived(app.notes.find((n) => n.id === noteId));
-	const tops = $derived(topTags(app.tags));
+	const tops = $derived(childrenOf(app.tags, null));
 	const has = (id: string) => !!note && note.tags.includes(id);
 
 	let root: HTMLDivElement;

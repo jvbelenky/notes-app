@@ -272,6 +272,13 @@ describe('mergeTag', () => {
 		expect(mergeTag(null, null, 5)).toBeNull();
 	});
 
+	it('a tag keeps its place inside its parent through a merge', () => {
+		const remote = mergeTag(tag({ changedAt: 1 }), tag({ px: 0.3, py: 0.1, changedAt: 9 }), 0);
+		expect(remote).toMatchObject({ px: 0.3, py: 0.1 });
+		const local = tag({ px: 0.5, py: -0.2, changedAt: 9 });
+		expect(mergeTag(local, tag({ changedAt: 3 }), 0)).toMatchObject({ px: 0.5, py: -0.2 });
+	});
+
 	it('tag tie converges in both orders', () => {
 		const a = tag({ name: 'a', changedAt: 10 });
 		const b = tag({ name: 'b', changedAt: 10 });

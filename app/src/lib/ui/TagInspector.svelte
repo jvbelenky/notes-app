@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
-	import { childrenOf, PALETTE } from '../model/tags';
+	import { PALETTE } from '../model/tags';
+	import { childrenOf } from '../model/tree';
 
 	let {
 		ids,

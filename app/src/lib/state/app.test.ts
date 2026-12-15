@@ -283,7 +283,7 @@ describe('AppState', () => {
 		app.fileProject(p.id, g.id);
 		const moved = app.tags.find((x) => x.id === p.id)!;
 		expect(moved.parent).toBe(g.id);
-		expect(moved.color).toBe('green');
+		expect(moved.color).toBe('blue');
 		expect(app.toast?.text).toBe('Moved');
 		app.toast!.undo!();
 		expect(app.tags.find((x) => x.id === p.id)!.parent).toBe(null);
@@ -329,15 +329,15 @@ describe('AppState', () => {
 		expect(app.toast).toBe(null);
 	});
 
-	it('recoloring a group recolors its children, undo restores all', async () => {
+	it('recoloring a group leaves its children alone, undo restores it', async () => {
 		const app = await setup();
 		const a = app.addTag({ name: 'a', color: 'blue' });
 		const b = app.addTag({ name: 'b', color: 'red' });
-		const g = app.groupTags([a.id, b.id]);
+		const g = app.nestTags([a.id, b.id]);
 		app.recolorTag(g.id, 'green');
-		expect(app.tags.map((t) => t.color)).toEqual(['green', 'green', 'green']);
+		expect(app.tags.map((t) => t.color)).toEqual(['blue', 'red', 'green']);
 		app.undo();
-		expect(app.tags.map((t) => t.color)).toEqual(['blue', 'blue', 'blue']);
+		expect(app.tags.map((t) => t.color)).toEqual(['blue', 'red', 'blue']);
 	});
 
 	it('tag toasts say Tagged or Untagged', async () => {
@@ -402,7 +402,7 @@ describe('AppState', () => {
 		const a = app.addTag({ name: 'a', x: 10, y: 10 });
 		const b = app.addTag({ name: 'b', x: 60, y: 10 });
 		app.editTags(null, () => {
-			const g = app.groupTags([a.id, b.id]);
+			const g = app.nestTags([a.id, b.id]);
 			app.moveTagOnCanvas(g.id, 200, 200);
 		});
 		const g = app.tags.find((t) => t.group)!;

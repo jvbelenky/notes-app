@@ -32,6 +32,9 @@ export interface Tag {
 	order: number;
 	x: number | null;
 	y: number | null;
+	/** Place inside its parent's blob, as a fraction of its radius; null until placed. */
+	px?: number | null;
+	py?: number | null;
 	/** When this tag last changed on this device or was merged; stamped by AppState. */
 	changedAt: number;
 }

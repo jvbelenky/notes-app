@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { app } from '../state/app.svelte';
-	import { childrenOf, cssColor, PALETTE, topTags } from '../model/tags';
+	import { cssColor, PALETTE } from '../model/tags';
+	import { childrenOf } from '../model/tree';
 	import type { Tag } from '../model/types';
 	import { ICON } from './icons';
 
@@ -15,7 +16,7 @@
 	let fresh: string | null = null;
 	let dragged = false;
 
-	const tops = $derived(topTags(app.tags));
+	const tops = $derived(childrenOf(app.tags, null));
 	const tagOf = (id: string) => app.tags.find((t) => t.id === id);
 	const cur = $derived(selId ? tagOf(selId) : undefined);
 	const groups = $derived(app.tags.filter((g) => g.group && g.id !== selId));

@@ -101,10 +101,10 @@ test.describe('tag canvas (desktop)', () => {
 		await expectNoOverlaps(page);
 	});
 
-	test('drag a tag into a group box files it in the group color', async ({ page }) => {
+	test('drag a tag into a group box files it and keeps its own color', async ({ page }) => {
 		await drag(page, t(page, 'home'), await mid(g(page, 'illuminate')));
 		await expect(g(page, 'illuminate').locator('[data-t="home"]')).toBeVisible();
-		await expect(t(page, 'home')).toHaveAttribute('style', /--t-purple/);
+		await expect(t(page, 'home')).toHaveAttribute('style', /--t-green/);
 		await expect(page.locator('.toast')).toContainText('illuminate');
 	});
 
@@ -385,12 +385,12 @@ test.describe('tag editor (phone)', () => {
 		await expect(page.locator('.bar').getByRole('button', { name: 'Redo' })).toBeDisabled();
 	});
 
-	test('+ Group makes a group named in the sheet', async ({ page }) => {
+	test('+ Group makes a tag named in the sheet, a group once it holds one', async ({ page }) => {
 		await page.locator('.bar').getByRole('button', { name: '+ Group' }).tap();
 		const name = sheet(page).getByRole('textbox', { name: 'Name' });
 		await expect(name).toBeFocused();
 		await name.fill('Home');
 		await sheet(page).getByRole('button', { name: 'Done' }).tap();
-		await expect(page.locator('.bub.grp', { hasText: 'Home' })).toBeVisible();
+		await expect(page.locator('.bub', { hasText: 'Home' })).toBeVisible();
 	});
 });

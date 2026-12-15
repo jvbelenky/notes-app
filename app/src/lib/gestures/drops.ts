@@ -3,7 +3,7 @@
 // drop on Archive, or carry into the Tag zone. Projects: reorder among siblings, or file
 // a top-level project into a group.
 import { app } from '../state/app.svelte';
-import { childrenOf, topTags } from '../model/tags';
+import { childrenOf } from '../model/tree';
 import { placeOf } from '../model/lifecycle';
 import { isPhone, toggleArchive } from '../ui/noteActions';
 
@@ -153,7 +153,7 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 			app.fileProject(id, u.id);
 			return expand(u.id);
 		}
-		const sibs = (u.parent ? childrenOf(app.tags, u.parent) : topTags(app.tags))
+		const sibs = childrenOf(app.tags, u.parent)
 			.map((t) => t.id)
 			.filter((x) => x !== id);
 		const i = sibs.indexOf(u.id) + (mode === 'drop-before' ? 0 : 1);

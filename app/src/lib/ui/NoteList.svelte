@@ -8,7 +8,8 @@
 	import { installListDrag, type ZonePlace } from '../gestures/pointer';
 	import { byEdited, listNotes, search } from '../model/search';
 	import { isDue } from '../model/lifecycle';
-	import { childrenOf, cssColor, topTags } from '../model/tags';
+	import { cssColor } from '../model/tags';
+	import { childrenOf } from '../model/tree';
 	import type { Note, Tag } from '../model/types';
 
 	const STREAM: Tag = {
@@ -250,7 +251,7 @@
 				aria-label="Filter by tag"
 				onmousedown={(e) => e.preventDefault()}
 			>
-				{#each topTags(app.tags) as t (t.id)}
+				{#each childrenOf(app.tags, null) as t (t.id)}
 					<div class="chip-line">
 						<button
 							class="tag chip"
@@ -320,7 +321,7 @@
 				</span>
 			{/if}
 		</div>
-		{#each topTags(app.tags) as t (t.id)}
+		{#each childrenOf(app.tags, null) as t (t.id)}
 			<ProjectBlob
 				tag={t}
 				notes={pool}

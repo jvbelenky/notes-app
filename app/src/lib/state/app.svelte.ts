@@ -3,6 +3,7 @@ import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
 import * as life from '../model/lifecycle';
 import * as tagRules from '../model/tags';
+import * as tree from '../model/tree';
 import { META_FIELDS as MERGED_FIELDS, sameSynced } from '../sync/merge';
 import { createHistory, META_KEYS, snapshot, type Snapshot } from './history';
 
@@ -468,7 +469,7 @@ export class AppState {
 		const before = made ? this.history.dropTo(made.depth) : null;
 		if (before) this.travel(before);
 		else {
-			this.replaceTags(this.tags.filter((t) => t.id !== id));
+			this.replaceTags(tree.deleteTags(this.tags, [], [id]).tags);
 			this.history.clearRedo();
 		}
 		this.toast = null;
@@ -482,23 +483,22 @@ export class AppState {
 		else this.changeTags(next);
 	}
 
-	/** Recoloring a group recolors the tags filed in it. */
+	/** Recolors only this tag; what is filed inside keeps its own color. */
 	recolorTag(id: string, color: string): void {
-		this.changeTags(() =>
-			this.tags.map((t) => (t.id === id || t.parent === id ? { ...t, color } : t))
-		);
+		this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, color } : t)));
 	}
 
-	fileTag(id: string, groupId: string | null): void {
-		this.changeTags(() => tagRules.fileTag(this.tags, id, groupId));
+	/** Files a tag under another, or at the top level with null. */
+	fileTag(id: string, into: string | null, at?: { px: number; py: number }): void {
+		this.changeTags(() => tree.fileTag(this.tags, id, into, at));
 	}
 
 	/** Files a project into a group from the list, at the group's end. */
 	fileProject(id: string, groupId: string): void {
-		const order = tagRules.lastOrder(tagRules.childrenOf(this.tags, groupId));
+		const order = tagRules.lastOrder(tree.childrenOf(this.tags, groupId));
 		this.organise('Moved', () =>
 			this.replaceTags(
-				tagRules.fileTag(this.tags, id, groupId).map((t) => (t.id === id ? { ...t, order } : t))
+				tree.fileTag(this.tags, id, groupId).map((t) => (t.id === id ? { ...t, order } : t))
 			)
 		);
 	}
@@ -514,12 +514,18 @@ export class AppState {
 		);
 	}
 
-	groupTags(ids: string[]): Tag {
-		const groupId = crypto.randomUUID();
+	/** Wraps tags in a new unnamed tag at their level. */
+	nestTags(ids: string[]): Tag {
+		const nestId = crypto.randomUUID();
 		const depth = this.stepDepth();
-		this.changeTags(() => tagRules.groupTags(this.tags, ids, groupId));
-		this.addedTag = { id: groupId, version: this.history.version, depth };
-		return this.tags.find((t) => t.id === groupId)!;
+		this.changeTags(() => tree.nestTags(this.tags, ids, nestId));
+		this.addedTag = { id: nestId, version: this.history.version, depth };
+		return this.tags.find((t) => t.id === nestId)!;
+	}
+
+	/** Moves each tag out of its parent into its grandparent. */
+	takeOut(ids: string[]): void {
+		this.changeTags(() => tree.takeOut(this.tags, ids));
 	}
 
 	/** null takes it off the canvas, to be laid out again in free space. */
@@ -563,7 +569,7 @@ export class AppState {
 
 	deleteTags(ids: string[]): void {
 		this.organise('Deleted', () => {
-			const { tags, notePatches } = tagRules.deleteTags(this.tags, this.notes, ids);
+			const { tags, notePatches } = tree.deleteTags(this.tags, this.notes, ids);
 			this.replaceTags(tags);
 			for (const [id, p] of notePatches) this.patch(id, p);
 		});
@@ -678,7 +684,7 @@ export class AppState {
 	private replaceTags(next: Tag[]): void {
 		const before = new Map($state.snapshot(this.tags).map((t) => [t.id, t]));
 		const now = this.now();
-		this.tags = next;
+		this.tags = tree.withGroupFlags(next);
 		for (const t of this.tags) {
 			const old = before.get(t.id);
 			if (!old || JSON.stringify(old) !== JSON.stringify(t)) {

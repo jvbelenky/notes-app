@@ -49,3 +49,28 @@ it('a new tag discarded unnamed leaves no toast, no undo and no stored tag', asy
 	expect(app.tags).toEqual([]);
 	expect((await repo.loadAll()).tags).toEqual([]);
 });
+
+it('a tag keeps its place inside its parent when stored', async () => {
+	const repo = await openRepo(`app-browser-${crypto.randomUUID()}`);
+	const app = new AppState();
+	await app.init(repo);
+	const a = app.addTag({ name: 'a' });
+	const b = app.addTag({ name: 'b' });
+	app.fileTag(b.id, a.id, { px: 0.25, py: -0.5 });
+	await app.flush();
+	const back = (await repo.loadAll()).tags;
+	expect(back.find((t) => t.id === b.id)).toMatchObject({ parent: a.id, px: 0.25, py: -0.5 });
+	expect(back.find((t) => t.id === a.id)!.group).toBe(true);
+});
+
+it('recoloring a parent leaves its children as they were', async () => {
+	const repo = await openRepo(`app-browser-${crypto.randomUUID()}`);
+	const app = new AppState();
+	await app.init(repo);
+	const a = app.addTag({ name: 'a', color: 'blue' });
+	const b = app.addTag({ name: 'b', color: 'red' });
+	app.fileTag(b.id, a.id);
+	app.recolorTag(a.id, 'green');
+	expect(app.tags.map((t) => t.color)).toEqual(['green', 'red']);
+	await app.flush();
+});

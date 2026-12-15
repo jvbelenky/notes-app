@@ -3,7 +3,8 @@
 	import { ICON } from './icons';
 	import { popover } from './popover';
 	import { leaveCurrent } from './noteActions';
-	import { cssColor, childrenOf, nextColor, topTags, PALETTE } from '../model/tags';
+	import { cssColor, nextColor, PALETTE } from '../model/tags';
+	import { childrenOf } from '../model/tree';
 	import { placeOf } from '../model/lifecycle';
 	import type { Note, Tag } from '../model/types';
 
@@ -61,7 +62,7 @@
 		<span class="tag">Stream</span>
 	</button>
 	<div class="sep"></div>
-	{#each topTags(app.tags) as t (t.id)}
+	{#each childrenOf(app.tags, null) as t (t.id)}
 		{@render opt(t, 0)}
 		{#each childrenOf(app.tags, t.id) as c (c.id)}{@render opt(c, 1)}{/each}
 	{/each}

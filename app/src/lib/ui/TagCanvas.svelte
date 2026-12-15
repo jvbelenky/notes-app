@@ -3,7 +3,8 @@
 	import { app } from '../state/app.svelte';
 	import { pushKeyLayer } from '../keys';
 	import { freeSpot, type Point, type Rect } from '../model/canvasLayout';
-	import { childrenOf, cssColor, topTags } from '../model/tags';
+	import { cssColor } from '../model/tags';
+	import { childrenOf } from '../model/tree';
 	import type { Tag } from '../model/types';
 	import TagInspector from './TagInspector.svelte';
 
@@ -25,7 +26,7 @@
 	// where an unplaced item would like to land
 	const near = new Map<string, Point>();
 
-	const tops = $derived(topTags(app.tags));
+	const tops = $derived(childrenOf(app.tags, null));
 	const picked = $derived(sel.filter((id) => app.tags.some((t) => t.id === id)));
 	const tagOf = (id: string) => app.tags.find((t) => t.id === id);
 	const snap = (v: number) => Math.round(v / 10) * 10;
@@ -143,7 +144,7 @@
 		const first = tagOf(ids[0]);
 		let id = '';
 		app.editTags(null, () => {
-			id = app.groupTags(ids).id;
+			id = app.nestTags(ids).id;
 			app.moveTagOnCanvas(id, null, null);
 		});
 		if (first && first.x !== null && first.y !== null) near.set(id, { x: first.x, y: first.y });
@@ -158,12 +159,10 @@
 		if (!t) return;
 		const g = t.group ? t : tagOf(t.parent ?? '');
 		const ids = t.group ? childrenOf(app.tags, id).map((k) => k.id) : [id];
-		app.editTags(null, () =>
-			ids.forEach((k) => {
-				app.fileTag(k, null);
-				app.moveTagOnCanvas(k, null, null);
-			})
-		);
+		app.editTags(null, () => {
+			app.takeOut(ids);
+			ids.forEach((k) => app.moveTagOnCanvas(k, null, null));
+		});
 		if (g && g.x !== null && g.y !== null)
 			for (const k of ids) near.set(k, { x: g.x + 250, y: g.y });
 	}
