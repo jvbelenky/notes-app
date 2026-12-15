@@ -3,6 +3,7 @@
 	import { app } from '../state/app.svelte';
 	import { pushKeyLayer } from '../keys';
 	import { formatDate } from '../model/date';
+	import { textOf } from '../model/rich';
 	import type { Note, Version } from '../model/types';
 	import { mergeVersions } from '../sync/versions';
 	import { ICON } from './icons';
@@ -48,7 +49,7 @@
 
 	const firstLine = (v: Version) =>
 		v.title.trim() ||
-		v.content
+		textOf(v)
 			.split('\n')
 			.find((l) => l.trim())
 			?.trim() ||
@@ -88,7 +89,7 @@
 	{#if chosen}
 		<div class="preview" data-preview>
 			{#if chosen.title}<b class="title">{chosen.title}</b>{/if}
-			<div class="text">{chosen.content}</div>
+			<div class="text">{textOf(chosen)}</div>
 		</div>
 		<div class="foot">
 			<button class="restore" onclick={restore}>Restore</button>

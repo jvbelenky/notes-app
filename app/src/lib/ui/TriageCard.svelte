@@ -2,6 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { shownColor } from '../model/tree';
 	import { ladderLabel } from '../model/lifecycle';
+	import { textOf } from '../model/rich';
 
 	import type { Note } from '../model/types';
 	import { chip, openTagSpace, vibrate } from '../gestures/drops';
@@ -185,7 +186,7 @@
 		{:else if note.snoozeStep}<span>· snoozed {note.snoozeStep}× in a row</span>{/if}
 	</div>
 	{#if title}<div class="tc-title">{title}</div>{/if}
-	<div class="tc-body">{note.content.slice(0, 600) || 'Empty note'}</div>
+	<div class="tc-body">{textOf(note).slice(0, 600) || 'Empty note'}</div>
 	<div class="tc-tint"></div>
 	<div class="tc-fate" class:go={str >= 1}>
 		{#if fate}

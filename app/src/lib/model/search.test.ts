@@ -80,6 +80,19 @@ describe('search', () => {
 		expect([a, b].sort(byOrder).map((n) => n.id)).toEqual(['a', 'b']);
 	});
 
+	it('reads rich notes as text', () => {
+		const content = JSON.stringify({
+			type: 'doc',
+			content: [
+				{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Beans' }] }
+			]
+		});
+		const n = mk('r', { type: 'rich', content });
+		expect(snippet(n)).toBe('Beans');
+		expect(search([n], [], 'beans').live).toEqual([n]);
+		expect(search([n], [], 'heading').live).toEqual([]);
+	});
+
 	it('snippet is bounded and clean', () => {
 		expect(snippet(mk('a', { content: 'x'.repeat(1_000_000) })).length).toBeLessThanOrEqual(140);
 		expect(snippet(mk('a', { content: '# Title\n\n## Sub   text\nmore' }))).toBe(

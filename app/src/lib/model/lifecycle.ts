@@ -1,3 +1,4 @@
+import { imagesOf, parseDoc, textOf } from './rich';
 import type { Note, Place } from './types';
 
 export const DAY = 24 * 3600_000;
@@ -24,7 +25,8 @@ export function placeOf(n: Note): Place {
 }
 
 export function isBlank(n: Note): boolean {
-	return n.content.trim() === '' && n.title.trim() === '';
+	if (n.title.trim() !== '' || textOf(n).trim() !== '') return false;
+	return n.type !== 'rich' || imagesOf(parseDoc(n.content)).length === 0;
 }
 
 export function dueAt(n: Note): number {

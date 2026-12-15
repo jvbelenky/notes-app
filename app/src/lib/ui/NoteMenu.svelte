@@ -4,6 +4,7 @@
 	import { popover } from './popover';
 	import { counts, leaveCurrent, openHistory, snoozeAt, snoozePresets } from './noteActions';
 	import { placeOf } from '../model/lifecycle';
+	import { parseDoc, textOf, toMarkdown } from '../model/rich';
 	import type { Note } from '../model/types';
 
 	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } =
@@ -30,10 +31,12 @@
 		if (at) snooze(at);
 	}
 
+	const exported = () => (note.type === 'rich' ? toMarkdown(parseDoc(note.content)) : note.content);
+
 	async function copy() {
 		onclose();
 		try {
-			await navigator.clipboard.writeText(note.content);
+			await navigator.clipboard.writeText(exported());
 			app.toast = { text: 'Copied' };
 		} catch {
 			app.toast = { text: 'Could not copy' };
@@ -42,7 +45,7 @@
 
 	function share() {
 		onclose();
-		void navigator.share({ title: note.title || undefined, text: note.content }).catch(() => {});
+		void navigator.share({ title: note.title || undefined, text: exported() }).catch(() => {});
 	}
 
 	function history() {
@@ -100,7 +103,7 @@
 			</button>
 		{/if}
 		<div class="sep"></div>
-		<div class="count">{counts(note.content)}</div>
+		<div class="count">{counts(textOf(note))}</div>
 	{/if}
 </div>
 

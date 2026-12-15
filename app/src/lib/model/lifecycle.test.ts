@@ -5,6 +5,7 @@ import {
 	dueAt,
 	expiredTrash,
 	goneInDays,
+	isBlank,
 	isDue,
 	ladderLabel,
 	nextStep,
@@ -44,6 +45,18 @@ describe('due rules', () => {
 		expect(dueAt(n)).toBe(now + 3 * H);
 		expect(isDue(n, now + 3 * H - 60_000)).toBe(false);
 		expect(isDue(n, now + 3 * H)).toBe(true);
+	});
+
+	it('a rich note is blank only with no text and no images', () => {
+		const rich = (...content: object[]) =>
+			mk({ type: 'rich', content: JSON.stringify({ type: 'doc', content }) });
+		const para = { type: 'paragraph' };
+		const image = { type: 'image', attrs: { src: 'img:a' } };
+		expect(isBlank(rich(para))).toBe(true);
+		expect(isBlank(rich({ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }))).toBe(
+			false
+		);
+		expect(isBlank(rich({ type: 'paragraph', content: [image] }))).toBe(false);
 	});
 
 	it('blank notes are never due', () => {

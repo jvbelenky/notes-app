@@ -1,4 +1,5 @@
 import { isBlank, placeOf } from './lifecycle';
+import { textOf } from './rich';
 import { ancestors } from './tree';
 import type { Note, Tag } from './types';
 
@@ -6,7 +7,7 @@ export const byEdited = (a: Note, b: Note): number => b.editedAt - a.editedAt;
 export const byOrder = (a: Note, b: Note): number => b.order - a.order;
 
 export function snippet(n: Note): string {
-	return n.content.slice(0, 2000).replace(/^#+ /gm, '').replace(/\s+/g, ' ').trim().slice(0, 140);
+	return textOf(n).slice(0, 2000).replace(/^#+ /gm, '').replace(/\s+/g, ' ').trim().slice(0, 140);
 }
 
 export function listNotes(
@@ -30,7 +31,7 @@ export function search(notes: Note[], tags: Tag[], q: string): { live: Note[]; a
 	);
 	const hit = (n: Note) =>
 		n.title.toLowerCase().includes(needle) ||
-		n.content.toLowerCase().includes(needle) ||
+		textOf(n).toLowerCase().includes(needle) ||
 		n.tags.some((id) => names.get(id)?.some((name) => name.includes(needle)));
 	const matches = (place: 'live' | 'archived') =>
 		listNotes(notes, { place }).filter(hit).sort(byEdited);
