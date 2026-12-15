@@ -60,9 +60,14 @@ test('desktop: Update says up to date when there is nothing new', async ({ page 
 test('desktop: Update shows progress, then failure', async ({ page }) => {
 	await fakeTauri(page);
 	await page.goto('/');
+	// the rejection exists up front: __fail may run before update_now is ever invoked
 	await page.evaluate(() => {
 		const w = window as unknown as Bridge & { __fail: () => void };
-		w.__update = () => new Promise((_, reject) => (w.__fail = () => reject('offline')));
+		let fail!: (e: unknown) => void;
+		const p = new Promise((_, reject) => (fail = reject));
+		p.catch(() => {});
+		w.__fail = () => fail('offline');
+		w.__update = () => p;
 	});
 	const pop = await settings(page);
 	await pop.getByRole('button', { name: 'Update' }).click();
