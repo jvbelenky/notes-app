@@ -35,6 +35,8 @@
 	const shown = $derived(childrenOf(app.tags, here?.id ?? null));
 	const zoom = (id: string | null) => {
 		level = id;
+		naming = false;
+		name = '';
 		flushSync();
 	};
 	const stepOut = () => here && zoom(parentOf(app.tags, here.id));
@@ -110,7 +112,8 @@
 				out = false;
 				zoom(id);
 				vibrate(8);
-				if (chip) hot = hitAt(chip.x, chip.y);
+				// a finger still resting there may now be on a membrane inside: keep going
+				if (chip) aim(chip.x, chip.y);
 			}, HOLD_ZOOM)
 		};
 	}
@@ -135,6 +138,11 @@
 				vibrate(8);
 			} else if (inside) out = false;
 		}
+		aim(x, y);
+	}
+
+	/** Lights the bubble under the chip, and starts it zooming in if it has tags inside. */
+	function aim(x: number, y: number) {
 		const was = hot;
 		hot = hitAt(x, y);
 		if (hot && hot !== was && navigator.vibrate) navigator.vibrate(5);
@@ -412,10 +420,15 @@
 		gap: 16px 12px;
 		width: min(560px, 100%);
 	}
+	/* inset well clear of every edge, so leaving the rim is an easy, deliberate move */
 	.ts-level {
 		--c: var(--t-gray);
-		flex: 1 0 auto;
-		width: min(640px, 100% - 16px);
+		--clear: 48px;
+		position: absolute;
+		top: calc(var(--clear) + env(safe-area-inset-top, 0px));
+		bottom: calc(var(--clear) + env(safe-area-inset-bottom, 0px));
+		left: max(var(--clear) + env(safe-area-inset-left, 0px), 50% - 320px);
+		right: max(var(--clear) + env(safe-area-inset-right, 0px), 50% - 320px);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -425,10 +438,15 @@
 		border-radius: 40px;
 		background: color-mix(in srgb, var(--c) 8%, var(--panel));
 		border: 2px solid color-mix(in srgb, var(--c) 50%, var(--line));
-		animation: ts-zoom 0.22s ease-out;
+		/* fades only: a scaled rim would read a chip near it as outside */
+		animation: ts-in 0.22s ease-out;
 		transition:
 			background 0.14s,
 			border-color 0.14s;
+	}
+	/* tap mode keeps room for the note and Done below */
+	.tag-space:not(.drag) .ts-level {
+		bottom: calc(var(--clear) + 62px + env(safe-area-inset-bottom, 0px));
 	}
 	.ts-level.on {
 		border-color: var(--c);
@@ -449,16 +467,16 @@
 		stroke-width: 2.6;
 	}
 	.ts-level .ts-cloud {
+		flex: 1;
+		min-height: 0;
 		width: 100%;
+		overflow-y: auto;
+		padding: 6px 0;
 	}
+	/* fades only: scaling would move the bubbles out from under a resting chip */
+	.ts-level .ts-cloud,
 	.tag-space > .ts-cloud {
-		animation: ts-zoom 0.22s ease-out;
-	}
-	@keyframes ts-zoom {
-		from {
-			opacity: 0;
-			scale: 0.94;
-		}
+		animation: ts-in 0.22s ease-out;
 	}
 	.ts-foot {
 		margin-top: auto;

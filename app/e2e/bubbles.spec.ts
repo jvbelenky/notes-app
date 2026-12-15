@@ -338,4 +338,75 @@ test.describe('tag bubbles', () => {
 		await expect(level(page)).toBeVisible();
 		expect((await onBubbles(page)).sort()).toEqual(['core', 'deep', 'sub']);
 	});
+
+	test('zoomed, the rim keeps clear of every screen edge; leaving it into that band steps out', async ({
+		page
+	}, info) => {
+		test.skip(info.project.name !== 'phone');
+		await open(page, 'drag', [note('n')], NESTED);
+		await holdOn(page, 'work');
+		const vp = page.viewportSize()!;
+		const r = (await page.locator('.ts-level').boundingBox())!;
+		const bar = (await page.locator('[data-tabbar]').boundingBox())!;
+		expect(r.x).toBeGreaterThanOrEqual(48);
+		expect(r.y).toBeGreaterThanOrEqual(48);
+		expect(vp.width - (r.x + r.width)).toBeGreaterThanOrEqual(48);
+		expect(bar.y - (r.y + r.height)).toBeGreaterThanOrEqual(48);
+		// into the band beside the rim, clear of the outer 20px
+		await moveChip(page, { x: r.x / 2 + 12, y: r.y + r.height / 2 });
+		await expect(level(page)).toHaveAttribute('data-level', '');
+	});
+
+	test('a still chip keeps zooming, membrane after membrane', async ({ page }) => {
+		// a chain, each membrane holding the next one at the top middle of its space
+		const chain = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i, all) =>
+			tag(id, { parent: i ? all[i - 1] : null, name: id === 'f' ? 'a long, long tag name' : id })
+		);
+		await open(page, 'drag', [note('n')], chain);
+		const top = (await page.locator('[data-tagspace]').evaluate((el) => {
+			const r = (id: string) => el.querySelector(`[data-bub="${id}"]`)!.getBoundingClientRect();
+			return [r('c').left + r('c').width / 2, r('d').top - 12];
+		})) as number[];
+		await moveChip(page, { x: top[0], y: top[1] });
+		await expect(bub(page, 'c')).toHaveClass(/hot/);
+		// rest there and never move: c opens, then what sits under the finger inside it
+		await page.waitForTimeout(650);
+		await expect(level(page)).toHaveAttribute('data-level', 'c');
+		await expect(level(page)).toHaveAttribute('data-level', 'e', { timeout: 2500 });
+	});
+
+	test('zooming closes a half-typed new tag', async ({ page }) => {
+		await open(page, 'tap', [note('n')], NESTED);
+		await bub(page, '@new').click({ force: true });
+		await page.locator('[data-tagspace] input').fill('house');
+		await bub(page, 'work').locator('.gname').first().click({ force: true });
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		await expect(page.locator('[data-tagspace] input')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(level(page)).toHaveAttribute('data-level', '');
+		await expect(page.locator('[data-tagspace] input')).toHaveCount(0);
+	});
+
+	test('tap mode: long-press a top-layer parent tags it; Esc steps out one level', async ({
+		page
+	}) => {
+		await open(page, 'tap', [note('n')], NESTED);
+		const w = await rimOf(page, 'work');
+		await page.mouse.move(w.x, w.y);
+		await page.mouse.down();
+		await page.waitForTimeout(650);
+		await page.mouse.up();
+		await expect(bub(page, 'work')).toHaveClass(/on/);
+		await expect(level(page)).toHaveAttribute('data-level', '');
+		await bub(page, 'work').locator('.gname').first().click({ force: true });
+		await bub(page, 'deep').locator('.gname').first().click({ force: true });
+		await expect(level(page)).toHaveAttribute('data-level', 'deep');
+		await page.keyboard.press('Escape');
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		await page.keyboard.press('Escape');
+		await expect(level(page)).toHaveAttribute('data-level', '');
+		await expect(level(page)).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(level(page)).toHaveCount(0);
+	});
 });
