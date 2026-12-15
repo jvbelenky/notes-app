@@ -14,7 +14,8 @@ import {
 	resolvedParents,
 	shownColor,
 	takeOut,
-	withGroupFlags
+	withGroupFlags,
+	within
 } from './tree';
 import { newNote } from './edits';
 import type { Tag } from './types';
@@ -203,6 +204,12 @@ describe('shown color', () => {
 	test('a custom color fades the same way', () => {
 		const tags = [T('a', null, 1, { color: '#123456' }), T('b', 'a')];
 		expect(shownColor(tags, 'a')).toBe('color-mix(in oklch, #123456 62%, var(--fade))');
+	});
+
+	test('within is the tag plus all its descendants', () => {
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b'), T('x', null)];
+		expect([...within(tags, 'a')].sort()).toEqual(['a', 'b', 'c']);
+		expect([...within(tags, 'c')]).toEqual(['c']);
 	});
 
 	describe('inTag', () => {
