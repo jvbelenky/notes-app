@@ -452,3 +452,100 @@ test.describe('shown color', () => {
 		expect(umbrella).toBeLessThan(leaf * 0.9);
 	});
 });
+
+test.describe('pills, edges and the tag menu', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	const DAY = 86_400_000;
+	const NOW = Date.now();
+	const mk = (id: string, tags: string[]): Seed => ({
+		id,
+		type: 'plain',
+		content: id,
+		title: '',
+		createdAt: NOW - DAY,
+		editedAt: NOW - 1000,
+		tags,
+		order: 1,
+		archived: false,
+		trashedAt: null,
+		triage: 'on',
+		triageDue: NOW + 30 * DAY,
+		snoozeStep: 0,
+		deleted: false,
+		fieldTimes: {}
+	});
+	const NEST = [tag('a'), tag('b', { parent: 'a' }), tag('c', { parent: 'b' })];
+
+	async function seedNotes(page: Page, notes: Seed[], tags: Seed[] = NEST) {
+		await page.goto('/');
+		await page.locator('[data-rail]').waitFor();
+		await page.waitForFunction(() => '__seed' in window);
+		await page.evaluate(([n, t]) => (window as any).__seed(n, t), [notes, tags]);
+	}
+	const shown = (l: Locator) => l.evaluate((el) => getComputedStyle(el).getPropertyValue('--c'));
+
+	async function openMenu(page: Page) {
+		await page.locator('[data-rail] [data-id="n"]').click();
+		await page.getByRole('button', { name: 'Note tags' }).click();
+		return page.getByRole('menu', { name: 'Tags' });
+	}
+
+	test('a pill shows a dot per outer tag', async ({ page }) => {
+		await seedNotes(page, [mk('n', ['c'])]);
+		const menu = await openMenu(page);
+		const opt = (name: string) => menu.getByRole('menuitemcheckbox', { name });
+		const dots = opt('c').locator('.dot');
+		await expect(dots).toHaveCount(2);
+		expect(await shown(dots.nth(0))).toBe(await shown(opt('a').locator('.tag')));
+		expect(await shown(dots.nth(1))).toBe(await shown(opt('b').locator('.tag')));
+		await expect(opt('a').locator('.dot')).toHaveCount(0);
+		// the note bar's pill carries them too
+		await expect(page.getByRole('button', { name: 'Note tags' }).locator('.dot')).toHaveCount(2);
+		// and the row's tag pill
+		await expect(page.locator('[data-rail] [data-id="n"] .m .dot')).toHaveCount(2);
+	});
+
+	test('a row edge has a stripe per level', async ({ page }) => {
+		await seedNotes(page, [mk('n', ['c']), mk('top', ['a']), mk('none', [])]);
+		const row = (id: string) => page.locator(`[data-rail] [data-id="${id}"]`);
+		const stripes = row('n').locator('.edge > span');
+		await expect(stripes).toHaveCount(3);
+		for (const s of await stripes.all()) expect((await s.boundingBox())!.width).toBe(4);
+		const xs = await Promise.all((await stripes.all()).map(async (s) => (await box(s)).x));
+		expect(xs).toEqual([...xs].sort((p, q) => p - q));
+		await expect(row('top').locator('.edge > span')).toHaveCount(1);
+		await expect(row('none').locator('.edge')).toHaveCount(0);
+	});
+
+	test('the tag menu lists nested tags as a tree', async ({ page }) => {
+		await seedNotes(page, [mk('n', [])]);
+		const menu = await openMenu(page);
+		const opts = menu.getByRole('menuitemcheckbox');
+		await expect(opts).toHaveText([/a/, /b/, /c/]);
+		const xs = await Promise.all(
+			(await opts.all()).map(async (o) => (await box(o.locator('.tag'))).x)
+		);
+		expect(xs[1]).toBeGreaterThan(xs[0]);
+		expect(xs[2]).toBeGreaterThan(xs[1]);
+		await expect(menu.getByRole('menuitemradio')).toHaveText(/Stream/);
+	});
+
+	test('a new tag from the menu goes inside the highlighted tag', async ({ page }) => {
+		await seedNotes(page, [mk('n', [])]);
+		const menu = await openMenu(page);
+		const field = menu.getByRole('textbox', { name: 'New tag' });
+		await menu.getByRole('menuitemcheckbox', { name: 'b' }).hover();
+		await field.fill('inner');
+		await field.press('Enter');
+		const inner = menu.getByRole('menuitemcheckbox', { name: 'inner' });
+		await expect(inner.locator('.dot')).toHaveCount(2);
+		// nothing under the mouse: top level
+		await page.mouse.move(0, 0);
+		await field.fill('outer');
+		await field.press('Enter');
+		await expect(menu.getByRole('menuitemcheckbox', { name: 'outer' }).locator('.dot')).toHaveCount(
+			0
+		);
+	});
+});

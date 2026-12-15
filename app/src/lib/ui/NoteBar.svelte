@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
-	import { shownColor } from '../model/tree';
+	import TagPill from './TagPill.svelte';
 	import { ICON } from './icons';
 	import TagMenu from './TagMenu.svelte';
 	import NoteMenu from './NoteMenu.svelte';
@@ -69,9 +69,7 @@
 			{:else if place === 'trashed'}<span class="tag arch"
 					>Trash · {goneText(goneInDays(note, Date.now()))}</span
 				>{/if}
-			{#each pills as t (t.id)}<span class="tag" style:--c={shownColor(app.tags, t.id)}
-					>{t.name}</span
-				>{/each}
+			{#each pills as t (t.id)}<TagPill tag={t} />{/each}
 			{#if pills.length === 0}<span class="tag">Stream</span>{/if}
 		</span>
 		<span class="chev">&#9662;</span>

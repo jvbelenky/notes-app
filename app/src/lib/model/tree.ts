@@ -53,6 +53,18 @@ export function childrenOf(tags: Tag[], id: string | null): Tag[] {
 	return tags.filter((t) => parents.get(t.id) === id).sort(byOrder);
 }
 
+/** Every tag depth-first, each with its level, siblings by `order`. */
+export function walk(
+	tags: Tag[],
+	from: string | null = null,
+	depth = 0
+): { tag: Tag; depth: number }[] {
+	return childrenOf(tags, from).flatMap((tag) => [
+		{ tag, depth },
+		...walk(tags, tag.id, depth + 1)
+	]);
+}
+
 /** Outermost first, not including the tag itself. */
 export function ancestors(tags: Tag[], id: string): Tag[] {
 	const parents = resolvedParents(tags);

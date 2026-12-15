@@ -14,6 +14,7 @@ import {
 	resolvedParents,
 	shownColor,
 	takeOut,
+	walk,
 	withGroupFlags,
 	within
 } from './tree';
@@ -226,5 +227,17 @@ describe('shown color', () => {
 			expect(inTag(tags, n(['c']), 'x')).toBe(false);
 			expect(inTag(tags, n([]), 'a')).toBe(false);
 		});
+	});
+});
+
+describe('walk', () => {
+	test('lists tags depth-first with their level', () => {
+		const tags = [T('a', null), T('c', 'b'), T('b', 'a'), T('z', null, 1, { order: 1 })];
+		expect(walk(tags).map((x) => [x.tag.id, x.depth])).toEqual([
+			['a', 0],
+			['b', 1],
+			['c', 2],
+			['z', 0]
+		]);
 	});
 });

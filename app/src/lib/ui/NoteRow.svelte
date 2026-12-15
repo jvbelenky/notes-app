@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
-	import { shownColor } from '../model/tree';
+	import { ancestors, shownColor } from '../model/tree';
+	import TagPill from './TagPill.svelte';
 	import { ICON } from './icons';
 	import { goneText, leaveCurrent, openNote, toggleArchive } from './noteActions';
 	import { formatDate } from '../model/date';
@@ -31,6 +32,7 @@
 	const place = $derived(placeOf(note));
 	const gone = $derived(goneInDays(note, Date.now()));
 	const first = $derived(inBlob ? undefined : app.tags.find((t) => t.id === note.tags[0]));
+	const stripes = $derived(first ? [...ancestors(app.tags, first.id), first] : []);
 	const bubbles = $derived(
 		inBlob ? [] : note.tags.flatMap((id) => app.tags.filter((t) => t.id === id))
 	);
@@ -79,6 +81,11 @@
 	onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && openNote(app, note.id)}
 	ondblclick={(e) => !(e.target as HTMLElement).closest('input, .acts, .nacts') && onrename()}
 >
+	{#if stripes.length}
+		<span class="edge" aria-hidden="true">
+			{#each stripes as s (s.id)}<span style:background={shownColor(app.tags, s.id)}></span>{/each}
+		</span>
+	{/if}
 	{#if renaming}
 		<input
 			class="rename"
@@ -101,12 +108,7 @@
 	{/if}
 	<div class="m">
 		<span>{formatDate(note.editedAt, app.ui.dateFormat)}</span>
-		{#each bubbles as t (t.id)}
-			{@const p = t.parent ? app.tags.find((x) => x.id === t.parent) : undefined}
-			<span class="tag" style:--c={shownColor(app.tags, t.id)}>
-				{#if p}<span class="sub">{p.name} /</span>{/if}{t.name}
-			</span>
-		{/each}
+		{#each bubbles as t (t.id)}<TagPill tag={t} />{/each}
 		{#if place === 'trashed'}<span class="exp">{goneText(gone)}</span>{/if}
 	</div>
 	{#if now}
@@ -327,9 +329,19 @@
 		padding: 0 6px;
 		border-radius: 5px;
 	}
-	.m .sub {
-		opacity: 0.7;
-		font-weight: 500;
+	.edge {
+		position: absolute;
+		left: 0;
+		top: 0;
+		bottom: 0;
+		display: flex;
+		border-radius: 7px 0 0 7px;
+		overflow: hidden;
+		pointer-events: none;
+	}
+	.edge > span {
+		width: 4px;
+		flex: none;
 	}
 	.rename {
 		user-select: text;

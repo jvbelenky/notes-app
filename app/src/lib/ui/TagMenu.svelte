@@ -4,7 +4,8 @@
 	import { popover } from './popover';
 	import { leaveCurrent } from './noteActions';
 	import { nextColor, PALETTE } from '../model/tags';
-	import { childrenOf, shownColor } from '../model/tree';
+	import { walk } from '../model/tree';
+	import TagPill from './TagPill.svelte';
 	import { placeOf } from '../model/lifecycle';
 	import type { Note, Tag } from '../model/types';
 
@@ -18,6 +19,11 @@
 	const place = $derived(placeOf(note));
 	const hex = $derived(color.startsWith('#') ? color : '#8a90a0');
 
+	// the tag under the mouse, else the one with keyboard focus: new tags go inside it
+	let hover = $state<string | null>(null);
+	let focus = $state<string | null>(null);
+	const hot = $derived(hover ?? focus);
+
 	$effect(() => popover(menu, anchor, onclose));
 
 	function create() {
@@ -25,7 +31,7 @@
 		if (!v) return;
 		const t =
 			app.tags.find((x) => x.name.toLowerCase() === v.toLowerCase()) ??
-			app.addTag({ name: v, color });
+			app.addTag({ name: v, color, parent: hot });
 		if (!note.tags.includes(t.id)) app.toggleTag(note.id, t.id);
 		name = '';
 		picked = null;
@@ -43,11 +49,18 @@
 		class="opt"
 		role="menuitemcheckbox"
 		aria-checked={on}
-		style:--lvl={lvl}
-		onclick={() => app.toggleTag(note.id, t.id)}
+		style:--lvl={Math.min(lvl, 4)}
+		onmouseenter={() => (hover = t.id)}
+		onmouseleave={() => (hover = null)}
+		onfocus={() => (focus = t.id)}
+		onblur={() => (focus = null)}
+		onclick={() => {
+			app.toggleTag(note.id, t.id);
+			hover = null;
+		}}
 	>
 		<span class="check">{on ? '✓' : ''}</span>
-		<span class="tag" style:--c={shownColor(app.tags, t.id)}>{t.name}</span>
+		<TagPill tag={t} />
 	</button>
 {/snippet}
 
@@ -62,9 +75,8 @@
 		<span class="tag">Stream</span>
 	</button>
 	<div class="sep"></div>
-	{#each childrenOf(app.tags, null) as t (t.id)}
-		{@render opt(t, 0)}
-		{#each childrenOf(app.tags, t.id) as c (c.id)}{@render opt(c, 1)}{/each}
+	{#each walk(app.tags) as { tag, depth } (tag.id)}
+		{@render opt(tag, depth)}
 	{/each}
 	<input
 		type="text"

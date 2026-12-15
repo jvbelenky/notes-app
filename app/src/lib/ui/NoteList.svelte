@@ -9,7 +9,8 @@
 	import { byEdited, listNotes, search } from '../model/search';
 	import { isDue } from '../model/lifecycle';
 
-	import { childrenOf, shownColor, within } from '../model/tree';
+	import { childrenOf, walk, within } from '../model/tree';
+	import TagPill from './TagPill.svelte';
 	import type { Note, Tag } from '../model/types';
 
 	const STREAM: Tag = {
@@ -237,7 +238,7 @@
 		</div>
 		{#if filterName}
 			<div class="active-filter" data-filter>
-				<span class="tag" style:--c={shownColor(app.tags, filterName.id)}>{filterName.name}</span>
+				<TagPill tag={filterName} />
 				<button aria-label="Clear filter" onclick={() => (filterTag = null)}>&times;</button>
 			</div>
 		{/if}
@@ -251,19 +252,8 @@
 			>
 				{#each childrenOf(app.tags, null) as t (t.id)}
 					<div class="chip-line">
-						<button
-							class="tag chip"
-							style:--c={shownColor(app.tags, t.id)}
-							onclick={() => (filterTag = t.id)}>{t.name}</button
-						>
-						{#each childrenOf(app.tags, t.id) as c (c.id)}
-							<button
-								class="tag chip"
-								style:--c={shownColor(app.tags, c.id)}
-								onclick={() => (filterTag = c.id)}
-							>
-								<span class="sub">/</span>{c.name}
-							</button>
+						{#each [{ tag: t }, ...walk(app.tags, t.id)] as { tag: c } (c.id)}
+							<button class="chip" onclick={() => (filterTag = c.id)}><TagPill tag={c} /></button>
 						{/each}
 					</div>
 				{/each}
@@ -435,16 +425,17 @@
 	}
 	.chip {
 		border: 0;
-		height: 22px;
-		font-size: 11.5px;
+		padding: 0;
+		background: transparent;
+		border-radius: 6px;
 		cursor: pointer;
 	}
-	.chip:hover {
-		box-shadow: inset 0 0 0 1.5px var(--c);
+	.chip :global(.tag) {
+		height: 22px;
+		font-size: 11.5px;
 	}
-	.chip .sub {
-		opacity: 0.7;
-		font-weight: 500;
+	.chip:hover :global(.tag) {
+		box-shadow: inset 0 0 0 1.5px var(--c);
 	}
 	.list {
 		flex: 1;
