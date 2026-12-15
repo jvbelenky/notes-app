@@ -310,11 +310,57 @@ describe('nothing overlaps (R7, R8)', () => {
 		}
 	});
 
-	test('spotInside on a 30-child membrane stays quick', () => {
-		const tags = [T('m', null), ...kids(30)];
+	const drop = (tags: Tag[]) => {
 		const t0 = performance.now();
+		const s = spotInside(tags, 'm', { px: 0.9, py: 0 }, LEAF_R);
+		return { s, ms: performance.now() - t0 };
+	};
+
+	test('budget: 30 unplaced leaves, a drop takes < 200ms (budget 100)', () => {
+		const tags = [T('m', null), ...kids(30)];
+		drop(tags);
+		const { s, ms } = drop([...tags]);
+		expect(ms).toBeLessThan(200);
+		check(tags, s);
+	});
+
+	test('budget: 30 children, every third a membrane of 8, a drop takes < 500ms (budget 250)', () => {
+		const tags = [T('m', null)];
+		for (let i = 0; i < 30; i++) {
+			tags.push(T(`c${i}`, 'm', { order: i }));
+			if (i % 3 === 0)
+				for (let j = 0; j < 8; j++) tags.push(T(`c${i}_${j}`, `c${i}`, { order: j }));
+		}
+		drop(tags);
+		const { s, ms } = drop([...tags]);
+		expect(ms).toBeLessThan(500);
+		check(tags, s);
+	});
+
+	test('two stored children 0.001 apart: R stays within 3 x the bound, drops are quick and clear', () => {
+		const tags = [
+			T('m', null),
+			...kids(30, 'm', (i) => (i < 2 ? { px: 0.3 + i * 0.001, py: 0.1 } : {}))
+		];
+		const bound = 1.25 * Math.sqrt(30 * (LEAF_R + PAD) ** 2);
+		expect(radiusOf(tags, 'm')).toBeLessThanOrEqual(3 * bound);
 		spotInside(tags, 'm', { px: 0.9, py: 0 }, LEAF_R);
-		expect(performance.now() - t0).toBeLessThan(500);
+		const { s, ms } = drop([...tags]);
+		expect(ms).toBeLessThan(200);
+		const frozen = unplacedPlaces(tags, 'm');
+		const tags2 = [
+			...tags.map((t) => (frozen.has(t.id) ? { ...t, ...frozen.get(t.id)! } : t)),
+			T('new', 'm', { px: s.px, py: s.py, order: 99 })
+		];
+		const R = radiusOf(tags2, 'm');
+		expect(R).toBeLessThanOrEqual(3 * bound);
+		const n = placeChildren(tags2, 'm').get('new')!;
+		expect(n.px).toBeCloseTo(s.px, 9);
+		for (const [id, p] of placeChildren(tags2, 'm'))
+			if (id !== 'new' && id !== 'c0' && id !== 'c1')
+				expect(Math.hypot((p.px - n.px) * R, (p.py - n.py) * R)).toBeGreaterThanOrEqual(
+					LEAF_R * 2 + PAD - 1e-6
+				);
 	});
 
 	test('unplaced children never overlap, with PAD, for n = 1..30', () => {

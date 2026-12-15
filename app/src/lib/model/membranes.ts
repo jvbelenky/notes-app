@@ -133,12 +133,21 @@ function arrange(list: Tag[], rs: (id: string) => number, R: number, quit = fals
 		if (p) at.set(t.id, { ...p, r });
 	}
 	const placed = [...at.values()];
+	const ids = list.filter((t) => at.has(t.id));
+	const reach = 3 * sized(list.map((t) => rs(t.id)));
 	let ok = true;
 	for (let i = 0; i < placed.length; i++)
 		for (let j = i + 1; j < placed.length; j++) {
 			const d = Math.hypot(placed[i].x - placed[j].x, placed[i].y - placed[j].y);
-			// Stored positions that coincide are left alone; any other pair separates as R grows.
-			if (d >= 1e-6 * R && d < placed[i].r + placed[j].r + PAD) ok = false;
+			const need = placed[i].r + placed[j].r + PAD;
+			if (d >= need) continue;
+			// Stored pairs too close to ever clear within 3 x the content bound are tolerated
+			// (and exact coincidences); any other pair separates as R grows.
+			const apart = Math.hypot(
+				(ids[i].px as number) - (ids[j].px as number),
+				(ids[i].py as number) - (ids[j].py as number)
+			);
+			if (apart > 1e-9 && need / apart <= reach) ok = false;
 		}
 	if (quit && !ok) return { at, ok };
 	const loose = list
@@ -259,7 +268,10 @@ export function spotInside(
 			const withIt = [...list, { id: NEW, order: Infinity, ...spot } as Tag];
 			const R2 = solve(withIt, size);
 			const inside = Math.hypot(spot.px, spot.py) * R2 + r + PAD <= R2 + 1e-9;
-			if (inside && arrange(withIt, size, R2).ok) return spot;
+			const clear = arrange(withIt, size, R2).ok;
+			if (inside && clear) return spot;
+			// The set cannot settle at any radius: stop growing and keep the nearest clear spot.
+			if (!clear) return spot;
 			if (++tries >= 5) break;
 		}
 	}
