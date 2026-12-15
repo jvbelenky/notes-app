@@ -1,5 +1,12 @@
 import type { Point } from './canvasLayout';
-import { LEAF_R, membraneAt, placeChildren } from './membranes';
+import {
+	LEAF_R,
+	membraneAt,
+	placeChildren,
+	radiusOf,
+	spotInside,
+	unplacedPlaces
+} from './membranes';
 import { childrenOf } from './tree';
 import type { Tag } from './types';
 
@@ -144,3 +151,19 @@ export const shareOf = (p: Point, c: { cx: number; cy: number; r: number }) => (
 	px: (p.x - c.cx) / c.r,
 	py: (p.y - c.cy) / c.r
 });
+
+/**
+ * The places to store so `id` (already filed in `into`) sits at the free spot nearest `want`,
+ * with those of its siblings that had none, as the spot was found among them.
+ */
+export function settledPlaces(
+	tags: Tag[],
+	id: string,
+	into: string,
+	want: { px: number; py: number }
+): Map<string, { px: number; py: number }> {
+	const loose = tags.map((t) => (t.id === id ? { ...t, parent: null } : t));
+	const places = unplacedPlaces(loose, into);
+	places.set(id, spotInside(loose, into, want, radiusOf(tags, id)));
+	return places;
+}

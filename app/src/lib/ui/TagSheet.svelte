@@ -2,24 +2,50 @@
 	import { onDestroy } from 'svelte';
 	import { app } from '../state/app.svelte';
 	import { PALETTE } from '../model/tags';
-	import { childrenOf, shownColor } from '../model/tree';
+	import { settledPlaces, shareOf } from '../model/canvasView';
+	import { LEAF_R, spotInside, unplacedPlaces } from '../model/membranes';
+	import { canFile, childrenOf, parentOf, shownColor, walk, within } from '../model/tree';
 	import type { Tag } from '../model/types';
+	import Breadcrumb from './Breadcrumb.svelte';
+	import TagPill from './TagPill.svelte';
 	import { ICON } from './icons';
 
-	// The phone's tag editor: the same bubbles as triage, still. Tap one to edit it in a
-	// sheet; drag a tag into a group's bubble to file it, or into open space to unfile it.
+	// The phone's tag editor: bubbles inside bubbles, still, one level at a time (`level` is the
+	// tag zoomed into, null for all tags). Tap a bubble with tags inside to zoom into it, any
+	// other to edit it in a sheet; long-press any bubble for its sheet. Drag a bubble into
+	// another to file it there, or into open space to file it at the level in view. A tap
+	// outside the bubble in view steps out.
+
+	const HOLD = 500;
+	const SLOP = 8;
 
 	let cloud = $state<HTMLDivElement>();
+	let level = $state<string | null>(null);
 	let selId = $state<string | null>(null);
 	let draft = $state('');
 	let drag = $state<{ id: string; x: number; y: number; hot: string | null } | null>(null);
 	let fresh: string | null = null;
-	let dragged = false;
+	let stopPress = () => {};
 
-	const tops = $derived(childrenOf(app.tags, null));
 	const tagOf = (id: string) => app.tags.find((t) => t.id === id);
+	/** The level in view; one that is gone (deleted, undone) falls back to all tags. */
+	const lv = $derived(level !== null && app.tags.some((t) => t.id === level) ? level : null);
+	const shown = $derived(childrenOf(app.tags, lv));
 	const cur = $derived(selId ? tagOf(selId) : undefined);
-	const groups = $derived(app.tags.filter((g) => g.group && g.id !== selId));
+	const curParent = $derived(cur ? parentOf(app.tags, cur.id) : null);
+	/** Where the tag in the sheet could go: every tag but itself and what is inside it. */
+	const places = $derived.by(() => {
+		if (!cur) return [];
+		const own = within(app.tags, cur.id);
+		return walk(app.tags)
+			.map((w) => w.tag)
+			.filter((t) => !own.has(t.id));
+	});
+
+	function go(next: string | null) {
+		level = next;
+		cloud?.scrollTo(0, 0);
+	}
 
 	function open(id: string) {
 		commit();
@@ -27,16 +53,23 @@
 		draft = tagOf(id)?.name ?? '';
 	}
 
-	function create(group: boolean) {
+	/** A new unnamed tag at the level in view. */
+	function create() {
 		commit();
-		const t = app.addTag({ name: '', group });
-		fresh = t.id;
-		selId = t.id;
+		const inside = lv;
+		let id = '';
+		if (inside === null) id = app.addTag({ name: '' }).id;
+		else {
+			const spot = spotInside(app.tags, inside, { px: 0, py: 0 }, LEAF_R);
+			const siblings = unplacedPlaces(app.tags, inside);
+			app.editTags(null, () => {
+				app.placeInside(siblings);
+				id = app.addTag({ name: '', parent: inside, ...spot }).id;
+			});
+		}
+		fresh = id;
+		selId = id;
 		draft = '';
-	}
-
-	export function newGroup() {
-		create(true);
 	}
 
 	/** Closing the sheet keeps the name; a brand-new tag left without one is taken back. */
@@ -54,16 +87,21 @@
 		fresh = null;
 	}
 
-	onDestroy(commit);
+	onDestroy(() => {
+		stopPress();
+		commit();
+	});
 
 	function recolor(id: string, c: string) {
 		app.editTags('Recolored', () => app.recolorTag(id, c));
 	}
 
-	function file(id: string, gid: string | null) {
-		if ((tagOf(id)?.parent ?? null) === gid) return;
-		const text = gid ? 'Filed under ' + (tagOf(gid)?.name ?? '') : 'Out of its group';
-		app.editTags(text, () => app.fileTag(id, gid));
+	const movedText = (into: string | null) =>
+		into === null ? 'Moved out' : 'Moved to ' + (tagOf(into)?.name ?? '');
+
+	function file(id: string, into: string | null) {
+		if (parentOf(app.tags, id) === into || !canFile(app.tags, id, into)) return;
+		app.editTags(movedText(into), () => app.fileTag(id, into));
 	}
 
 	function remove(id: string) {
@@ -72,43 +110,121 @@
 		app.deleteTags([id]);
 	}
 
-	function click(e: MouseEvent) {
-		if (dragged) return;
-		const id = (e.target as HTMLElement).closest<HTMLElement>('[data-tp]')?.dataset.tp;
-		if (id === '@new') create(false);
-		else if (!id || id === selId) commit();
-		else open(id);
+	/** A tap: a bubble with tags inside zooms in, any other opens its sheet; outside the bubble in view steps out. */
+	function tap(target: HTMLElement) {
+		const id = target.closest<HTMLElement>('[data-tp]')?.dataset.tp;
+		if (id === '@new') create();
+		else if (id && childrenOf(app.tags, id).length) {
+			commit();
+			go(id);
+		} else if (id && id !== selId) open(id);
+		else {
+			commit();
+			if (!id && lv !== null && !target.closest('[data-here]')) go(parentOf(app.tags, lv));
+		}
 	}
 
-	const groupUnder = (x: number, y: number) =>
-		[...cloud!.querySelectorAll<HTMLElement>('.bub.grp')].find((g) => {
-			const r = g.getBoundingClientRect();
-			return x > r.left - 8 && x < r.right + 8 && y > r.top - 8 && y < r.bottom + 8;
-		})?.dataset.tp ?? null;
+	// taps are read from the pointer (a touch's click can be lost); a click without one is a key
+	const click = (e: MouseEvent) => e.detail === 0 && tap(e.target as HTMLElement);
 
-	// groups stay put; tags travel
-	function down(e: PointerEvent) {
-		dragged = false;
-		const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tp]');
-		const t = b && tagOf(b.dataset.tp!);
-		if (!t || t.group) return;
-		const move = (m: PointerEvent) => {
-			if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 8) return;
-			drag = { id: t.id, x: m.clientX, y: m.clientY, hot: groupUnder(m.clientX, m.clientY) };
+	const bubbleEl = (id: string) =>
+		cloud?.querySelector<HTMLElement>(`.bub[data-tp="${CSS.escape(id)}"]`) ?? null;
+
+	/** The innermost bubble under (x, y), never the dragged one or one inside it; else the level. */
+	function targetAt(x: number, y: number, id: string): string | null {
+		const held = bubbleEl(id);
+		let best: string | null = lv;
+		let deepest = -1;
+		for (const el of cloud?.querySelectorAll<HTMLElement>('.bub[data-tp]:not(.new)') ?? []) {
+			if (held?.contains(el)) continue;
+			const r = el.getBoundingClientRect();
+			if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+			let depth = 0;
+			for (let p = el.parentElement?.closest('.bub'); p; p = p.parentElement?.closest('.bub'))
+				depth++;
+			if (depth > deepest) {
+				deepest = depth;
+				best = el.dataset.tp!;
+			}
+		}
+		return best;
+	}
+
+	/** Where (x, y) sits in a bubble as drawn, as a share of its radius. */
+	function shareIn(el: Element | null | undefined, x: number, y: number) {
+		if (!el) return { px: 0, py: 0 };
+		const r = el.getBoundingClientRect();
+		const c = {
+			cx: r.left + r.width / 2,
+			cy: r.top + r.height / 2,
+			r: Math.max(r.width, r.height) / 2
 		};
-		const up = (u: PointerEvent) => {
-			removeEventListener('pointermove', move);
-			removeEventListener('pointerup', up);
-			removeEventListener('pointercancel', up);
+		return c.r > 0 ? shareOf({ x, y }, c) : { px: 0, py: 0 };
+	}
+
+	/** Files the tag in what is under (x, y), or at the level in view, at the spot nearest the drop. */
+	function drop(id: string, x: number, y: number) {
+		const into = targetAt(x, y, id);
+		const el =
+			into === null ? null : into === lv ? cloud?.querySelector('[data-here]') : bubbleEl(into);
+		const want = shareIn(el, x, y);
+		const settle = () => {
+			if (into !== null) app.placeInside(settledPlaces(app.tags, id, into, want));
+		};
+		if (parentOf(app.tags, id) === into) app.editTags(null, settle);
+		else if (canFile(app.tags, id, into))
+			app.editTags(movedText(into), () => {
+				app.fileTag(id, into);
+				settle();
+			});
+	}
+
+	/**
+	 * A press: let go at once it taps; on a bubble, held still it opens the sheet, and moved
+	 * first it drags the bubble.
+	 */
+	function down(e: PointerEvent) {
+		stopPress();
+		// no mouse events follow, so nothing tapped takes the focus from a new tag's name
+		e.preventDefault();
+		const target = e.target as HTMLElement;
+		const hit = target.closest<HTMLElement>('.bub[data-tp]')?.dataset.tp;
+		const id = hit && hit !== '@new' && tagOf(hit) ? hit : null;
+		let held = false;
+		let moved = false;
+		const timer = id
+			? setTimeout(() => {
+					held = true;
+					open(id);
+				}, HOLD)
+			: undefined;
+		const move = (m: PointerEvent) => {
+			if (held || (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < SLOP))
+				return;
+			moved = true;
+			clearTimeout(timer);
+			if (!id) return;
+			const into = targetAt(m.clientX, m.clientY, id);
+			drag = { id, x: m.clientX, y: m.clientY, hot: into === lv ? null : into };
+		};
+		const end = (u: PointerEvent) => {
+			stopPress();
 			const d = drag;
 			drag = null;
-			if (!d) return;
-			dragged = true;
-			if (u.type === 'pointerup') file(t.id, d.hot);
+			if (u.type !== 'pointerup' || held) return;
+			if (d) drop(d.id, u.clientX, u.clientY);
+			else if (!moved) tap(target);
+		};
+		stopPress = () => {
+			clearTimeout(timer);
+			removeEventListener('pointermove', move);
+			removeEventListener('pointerup', end);
+			removeEventListener('pointercancel', end);
+			stopPress = () => {};
 		};
 		addEventListener('pointermove', move);
-		addEventListener('pointerup', up);
-		addEventListener('pointercancel', up);
+		addEventListener('pointerup', end);
+		addEventListener('pointercancel', end);
 	}
 
 	function focusIfNew(el: HTMLInputElement, id: string) {
@@ -122,11 +238,14 @@
 {/snippet}
 
 {#snippet bubble(t: Tag, kid: boolean)}
-	{#if t.group}
+	{@const kids = childrenOf(app.tags, t.id)}
+	{#if kids.length}
 		<div
 			class="bub grp still"
+			class:kid
 			class:sel={selId === t.id}
 			class:hot={drag?.hot === t.id}
+			class:lifted={drag?.id === t.id}
 			data-tp={t.id}
 			role="button"
 			tabindex="0"
@@ -134,7 +253,7 @@
 		>
 			<span class="gname">{@render label(t)}</span>
 			<div class="kids">
-				{#each childrenOf(app.tags, t.id) as k (k.id)}{@render bubble(k, true)}{/each}
+				{#each kids as k (k.id)}{@render bubble(k, true)}{/each}
 			</div>
 		</div>
 	{:else}
@@ -142,6 +261,7 @@
 			class="bub still"
 			class:kid
 			class:sel={selId === t.id}
+			class:hot={drag?.hot === t.id}
 			class:lifted={drag?.id === t.id}
 			data-tp={t.id}
 			style:--c={shownColor(app.tags, t.id)}
@@ -151,7 +271,22 @@
 	{/if}
 {/snippet}
 
+{#snippet plus()}
+	<button class="bub new still" data-tp="@new">{@html ICON.plus}<span>Tag</span></button>
+{/snippet}
+
 <div class="tp" data-tagsheet>
+	{#if lv !== null}
+		<div class="tp-crumbs">
+			<Breadcrumb
+				level={lv}
+				onpick={(id) => {
+					commit();
+					go(id);
+				}}
+			/>
+		</div>
+	{/if}
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
 		class="tp-cloud"
@@ -160,8 +295,15 @@
 		onpointerdown={down}
 		oncontextmenu={(e) => e.preventDefault()}
 	>
-		{#each tops as t (t.id)}{@render bubble(t, false)}{/each}
-		<button class="bub new still" data-tp="@new">{@html ICON.plus}<span>Tag</span></button>
+		{#if lv === null}
+			{#each shown as t (t.id)}{@render bubble(t, false)}{/each}
+			{@render plus()}
+		{:else}
+			<div class="tp-here" data-here style:--c={shownColor(app.tags, lv)}>
+				{#each shown as t (t.id)}{@render bubble(t, false)}{/each}
+				{@render plus()}
+			</div>
+		{/if}
 	</div>
 	{#if cur}
 		{#key cur.id}
@@ -169,7 +311,7 @@
 				<input
 					class="tp-name"
 					aria-label="Name"
-					placeholder={cur.group ? 'Group name' : 'Tag name'}
+					placeholder="Tag name"
 					autocomplete="off"
 					enterkeyhint="done"
 					bind:value={draft}
@@ -191,19 +333,20 @@
 						></button>
 					{/each}
 				</div>
-				{#if !cur.group && groups.length}
+				{#if places.length}
 					<div class="tp-row">
-						<span class="lbl">In group</span>
+						<span class="lbl">Inside</span>
 						<div class="tp-chips">
-							<button class="tag" aria-pressed={!cur.parent} onclick={() => file(cur.id, null)}
-								>None</button
+							<button
+								class="tag top"
+								aria-pressed={curParent === null}
+								onclick={() => file(cur.id, null)}>Top</button
 							>
-							{#each groups as g (g.id)}
+							{#each places as g (g.id)}
 								<button
-									class="tag"
-									style:--c={shownColor(app.tags, g.id)}
-									aria-pressed={cur.parent === g.id}
-									onclick={() => file(cur.id, g.id)}>{g.name || 'Unnamed'}</button
+									class="chip"
+									aria-pressed={curParent === g.id}
+									onclick={() => file(cur.id, g.id)}><TagPill tag={g} /></button
 								>
 							{/each}
 						</div>
@@ -239,6 +382,9 @@
 		display: flex;
 		flex-direction: column;
 	}
+	.tp-crumbs {
+		padding: 8px 10px 0;
+	}
 	.tp-cloud {
 		flex: 1;
 		min-height: 0;
@@ -250,6 +396,20 @@
 		align-content: flex-start;
 		gap: 14px 10px;
 		padding: 18px 14px 24px;
+	}
+	.tp-here {
+		--c: var(--t-gray);
+		flex: 0 0 100%;
+		box-sizing: border-box;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		align-items: center;
+		gap: 14px 10px;
+		padding: 22px 12px;
+		border-radius: 34px;
+		background: color-mix(in srgb, var(--c) 7%, var(--bg));
+		border: 2px solid color-mix(in srgb, var(--c) 30%, var(--line));
 	}
 	.bub {
 		--c: var(--t-gray);
@@ -271,7 +431,7 @@
 		-webkit-user-select: none;
 		user-select: none;
 	}
-	.bub:not(.grp):not(.new) {
+	.bub:not(.new) {
 		touch-action: none;
 	}
 	.bub :global(svg.i) {
@@ -386,14 +546,22 @@
 		flex-wrap: wrap;
 		gap: 8px;
 	}
-	.tp-chips .tag {
+	.tp-chips .chip {
+		border: 0;
+		padding: 0;
+		background: none;
+		border-radius: 999px;
+	}
+	.tp-chips .top,
+	.tp-chips .chip :global(.tag) {
 		height: 36px;
 		padding: 0 14px;
 		font-size: 14px;
 		border: 0;
 		border-radius: 999px;
 	}
-	.tp-chips .tag[aria-pressed='true'] {
+	.tp-chips .top[aria-pressed='true'],
+	.tp-chips .chip[aria-pressed='true'] :global(.tag) {
 		box-shadow: inset 0 0 0 2px var(--c, var(--fg));
 		font-weight: 700;
 	}

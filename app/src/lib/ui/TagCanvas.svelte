@@ -3,8 +3,16 @@
 	import { app } from '../state/app.svelte';
 	import { pushKeyLayer } from '../keys';
 	import { freeSpot, type Point, type Rect } from '../model/canvasLayout';
-	import { drawn, dropTarget, RIM_STEP, shareOf, zoomFrame, type Drawn } from '../model/canvasView';
-	import { LEAF_R, radii, radiusOf, spotInside, unplacedPlaces } from '../model/membranes';
+	import {
+		drawn,
+		dropTarget,
+		RIM_STEP,
+		settledPlaces,
+		shareOf,
+		zoomFrame,
+		type Drawn
+	} from '../model/canvasView';
+	import { LEAF_R, radii, spotInside, unplacedPlaces } from '../model/membranes';
 	import { ancestors, canFile, childrenOf, parentOf, shownColor } from '../model/tree';
 	import type { Tag } from '../model/types';
 	import Breadcrumb from './Breadcrumb.svelte';
@@ -194,10 +202,7 @@
 	 * of its siblings that had none, as the spot was found among them.
 	 */
 	function settle(id: string, into: string, want: { px: number; py: number }) {
-		const loose = app.tags.map((t) => (t.id === id ? { ...t, parent: null } : t));
-		const places = unplacedPlaces(loose, into);
-		places.set(id, spotInside(loose, into, want, radiusOf(app.tags, id)));
-		app.placeInside(places);
+		app.placeInside(settledPlaces(app.tags, id, into, want));
 	}
 
 	/** The tags become a new tag around them at this level, named on the spot. */

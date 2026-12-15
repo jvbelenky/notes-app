@@ -54,18 +54,20 @@ export async function longPress(page: Page, sel: string, ms: number): Promise<vo
 }
 
 /**
- * Long-presses `from` (a selector or point), then carries the finger through each
- * of `to` in turn (`steps` moves per leg) and lifts it. `hold` waits at the end of a leg.
+ * Long-presses `from` (a selector or point) for `wait` ms (0: moves at once), then carries
+ * the finger through each of `to` in turn (`steps` moves per leg) and lifts it. `hold`
+ * waits at the end of a leg.
  */
 export async function touchDrag(
 	page: Page,
 	from: string | Point,
 	to: (string | Point | { hold: number })[],
-	steps = 10
+	steps = 10,
+	wait = 520
 ): Promise<void> {
 	let at = typeof from === 'string' ? await centerOf(page, from) : from;
 	await touch(page, 'touchStart', at);
-	await page.waitForTimeout(520);
+	if (wait) await page.waitForTimeout(wait);
 	for (const leg of to) {
 		if (typeof leg !== 'string' && 'hold' in leg) {
 			await page.waitForTimeout(leg.hold);

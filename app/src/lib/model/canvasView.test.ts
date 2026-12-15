@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { drawn, dropTarget, MAX_SCALE, RIM_STEP, shareOf, zoomFrame } from './canvasView';
-import { LEAF_R, radii } from './membranes';
+import {
+	drawn,
+	dropTarget,
+	MAX_SCALE,
+	RIM_STEP,
+	settledPlaces,
+	shareOf,
+	zoomFrame
+} from './canvasView';
+import { LEAF_R, placeChildren, radii, unplacedPlaces } from './membranes';
+import { fileTag } from './tree';
 import type { Tag } from './types';
 
 const tag = (id: string, over: Partial<Tag> = {}): Tag => ({
@@ -141,5 +150,33 @@ describe('dropTarget outside the zoomed membrane', () => {
 describe('shareOf', () => {
 	it('is the point relative to a circle, as a share of its radius', () => {
 		expect(shareOf({ x: 150, y: 100 }, { cx: 100, cy: 100, r: 100 })).toEqual({ px: 0.5, py: 0 });
+	});
+});
+
+describe('settledPlaces', () => {
+	const LOOSE = [
+		tag('m', { x: 0, y: 0 }),
+		tag('a', { parent: 'm' }),
+		tag('b', { parent: 'm', order: 1 }),
+		tag('c', { order: 1 })
+	];
+
+	it('a spot for the tag near the wish, with the places of siblings that had none', () => {
+		const filed = fileTag(LOOSE, 'c', 'm');
+		const places = settledPlaces(filed, 'c', 'm', { px: 0.9, py: 0 });
+		expect([...places.keys()].sort()).toEqual(['a', 'b', 'c']);
+		const kept = filed.map((t) => ({ ...t, ...places.get(t.id) }));
+		expect(unplacedPlaces(kept, 'm').size).toBe(0);
+		const at = placeChildren(kept, 'm');
+		for (const id of ['a', 'b', 'c']) {
+			expect(at.get(id)!.px).toBeCloseTo(places.get(id)!.px, 9);
+			expect(at.get(id)!.py).toBeCloseTo(places.get(id)!.py, 9);
+		}
+	});
+
+	it('a tag already inside is found a spot among the others as if new', () => {
+		const places = settledPlaces(LOOSE, 'a', 'm', { px: -0.5, py: 0 });
+		expect([...places.keys()].sort()).toEqual(['a', 'b']);
+		expect(places.get('a')!.px).toBeLessThan(0);
 	});
 });

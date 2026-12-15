@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { touchDrag } from './touch';
+import { longPress, touchDrag } from './touch';
 
 type Seed = Record<string, unknown>;
 
@@ -469,8 +469,9 @@ test.describe('tag editor (phone)', () => {
 	test.beforeEach(async ({ page }, info) => {
 		test.skip(info.project.name !== 'phone');
 		await openTags(page, [
-			tag('illuminate', { group: true, color: 'purple' }),
+			tag('illuminate', { color: 'purple' }),
 			tag('sub', { parent: 'illuminate', color: 'purple' }),
+			tag('deep', { parent: 'sub', color: 'purple' }),
 			tag('guv-calcs', { color: 'orange', order: 1 }),
 			tag('lab', { color: 'green', order: 2 })
 		]);
@@ -479,6 +480,12 @@ test.describe('tag editor (phone)', () => {
 
 	const bub = (page: Page, id: string) => page.locator(`[data-tp="${id}"]`);
 	const sheet = (page: Page) => page.locator('[data-sheet]');
+	const crumbs = (page: Page) => page.locator('nav[aria-label="Breadcrumb"]');
+	/** Drags at once (a hold would open the sheet); Chrome drops a tap that follows a drag too closely. */
+	const drag = async (page: Page, from: string, to: (string | { x: number; y: number })[]) => {
+		await touchDrag(page, from, to, 10, 0);
+		await page.waitForTimeout(400);
+	};
 
 	test('bubbles hold still', async ({ page }) => {
 		const anims = await page
@@ -488,7 +495,11 @@ test.describe('tag editor (phone)', () => {
 		for (const a of anims) expect(a).toBe('none');
 	});
 
-	test('tap a tag for its sheet, and file it from the In group chips', async ({ page }) => {
+	test('bubbles nest to any depth', async ({ page }) => {
+		await expect(bub(page, 'illuminate').locator('[data-tp="sub"] [data-tp="deep"]')).toBeVisible();
+	});
+
+	test('tap a tag for its sheet, and file it from the Inside chips', async ({ page }) => {
 		await bub(page, 'guv-calcs').tap();
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('guv-calcs');
 		const dots = sheet(page).locator('.tp-sw button');
@@ -505,7 +516,7 @@ test.describe('tag editor (phone)', () => {
 				return Math.round(sb.y + sb.height - tb.y);
 			})
 			.toBe(0);
-		await expect(sheet(page).getByText('In group')).toBeVisible();
+		await expect(sheet(page).getByText('Inside')).toBeVisible();
 		await sheet(page).getByRole('button', { name: 'illuminate' }).tap();
 		await expect(bub(page, 'illuminate').locator('[data-tp="guv-calcs"]')).toBeVisible();
 		await expect(page.locator('.toast')).toContainText('illuminate');
@@ -524,15 +535,118 @@ test.describe('tag editor (phone)', () => {
 		await expect(bub(page, 'lab')).toHaveText('bench');
 	});
 
-	test('drag a tag into a group bubble files it; into open space takes it out', async ({
-		page
-	}) => {
-		await touchDrag(page, '[data-tp="lab"]', ['[data-tp="illuminate"] .gname']);
-		await expect(bub(page, 'illuminate').locator('[data-tp="lab"]')).toBeVisible();
+	test('Inside chips leave out the tag and its descendants', async ({ page }) => {
+		const chips = sheet(page).locator('.tp-chips button');
+		const pressed = sheet(page).locator('.tp-chips button[aria-pressed="true"]');
+		await longPress(page, '[data-tp="illuminate"] > .gname', 700);
+		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('illuminate');
+		await expect(chips).toHaveText(['Top', 'guv-calcs', 'lab']);
+		await expect(pressed).toHaveText('Top');
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+
+		await longPress(page, '[data-tp="sub"] > .gname', 700);
+		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('sub');
+		await expect(chips).toHaveText(['Top', 'illuminate', 'guv-calcs', 'lab']);
+		await expect(pressed).toHaveText('illuminate');
+		await sheet(page).getByRole('button', { name: 'Top' }).tap();
+		await expect(bub(page, 'illuminate').locator('[data-tp="sub"]')).toHaveCount(0);
+		await expect(bub(page, 'sub').locator('[data-tp="deep"]')).toBeVisible();
+		await expect(pressed).toHaveText('Top');
+	});
+
+	test('tap zooms into a bubble with tags inside', async ({ page }) => {
+		await expect(crumbs(page)).toHaveCount(0);
+		await page.locator('[data-tp="illuminate"] > .gname').tap();
+		await expect(sheet(page)).toHaveCount(0);
+		await expect(crumbs(page).locator('.here')).toHaveText('illuminate');
+		await expect(bub(page, 'guv-calcs')).toHaveCount(0);
+		await expect(bub(page, 'sub').locator('[data-tp="deep"]')).toBeVisible();
+		await page.locator('[data-tp="sub"] > .gname').tap();
+		await expect(crumbs(page).locator('.here')).toHaveText('sub');
+		await expect(bub(page, 'deep')).toBeVisible();
+		await expect(bub(page, 'sub')).toHaveCount(0);
+		// a leaf still opens its sheet on tap
+		await bub(page, 'deep').tap();
+		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('deep');
+		await expect(crumbs(page).locator('.here')).toHaveText('sub');
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await crumbs(page).getByRole('button', { name: 'All tags' }).tap();
+		await expect(crumbs(page)).toHaveCount(0);
+		await expect(bub(page, 'guv-calcs')).toBeVisible();
+	});
+
+	test('long-press opens the sheet', async ({ page }) => {
+		await longPress(page, '[data-tp="illuminate"] > .gname', 700);
+		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('illuminate');
+		await expect(crumbs(page)).toHaveCount(0);
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await longPress(page, '[data-tp="lab"]', 700);
+		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('lab');
+	});
+
+	test('tap outside steps out', async ({ page }) => {
+		await page.locator('[data-tp="illuminate"] > .gname').tap();
+		await page.locator('[data-tp="sub"] > .gname').tap();
+		await expect(crumbs(page).locator('.here')).toHaveText('sub');
+		const here = await box(page.locator('[data-here]'));
 		const tb = await box(page.locator('[data-tabbar]'));
-		await touchDrag(page, '[data-tp="lab"]', [{ x: 195, y: tb.y - 60 }]);
+		const below = { x: 195, y: (here.y + here.height + tb.y) / 2 };
+		expect(below.y).toBeGreaterThan(here.y + here.height + 10);
+		await page.touchscreen.tap(below.x, below.y);
+		await expect(crumbs(page).locator('.here')).toHaveText('illuminate');
+		// a tap inside the bubble in view does not
+		const inside = await box(page.locator('[data-here]'));
+		await page.touchscreen.tap(inside.x + 12, inside.y + inside.height - 12);
+		await expect(crumbs(page).locator('.here')).toHaveText('illuminate');
+		await page.touchscreen.tap(below.x, below.y);
+		await expect(crumbs(page)).toHaveCount(0);
+		await expect(bub(page, 'guv-calcs')).toBeVisible();
+	});
+
+	test('dragging a bubble into its own child does nothing', async ({ page }) => {
+		await drag(page, '[data-tp="illuminate"] > .gname', ['[data-tp="deep"]']);
+		await drag(page, '[data-tp="illuminate"] > .gname', ['[data-tp="sub"] > .gname']);
+		await expect(bub(page, 'illuminate').locator('[data-tp="sub"] [data-tp="deep"]')).toBeVisible();
+		await expect(page.locator('.tp-cloud > [data-tp="illuminate"]')).toBeVisible();
+		await expect(page.locator('.toast')).toHaveCount(0);
+		await expect(page.locator('.bar').getByRole('button', { name: 'Undo' })).toBeDisabled();
+	});
+
+	test('drag a tag into a bubble files it; into open space takes it out', async ({ page }) => {
+		await drag(page, '[data-tp="lab"]', ['[data-tp="illuminate"] > .gname']);
+		await expect(bub(page, 'illuminate').locator('[data-tp="lab"]')).toBeVisible();
+		await expect(sheet(page)).toHaveCount(0);
+		const tb = await box(page.locator('[data-tabbar]'));
+		await drag(page, '[data-tp="lab"]', [{ x: 195, y: tb.y - 60 }]);
 		await expect(bub(page, 'illuminate').locator('[data-tp="lab"]')).toHaveCount(0);
 		await expect(bub(page, 'lab')).toBeVisible();
+		// into a leaf, which then holds it
+		await drag(page, '[data-tp="lab"]', ['[data-tp="guv-calcs"]']);
+		await expect(bub(page, 'guv-calcs').locator('[data-tp="lab"]')).toBeVisible();
+	});
+
+	test('zoomed, a drag into open space files it at the level in view', async ({ page }) => {
+		await drag(page, '[data-tp="lab"]', ['[data-tp="deep"]']);
+		await expect(bub(page, 'deep').locator('[data-tp="lab"]')).toBeVisible();
+		await page.locator('[data-tp="illuminate"] > .gname').tap();
+		const here = await box(page.locator('[data-here]'));
+		await drag(page, '[data-tp="lab"]', [{ x: here.x + 14, y: here.y + here.height - 14 }]);
+		await expect(bub(page, 'deep').locator('[data-tp="lab"]')).toHaveCount(0);
+		await expect(page.locator('[data-here] > [data-tp="lab"]')).toBeVisible();
+		await crumbs(page).getByRole('button', { name: 'All tags' }).tap();
+		await expect(bub(page, 'illuminate').locator('[data-tp="lab"]')).toBeVisible();
+	});
+
+	test('+ Tag while zoomed goes inside', async ({ page }) => {
+		await page.locator('[data-tp="illuminate"] > .gname').tap();
+		await bub(page, '@new').tap();
+		const name = sheet(page).getByRole('textbox', { name: 'Name' });
+		await expect(name).toBeFocused();
+		await name.fill('fresh');
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await expect(page.locator('[data-here] > .bub', { hasText: 'fresh' })).toBeVisible();
+		await crumbs(page).getByRole('button', { name: 'All tags' }).tap();
+		await expect(bub(page, 'illuminate').locator('.bub', { hasText: 'fresh' })).toBeVisible();
 	});
 
 	test('+ Tag left unnamed disappears on Done', async ({ page }) => {
@@ -557,13 +671,8 @@ test.describe('tag editor (phone)', () => {
 		await expect(page.locator('.bar').getByRole('button', { name: 'Redo' })).toBeDisabled();
 	});
 
-	test('+ Group makes a tag named in the sheet, a group once it holds one', async ({ page }) => {
-		await page.locator('.bar').getByRole('button', { name: '+ Group' }).tap();
-		const name = sheet(page).getByRole('textbox', { name: 'Name' });
-		await expect(name).toBeFocused();
-		await name.fill('Home');
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
-		await expect(page.locator('.bub', { hasText: 'Home' })).toBeVisible();
+	test('there is no + Group on the phone', async ({ page }) => {
+		await expect(page.locator('.bar').getByRole('button', { name: '+ Group' })).toHaveCount(0);
 	});
 });
 
