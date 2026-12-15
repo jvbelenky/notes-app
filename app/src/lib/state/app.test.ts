@@ -398,6 +398,22 @@ describe('AppState', () => {
 		expect(app.tags).toEqual([]);
 	});
 
+	it('placeInside stores places inside a membrane, one step with filing', async () => {
+		const app = await setup();
+		const g = app.addTag({ name: 'g' });
+		const a = app.addTag({ name: 'a', parent: g.id });
+		const b = app.addTag({ name: 'b' });
+		app.editTags(null, () => {
+			app.fileTag(b.id, g.id, { px: 0.5, py: 0 });
+			app.placeInside(new Map([[a.id, { px: -0.5, py: 0.25 }]]));
+		});
+		expect(app.tags.find((t) => t.id === a.id)).toMatchObject({ px: -0.5, py: 0.25 });
+		expect(app.tags.find((t) => t.id === b.id)).toMatchObject({ parent: g.id, px: 0.5, py: 0 });
+		app.undo();
+		expect(app.tags.find((t) => t.id === a.id)?.px ?? null).toBeNull();
+		expect(app.tags.find((t) => t.id === b.id)?.parent).toBeNull();
+	});
+
 	it('naming a tag just made is part of making it', async () => {
 		const app = await setup();
 		const t = app.addTag({ name: '' });

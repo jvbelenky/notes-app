@@ -1,23 +1,25 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { PALETTE } from '../model/tags';
-	import { childrenOf } from '../model/tree';
 
 	let {
 		ids,
 		canvas,
 		tick,
+		inside,
 		onrename,
 		ongroup,
-		onungroup,
+		ontakeout,
 		ondelete
 	}: {
 		ids: string[];
 		canvas: HTMLElement;
 		tick: number;
+		/** Zoomed into a membrane, so there is somewhere to take tags out to. */
+		inside: boolean;
 		onrename: (id: string) => void;
 		ongroup: (ids: string[]) => void;
-		onungroup: (id: string) => void;
+		ontakeout: (ids: string[]) => void;
 		ondelete: (ids: string[]) => void;
 	} = $props();
 
@@ -25,10 +27,6 @@
 	let pos = $state({ left: 0, top: -9999 });
 
 	const one = $derived(ids.length === 1 ? app.tags.find((t) => t.id === ids[0]) : undefined);
-	const loose = $derived(ids.filter((id) => !app.tags.find((t) => t.id === id)?.group));
-	const canUngroup = $derived(
-		!!one && (one.parent !== null || (one.group && childrenOf(app.tags, one.id).length > 0))
-	);
 	const hex = $derived(one?.color.startsWith('#') ? one.color : '#8a90a0');
 
 	// floats just under the selection, or above it when there is no room below
@@ -75,13 +73,11 @@
 			</label>
 		</div>
 		<button class="tool" onclick={() => onrename(one.id)}>Rename</button>
-		{#if canUngroup}<button class="tool" onclick={() => onungroup(one.id)}>Ungroup</button>{/if}
-		<button class="tool" onclick={() => ondelete([one.id])}>Delete</button>
 	{:else}
-		{#if loose.length > 1}<button class="tool" onclick={() => ongroup(loose)}>Group them</button
-			>{/if}
-		<button class="tool" onclick={() => ondelete(ids)}>Delete</button>
+		<button class="tool" onclick={() => ongroup(ids)}>Group them</button>
 	{/if}
+	{#if inside}<button class="tool" onclick={() => ontakeout(ids)}>Take out</button>{/if}
+	<button class="tool" onclick={() => ondelete(ids)}>Delete</button>
 </div>
 
 <style>

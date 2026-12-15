@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { drawn, dropTarget, MAX_SCALE, shareOf, zoomFrame } from './canvasView';
+import { LEAF_R, radii } from './membranes';
+import type { Tag } from './types';
+
+const tag = (id: string, over: Partial<Tag> = {}): Tag => ({
+	id,
+	name: id,
+	color: 'blue',
+	parent: null,
+	group: false,
+	order: 0,
+	x: null,
+	y: null,
+	changedAt: 0,
+	...over
+});
+
+const TAGS = [
+	tag('m', { x: 100, y: 50 }),
+	tag('a', { parent: 'm', px: -0.4, py: 0 }),
+	tag('b', { parent: 'm', px: 0.4, py: 0, order: 1 }),
+	tag('leaf', { x: 600, y: 50, order: 1 })
+];
+
+describe('drawn', () => {
+	it('draws top-level tags from their corner, children inside, outer first', () => {
+		const sizes = radii(TAGS);
+		const R = sizes.get('m')!;
+		const ns = drawn(TAGS, null, null, sizes);
+		expect(ns.map((n) => n.id)).toEqual(['m', 'a', 'b', 'leaf']);
+		const m = ns[0];
+		expect(m).toMatchObject({ cx: 100 + R, cy: 50 + R, r: R, mem: true, top: 'm', parent: null });
+		const a = ns[1];
+		expect(a.top).toBe('m');
+		expect(a.parent).toBe('m');
+		expect(a.r).toBe(LEAF_R);
+		expect(a.mem).toBe(false);
+		expect(Math.hypot(a.cx - m.cx, a.cy - m.cy)).toBeLessThan(R - LEAF_R);
+		expect(ns[3]).toMatchObject({ cx: 634, cy: 84, r: LEAF_R, placed: true });
+	});
+
+	it('an unplaced top-level tag is drawn but not placed', () => {
+		const ns = drawn([tag('x')], null, null, radii([tag('x')]));
+		expect(ns[0].placed).toBe(false);
+	});
+
+	it('zoomed, the children of the level are the top, scaled around the frame', () => {
+		const sizes = radii(TAGS);
+		const R = sizes.get('m')!;
+		const frame = { cx: 400, cy: 300, scale: 2 };
+		const ns = drawn(TAGS, 'm', frame, sizes);
+		expect(ns.map((n) => n.id)).toEqual(['a', 'b']);
+		expect(ns[0]).toMatchObject({ top: 'a', r: LEAF_R * 2, cy: 300 });
+		expect(ns[0].cx).toBeCloseTo(400 - 0.4 * R * 2);
+	});
+
+	it('a loop still draws, cut at one tag', () => {
+		const loop = [tag('p', { parent: 'q', changedAt: 1 }), tag('q', { parent: 'p', changedAt: 2 })];
+		const ns = drawn(loop, null, null, radii(loop));
+		expect(ns.map((n) => n.id)).toEqual(['p', 'q']);
+		expect(ns[0].mem).toBe(true);
+	});
+});
+
+describe('zoomFrame', () => {
+	it('fits the membrane in the view with a margin, centred', () => {
+		const sizes = radii(TAGS);
+		const R = sizes.get('m')!;
+		const f = zoomFrame(TAGS, 'm', 800, 600, sizes);
+		expect(f.cx).toBe(400);
+		expect(f.cy).toBe(300);
+		expect(R * f.scale).toBeLessThan(300);
+		expect(R * f.scale).toBeGreaterThan(200);
+	});
+
+	it('never blows a small membrane up past MAX_SCALE', () => {
+		const one = [tag('m'), tag('a', { parent: 'm' })];
+		expect(zoomFrame(one, 'm', 3000, 3000, radii(one)).scale).toBe(MAX_SCALE);
+	});
+});
+
+describe('dropTarget', () => {
+	const sizes = radii(TAGS);
+	const ns = drawn(TAGS, null, null, sizes);
+	const at = (id: string) => ns.find((n) => n.id === id)!;
+
+	it('the membrane under the point, else the level', () => {
+		const m = at('m');
+		expect(dropTarget(TAGS, null, { x: m.cx, y: m.cy + m.r - 5 }, ns, ['leaf'], 1, sizes)).toBe(
+			'm'
+		);
+		expect(dropTarget(TAGS, null, { x: 5, y: 900 }, ns, ['leaf'], 1, sizes)).toBeNull();
+	});
+
+	it('a leaf under the point takes it in', () => {
+		const a = at('a');
+		expect(dropTarget(TAGS, null, { x: a.cx, y: a.cy }, ns, ['leaf'], 1, sizes)).toBe('a');
+		const l = at('leaf');
+		expect(dropTarget(TAGS, null, { x: l.cx, y: l.cy }, ns, ['a'], 1, sizes)).toBe('leaf');
+	});
+
+	it('what is dragged is never its own target, but its children still are', () => {
+		const m = at('m');
+		expect(dropTarget(TAGS, null, { x: m.cx, y: m.cy + m.r - 5 }, ns, ['m'], 1, sizes)).toBeNull();
+		const a = at('a');
+		expect(dropTarget(TAGS, null, { x: a.cx, y: a.cy }, ns, ['m'], 1, sizes)).toBe('a');
+	});
+});
+
+describe('shareOf', () => {
+	it('is the point relative to a circle, as a share of its radius', () => {
+		expect(shareOf({ x: 150, y: 100 }, { cx: 100, cy: 100, r: 100 })).toEqual({ px: 0.5, py: 0 });
+	});
+});

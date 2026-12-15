@@ -51,7 +51,12 @@ test.describe('tag canvas (desktop)', () => {
 
 	const cv = (page: Page) => page.locator('[data-canvas]');
 	const t = (page: Page, id: string) => cv(page).locator(`[data-t="${id}"]`);
-	const g = (page: Page, id: string) => cv(page).locator(`[data-g="${id}"]`);
+	const crumbs = (page: Page) => page.getByRole('navigation', { name: 'Breadcrumb' });
+	/** A point inside a membrane, near its top, clear of what it holds. */
+	const rim = async (l: Locator) => {
+		const b = await box(l);
+		return { x: b.x + b.width / 2, y: b.y + 10 };
+	};
 	const nameField = (page: Page) => cv(page).getByRole('textbox', { name: 'Name' });
 	const insp = (page: Page) => page.locator('[data-insp]');
 	const bar = (page: Page) => page.locator('.bar');
@@ -66,6 +71,19 @@ test.describe('tag canvas (desktop)', () => {
 		await page.mouse.up();
 	}
 
+	/** Bubbles drawn as circles never touch. */
+	async function expectApart(page: Page, ids: string[]) {
+		const cs = await Promise.all(
+			ids.map(async (id) => {
+				const b = await box(t(page, id));
+				return { x: b.x + b.width / 2, y: b.y + b.height / 2, r: b.width / 2 };
+			})
+		);
+		for (let i = 0; i < cs.length; i++)
+			for (let j = i + 1; j < cs.length; j++)
+				expect(Math.hypot(cs[i].x - cs[j].x, cs[i].y - cs[j].y)).toBeGreaterThan(cs[i].r + cs[j].r);
+	}
+
 	async function expectNoOverlaps(page: Page) {
 		const boxes = await tops(page).evaluateAll((els) =>
 			els.map((e) => {
@@ -77,9 +95,7 @@ test.describe('tag canvas (desktop)', () => {
 			for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i], boxes[j])).toBe(false);
 	}
 
-	test('+ Tag and + Group open with the name ready; Esc or a blank name takes them back', async ({
-		page
-	}) => {
+	test('+ Tag opens with the name ready; Esc or a blank name takes it back', async ({ page }) => {
 		await expect(tops(page)).toHaveCount(3);
 		await bar(page).getByRole('button', { name: '+ Tag' }).click();
 		await expect(nameField(page)).toBeFocused();
@@ -88,7 +104,7 @@ test.describe('tag canvas (desktop)', () => {
 		await expect(tops(page)).toHaveCount(3);
 		await expect(cv(page)).toBeVisible();
 
-		await bar(page).getByRole('button', { name: '+ Group' }).click();
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
 		await expect(nameField(page)).toBeFocused();
 		await page.keyboard.press('Enter');
 		await expect(tops(page)).toHaveCount(3);
@@ -101,36 +117,134 @@ test.describe('tag canvas (desktop)', () => {
 		await expectNoOverlaps(page);
 	});
 
-	test('drag a tag into a group box files it and keeps its own color', async ({ page }) => {
-		await drag(page, t(page, 'home'), await mid(g(page, 'illuminate')));
-		await expect(g(page, 'illuminate').locator('[data-t="home"]')).toBeVisible();
-		await expect(t(page, 'home')).toHaveAttribute('style', /--t-green/);
-		await expect(page.locator('.toast')).toContainText('illuminate');
+	test('there is no + Group on the desktop', async ({ page }) => {
+		await expect(bar(page).getByRole('button', { name: '+ Group' })).toHaveCount(0);
 	});
 
-	test('drag a filed tag onto empty canvas takes it out of its group', async ({ page }) => {
+	test('dropping a bubble inside another nests it', async ({ page }) => {
+		await drag(page, t(page, 'home'), await rim(t(page, 'illuminate')));
+		await expect(t(page, 'home')).toHaveAttribute('data-in', 'illuminate');
+		await expect(t(page, 'home')).toHaveAttribute('style', /--t-green/);
+		await expect(page.locator('.toast')).toContainText('illuminate');
+		await expect(tops(page)).toHaveCount(2);
+		// a bubble with nothing inside takes a drop too
+		await drag(page, t(page, 'guv-calcs'), await mid(t(page, 'home')));
+		await expect(t(page, 'guv-calcs')).toHaveAttribute('data-in', 'home');
+		await expect(t(page, 'home')).toHaveClass(/mem/);
+		await expectApart(page, ['lab', 'home']);
+		await bar(page).getByRole('button', { name: 'Undo' }).click();
+		await expect(t(page, 'guv-calcs')).toHaveAttribute('data-in', '');
+	});
+
+	test('dropping a tag into its own child does nothing', async ({ page }) => {
+		const before = await box(t(page, 'illuminate'));
+		const from = await rim(t(page, 'illuminate'));
+		const to = await mid(t(page, 'lab'));
+		await page.mouse.move(from.x, from.y);
+		await page.mouse.down();
+		await page.mouse.move(from.x + 5, from.y + 5, { steps: 3 });
+		await page.mouse.move(to.x, to.y, { steps: 8 });
+		await page.mouse.up();
+		await expect(t(page, 'lab')).toHaveAttribute('data-in', 'illuminate');
+		await expect(t(page, 'illuminate')).toHaveAttribute('data-in', '');
+		expect(await box(t(page, 'illuminate'))).toEqual(before);
+		await expect(bar(page).getByRole('button', { name: 'Undo' })).toBeDisabled();
+	});
+
+	test('a bubble inside a membrane moves the membrane', async ({ page }) => {
+		const before = await box(t(page, 'illuminate'));
 		await drag(page, t(page, 'lab'), { x: 900, y: 500 });
-		await expect(g(page, 'illuminate').locator('[data-t="lab"]')).toHaveCount(0);
+		await expect(t(page, 'lab')).toHaveAttribute('data-in', 'illuminate');
+		await expect.poll(async () => (await box(t(page, 'illuminate'))).x).toBeGreaterThan(before.x);
+	});
+
+	test('double-click a membrane zooms in and the breadcrumb steps back', async ({ page }) => {
+		const r = await rim(t(page, 'illuminate'));
+		await page.mouse.dblclick(r.x, r.y);
+		await expect(crumbs(page).getByRole('button')).toHaveText(['All tags', 'illuminate']);
+		await expect(tops(page)).toHaveCount(1);
+		await expect(t(page, 'lab')).toHaveAttribute('data-top', '');
+		await expect(t(page, 'guv-calcs')).toHaveCount(0);
+		await expect(nameField(page)).toHaveCount(0);
+		await crumbs(page).getByRole('button', { name: 'All tags' }).click();
+		await expect(tops(page)).toHaveCount(3);
+		await expect(crumbs(page)).toHaveCount(0);
+		// Enter on a selected membrane zooms too
+		await t(page, 'illuminate').click({ position: { x: 60, y: 8 } });
+		await page.keyboard.press('Enter');
 		await expect(t(page, 'lab')).toHaveAttribute('data-top', '');
 	});
 
-	test('drop a loose tag onto another and they become a group, named on the spot', async ({
-		page
-	}) => {
-		await drag(page, t(page, 'home'), await mid(t(page, 'guv-calcs')));
-		await expect(nameField(page)).toBeFocused();
-		await page.keyboard.type('Projects');
-		await page.keyboard.press('Enter');
-		const grp = cv(page).locator('[data-g]', { hasText: 'Projects' });
-		await expect(grp.locator('[data-t="home"]')).toBeVisible();
-		await expect(grp.locator('[data-t="guv-calcs"]')).toBeVisible();
-		await expectNoOverlaps(page);
-		await bar(page).getByRole('button', { name: 'Undo' }).click();
-		await expect(cv(page).locator('[data-g]', { hasText: 'Projects' })).toHaveCount(0);
-		await expect(t(page, 'home')).toHaveAttribute('data-top', '');
+	test('clicking outside the membrane steps out one level', async ({ page }) => {
+		const r = await rim(t(page, 'illuminate'));
+		await page.mouse.dblclick(r.x, r.y);
+		await expect(tops(page)).toHaveCount(1);
+		const lvl = cv(page).locator('[data-level]');
+		// empty space inside stays in, and clears the selection
+		await t(page, 'lab').click();
+		await expect(t(page, 'lab')).toHaveClass(/sel/);
+		await page.mouse.click((await mid(lvl)).x, (await box(lvl)).y + 12);
+		await expect(t(page, 'lab')).not.toHaveClass(/sel/);
+		await expect(tops(page)).toHaveCount(1);
+		// a drag outside box-selects
+		const c = await box(cv(page));
+		const l = await box(t(page, 'lab'));
+		const corner = { x: c.x + 8, y: c.y + c.height - 8 };
+		await page.mouse.move(corner.x, corner.y);
+		await page.mouse.down();
+		await page.mouse.move(l.x + l.width / 2, l.y + l.height / 2, { steps: 6 });
+		await page.mouse.up();
+		await expect(t(page, 'lab')).toHaveClass(/sel/);
+		await expect(tops(page)).toHaveCount(1);
+		// a click outside steps out and clears the selection
+		await page.mouse.click(corner.x, corner.y);
+		await expect(tops(page)).toHaveCount(3);
+		await expect(cv(page).locator('.sel')).toHaveCount(0);
 	});
 
-	test('box-select two tags, then Group them', async ({ page }) => {
+	test('Esc steps out, then closes', async ({ page }) => {
+		const r = await rim(t(page, 'illuminate'));
+		await page.mouse.dblclick(r.x, r.y);
+		await expect(tops(page)).toHaveCount(1);
+		await page.keyboard.press('Escape');
+		await expect(tops(page)).toHaveCount(3);
+		await expect(cv(page)).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(cv(page)).toHaveCount(0);
+	});
+
+	test('a new tag while zoomed goes inside', async ({ page }) => {
+		const r = await rim(t(page, 'illuminate'));
+		await page.mouse.dblclick(r.x, r.y);
+		await expect(tops(page)).toHaveCount(1);
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		await page.keyboard.type('inner');
+		await page.keyboard.press('Enter');
+		const inner = cv(page).locator('[data-t]', { hasText: 'inner' });
+		await expect(inner).toHaveAttribute('data-in', 'illuminate');
+		await expect(tops(page)).toHaveCount(2);
+		const lvl = await box(cv(page).locator('[data-level]'));
+		await page.mouse.dblclick(lvl.x + lvl.width / 2, lvl.y + 14);
+		await page.keyboard.type('rim');
+		await page.keyboard.press('Enter');
+		await expect(cv(page).locator('[data-t]', { hasText: 'rim' })).toHaveAttribute(
+			'data-in',
+			'illuminate'
+		);
+		await expect(tops(page)).toHaveCount(3);
+		const ids = await tops(page).evaluateAll((els) =>
+			els.map((e) => (e as HTMLElement).dataset.t!)
+		);
+		await expectApart(page, ids);
+		await page.keyboard.press('Escape');
+		await expect(tops(page)).toHaveCount(3);
+		await expect(cv(page).locator('[data-t]', { hasText: 'inner' })).toHaveAttribute(
+			'data-in',
+			'illuminate'
+		);
+	});
+
+	test('group them and take out', async ({ page }) => {
 		const a = await box(t(page, 'guv-calcs'));
 		const b = await box(t(page, 'home'));
 		const c = await box(cv(page));
@@ -143,15 +257,42 @@ test.describe('tag canvas (desktop)', () => {
 		expect(a.x - 20).toBeGreaterThan(c.x);
 		await expect(t(page, 'guv-calcs')).toHaveClass(/sel/);
 		await expect(t(page, 'home')).toHaveClass(/sel/);
+		await expect(insp(page).getByRole('button', { name: 'Take out' })).toHaveCount(0);
 		await insp(page).getByRole('button', { name: 'Group them' }).click();
 		await expect(nameField(page)).toBeFocused();
 		await page.keyboard.type('Side');
 		await page.keyboard.press('Enter');
-		const grp = cv(page).locator('[data-g]', { hasText: 'Side' });
-		await expect(grp.locator('[data-t]')).toHaveCount(2);
+		const side = cv(page).locator('.mem', { hasText: 'Side' });
+		const id = (await side.getAttribute('data-t'))!;
+		await expect(cv(page).locator(`[data-in="${id}"]`)).toHaveCount(2);
+		await expect(tops(page)).toHaveCount(2);
+		await expectNoOverlaps(page);
+
+		await t(page, 'home').click();
+		await expect(side).toHaveClass(/sel/);
+		await page.keyboard.press('Enter');
+		await expect(tops(page)).toHaveCount(2);
+		await t(page, 'home').click();
+		await insp(page).getByRole('button', { name: 'Take out' }).click();
+		await expect(t(page, 'home')).toHaveCount(0);
+		await expect(tops(page)).toHaveCount(1);
+		await page.keyboard.press('Escape');
+		await expect(t(page, 'home')).toHaveAttribute('data-in', '');
+		await expect(t(page, 'home')).toHaveAttribute('data-top', '');
+		await expectNoOverlaps(page);
 	});
 
-	test('inspector recolors, renames, ungroups and deletes', async ({ page }) => {
+	test('a synced loop still renders', async ({ page }) => {
+		await openTags(page, [tag('a', { parent: 'b' }), tag('b', { parent: 'a' })]);
+		await page.reload();
+		await page.locator('[data-main] .bar b', { hasText: 'Tags' }).waitFor();
+		await expect(cv(page).locator('[data-t]')).toHaveCount(2);
+		await expect(tops(page)).toHaveCount(1);
+		const top = (await tops(page).getAttribute('data-t'))!;
+		await expect(t(page, top === 'a' ? 'b' : 'a')).toHaveAttribute('data-in', top);
+	});
+
+	test('inspector recolors, renames and deletes', async ({ page }) => {
 		await t(page, 'home').click();
 		await expect(insp(page)).toBeVisible();
 		await expect(insp(page).locator('button[aria-label]')).toHaveCount(9);
@@ -169,23 +310,11 @@ test.describe('tag canvas (desktop)', () => {
 		await page.keyboard.press('Enter');
 		await expect(t(page, 'home')).toHaveText('house');
 
-		await t(page, 'lab').click();
-		await insp(page).getByRole('button', { name: 'Ungroup' }).click();
-		await expect(g(page, 'illuminate').locator('[data-t="lab"]')).toHaveCount(0);
-		await expect(t(page, 'lab')).toHaveAttribute('data-top', '');
-		await expectNoOverlaps(page);
-
-		await t(page, 'lab').click();
+		await t(page, 'home').click();
+		await expect(insp(page).getByRole('button', { name: 'Take out' })).toHaveCount(0);
 		await insp(page).getByRole('button', { name: 'Delete' }).click();
-		await expect(t(page, 'lab')).toHaveCount(0);
+		await expect(t(page, 'home')).toHaveCount(0);
 		await expect(page.locator('.toast')).toContainText('Deleted');
-	});
-
-	test('a group in the inspector ungroups its children', async ({ page }) => {
-		await g(page, 'illuminate').locator('.cv-gh').click();
-		await insp(page).getByRole('button', { name: 'Ungroup' }).click();
-		await expect(t(page, 'lab')).toHaveAttribute('data-top', '');
-		await expectNoOverlaps(page);
 	});
 
 	test('Tidy lays everything out apart, and undo puts it back', async ({ page }) => {
@@ -210,7 +339,7 @@ test.describe('tag canvas (desktop)', () => {
 	test('Esc in the middle of a drag leaves cleanly', async ({ page }) => {
 		const errors: string[] = [];
 		page.on('pageerror', (e) => errors.push(e.message));
-		for (const from of [t(page, 'home'), g(page, 'illuminate'), null]) {
+		for (const from of [t(page, 'home'), t(page, 'illuminate'), null]) {
 			const a = from ? await mid(from) : { x: 1000, y: 600 };
 			await page.mouse.move(a.x, a.y);
 			await page.mouse.down();
@@ -275,15 +404,15 @@ test.describe('tag canvas (desktop)', () => {
 	test('nothing spawns on top of anything', async ({ page }) => {
 		await openTags(page, [
 			tag('placed', { x: 30, y: 30 }),
-			tag('g1', { group: true, x: 30, y: 80 }),
+			tag('g1', { group: true, x: 30, y: 140 }),
 			tag('k', { parent: 'g1' }),
 			...['one', 'two', 'three', 'four', 'five'].map((id, i) => tag(id, { order: i + 1 })),
 			tag('g2', { group: true, order: 9 })
 		]);
 		await expect(tops(page)).toHaveCount(8);
 		await expectNoOverlaps(page);
-		await bar(page).getByRole('button', { name: '+ Group' }).click();
-		await page.keyboard.type('new group');
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		await page.keyboard.type('another');
 		await page.keyboard.press('Enter');
 		await bar(page).getByRole('button', { name: '+ Tag' }).click();
 		await page.keyboard.type('new tag');

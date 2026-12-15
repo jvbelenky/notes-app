@@ -40,7 +40,7 @@
 		moveChip(x: number, y: number): void;
 		drop(x: number, y: number): boolean;
 	}>();
-	let tagEditor = $state<{ newGroup(): void; newTag?(): void; tidy?(): void }>();
+	let tagEditor = $state<{ newGroup?(): void; newTag?(): void; tidy?(): void }>();
 	const phone = new MediaQuery('max-width: 700px');
 
 	onMount(() => {
@@ -203,8 +203,9 @@
 						<b>Tags</b>
 					{/if}
 					{#if app.ui.screen === 'tags'}
-						<button class="tool" onclick={() => tagEditor?.newGroup()}>+ Group</button>
-						{#if !phone.current}
+						{#if phone.current}
+							<button class="tool" onclick={() => tagEditor?.newGroup?.()}>+ Group</button>
+						{:else}
 							<button class="tool" onclick={() => tagEditor?.newTag?.()}>+ Tag</button>
 							<button class="tool" onclick={() => tagEditor?.tidy?.()}>Tidy</button>
 						{/if}

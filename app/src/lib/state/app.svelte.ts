@@ -530,6 +530,17 @@ export class AppState {
 		this.changeTags(() => tree.takeOut(this.tags, ids));
 	}
 
+	/** Stores places inside a membrane (as shares of its radius); pair with a spotInside in one editTags. */
+	placeInside(places: Map<string, { px: number; py: number }>): void {
+		if (places.size === 0) return;
+		this.changeTags(() =>
+			this.tags.map((t) => {
+				const p = places.get(t.id);
+				return p ? { ...t, px: p.px, py: p.py } : t;
+			})
+		);
+	}
+
 	/** null takes it off the canvas, to be laid out again in free space. */
 	moveTagOnCanvas(id: string, x: number | null, y: number | null): void {
 		this.changeTags(() => this.tags.map((t) => (t.id === id ? { ...t, x, y } : t)));
