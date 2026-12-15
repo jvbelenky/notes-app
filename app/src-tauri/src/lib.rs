@@ -99,13 +99,18 @@ async fn update_round(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
         })
         .build()?;
 
+    log::info!("update: checking");
     let Some(update) = updater.check().await? else {
+        log::info!("update: up to date");
         return Ok(());
     };
+    log::info!("update: {} found, downloading", update.version);
     let bytes = update.download(|_, _| {}, || {}).await?;
+    log::info!("update: downloaded, waiting for the window to be hidden");
     while main_visible(app) {
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
+    log::info!("update: installing");
     update.install(bytes)?;
     Ok(())
 }
@@ -123,9 +128,12 @@ async fn update_now(app: AppHandle) -> Result<bool, String> {
         })
         .build()
         .map_err(|e| e.to_string())?;
+    log::info!("update now: checking");
     let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+        log::info!("update now: up to date");
         return Ok(false);
     };
+    log::info!("update now: {} found, downloading", update.version);
     let bytes = update
         .download(|_, _| {}, || {})
         .await
@@ -134,6 +142,7 @@ async fn update_now(app: AppHandle) -> Result<bool, String> {
         let _ = window.hide();
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
+    log::info!("update now: installing");
     if let Err(e) = update.install(bytes) {
         show_main(&app);
         log::warn!("update failed: {e}");
@@ -160,7 +169,7 @@ pub fn run() {
                 show_main(app);
             }
         }))
-        // Updater failures (`log::warn!`) land in a file in the app's log directory.
+        // Each updater step (`log::info!`) and failure (`log::warn!`) lands in a file in the app's log directory.
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
