@@ -1,0 +1,180 @@
+import { describe, expect, test } from 'vitest';
+import { LEAF_R, PAD, membraneAt, placeChildren, radiusOf, spotInside } from './membranes';
+import type { Tag } from './types';
+
+const T = (id: string, parent: string | null, extra: Partial<Tag> = {}): Tag => ({
+	id,
+	name: id,
+	color: 'blue',
+	parent,
+	group: false,
+	order: 0,
+	x: null,
+	y: null,
+	changedAt: 1,
+	...extra
+});
+
+const kids = (n: number, parent = 'm', extra: (i: number) => Partial<Tag> = () => ({})) =>
+	Array.from({ length: n }, (_, i) => T(`c${i}`, parent, { order: i, ...extra(i) }));
+
+/** Absolute circles of a membrane's children at the membrane's radius. */
+function circles(tags: Tag[], id: string) {
+	const R = radiusOf(tags, id);
+	const pos = placeChildren(tags, id);
+	return [...pos].map(([cid, p]) => ({
+		id: cid,
+		x: p.px * R,
+		y: p.py * R,
+		r: radiusOf(tags, cid)
+	}));
+}
+
+describe('radiusOf', () => {
+	test('a leaf is LEAF_R', () => {
+		expect(radiusOf([T('a', null)], 'a')).toBe(LEAF_R);
+	});
+
+	test('a membrane encloses all its children inside the rim', () => {
+		const tags = [
+			T('m', null),
+			T('a', 'm', { px: 0.5, py: 0 }),
+			T('b', 'm', { px: -0.5, py: 0.2 }),
+			T('c', 'm', { px: 0, py: -0.6 })
+		];
+		const R = radiusOf(tags, 'm');
+		for (const id of ['a', 'b', 'c']) {
+			const t = tags.find((x) => x.id === id)!;
+			expect(Math.hypot(t.px!, t.py!) * R + LEAF_R + PAD).toBeLessThanOrEqual(R + 1e-9);
+		}
+		expect(R).toBeGreaterThanOrEqual(1.6 * LEAF_R);
+	});
+
+	test('never below 1.6 x the largest child', () => {
+		const tags = [T('m', null), T('a', 'm', { px: 0, py: 0 })];
+		expect(radiusOf(tags, 'm')).toBeCloseTo(1.6 * LEAF_R);
+	});
+
+	test('nests: a membrane inside a membrane is bigger than its child', () => {
+		const tags = [T('o', null), T('m', 'o', { px: 0, py: 0 }), T('a', 'm'), T('b', 'm')];
+		expect(radiusOf(tags, 'o')).toBeGreaterThanOrEqual(1.6 * radiusOf(tags, 'm'));
+	});
+
+	test('bad stored positions (|p| >= 1) do not explode or divide by zero', () => {
+		const tags = [T('m', null), T('a', 'm', { px: 5, py: 5 }), T('b', 'm', { px: 1, py: 0 })];
+		const R = radiusOf(tags, 'm');
+		expect(Number.isFinite(R)).toBe(true);
+		expect(R).toBeLessThan(1000);
+	});
+
+	test('a parent loop terminates', () => {
+		const tags = [T('a', 'b', { changedAt: 1 }), T('b', 'a', { changedAt: 2 })];
+		expect(Number.isFinite(radiusOf(tags, 'a'))).toBe(true);
+		expect(Number.isFinite(radiusOf(tags, 'b'))).toBe(true);
+	});
+});
+
+describe('placeChildren', () => {
+	test('keeps stored positions', () => {
+		const tags = [T('m', null), T('a', 'm', { px: 0.3, py: -0.2 })];
+		expect(placeChildren(tags, 'm').get('a')).toEqual({ px: 0.3, py: -0.2 });
+	});
+
+	test('8 unplaced children do not overlap and sit inside the rim', () => {
+		const tags = [T('m', null), ...kids(8)];
+		const R = radiusOf(tags, 'm');
+		const cs = circles(tags, 'm');
+		expect(cs).toHaveLength(8);
+		for (const c of cs) expect(Math.hypot(c.x, c.y) + c.r).toBeLessThanOrEqual(R + 1e-6);
+		for (let i = 0; i < cs.length; i++)
+			for (let j = i + 1; j < cs.length; j++)
+				expect(Math.hypot(cs[i].x - cs[j].x, cs[i].y - cs[j].y)).toBeGreaterThanOrEqual(
+					cs[i].r + cs[j].r
+				);
+	});
+
+	test('a child missing px/py (old build) is not stacked on a placed sibling', () => {
+		const tags = [
+			T('m', null),
+			T('a', 'm', { px: 0, py: 0, order: 0 }),
+			T('b', 'm', { order: 1, px: undefined, py: null })
+		];
+		const pos = placeChildren(tags, 'm');
+		const R = radiusOf(tags, 'm');
+		const a = pos.get('a')!;
+		const b = pos.get('b')!;
+		expect(Math.hypot((a.px - b.px) * R, (a.py - b.py) * R)).toBeGreaterThanOrEqual(2 * LEAF_R);
+	});
+
+	test('many children still terminate with distinct spots', () => {
+		const tags = [T('m', null), ...kids(60)];
+		const pos = [...placeChildren(tags, 'm').values()];
+		expect(pos).toHaveLength(60);
+		expect(new Set(pos.map((p) => `${p.px.toFixed(4)},${p.py.toFixed(4)}`)).size).toBe(60);
+	});
+
+	test('is deterministic regardless of array order', () => {
+		const a = [T('m', null), ...kids(5)];
+		const b = [...a].reverse();
+		expect([...placeChildren(a, 'm')]).toEqual([...placeChildren(b, 'm')]);
+	});
+});
+
+describe('spotInside', () => {
+	test('avoids an occupied spot', () => {
+		const tags = [T('m', null), T('a', 'm', { px: 0, py: 0 }), T('b', 'm', { px: 0.5, py: 0 })];
+		const s = spotInside(tags, 'm', { px: 0, py: 0 }, LEAF_R);
+		expect(Math.hypot(s.px, s.py)).toBeLessThanOrEqual(0.9 + 1e-9);
+		const withNew = [...tags, T('n', 'm', { px: s.px, py: s.py })];
+		const cs = circles(withNew, 'm');
+		const n = cs.find((c) => c.id === 'n')!;
+		for (const c of cs.filter((c) => c.id !== 'n'))
+			expect(Math.hypot(n.x - c.x, n.y - c.y)).toBeGreaterThanOrEqual(n.r + c.r);
+	});
+
+	test('a free requested spot is returned as is', () => {
+		const tags = [T('m', null), T('a', 'm', { px: -0.5, py: 0 })];
+		const s = spotInside(tags, 'm', { px: 0.5, py: 0 }, LEAF_R);
+		expect(s.px).toBeCloseTo(0.5);
+		expect(s.py).toBeCloseTo(0);
+	});
+
+	test('an empty membrane takes the requested spot, clamped to 0.9', () => {
+		const tags = [T('m', null)];
+		const s = spotInside(tags, 'm', { px: 3, py: 0 }, LEAF_R);
+		expect(Math.hypot(s.px, s.py)).toBeCloseTo(0.9);
+	});
+});
+
+describe('membraneAt', () => {
+	const tags = [
+		T('o', null),
+		T('m', 'o', { px: 0, py: 0 }),
+		T('a', 'm', { px: 0, py: 0 }),
+		T('b', 'm', { px: 0.5, py: 0 }),
+		T('z', 'o', { px: 0.8, py: 0 })
+	];
+	const centers = new Map([
+		['o', { x: 500, y: 500 }],
+		['m', { x: 500, y: 500 }],
+		['a', { x: 500, y: 500 }]
+	]);
+
+	test('returns the innermost membrane containing the point', () => {
+		expect(membraneAt(tags, null, { x: 500, y: 500 }, centers)).toBe('m');
+		const rm = radiusOf(tags, 'm');
+		const ro = radiusOf(tags, 'o');
+		expect(ro).toBeGreaterThan(rm);
+		expect(membraneAt(tags, null, { x: 500 + (rm + ro) / 2, y: 500 }, centers)).toBe('o');
+	});
+
+	test('falls back to the level outside everything', () => {
+		expect(membraneAt(tags, null, { x: 5000, y: 0 }, centers)).toBeNull();
+		expect(membraneAt(tags, 'q', { x: 5000, y: 0 }, centers)).toBe('q');
+	});
+
+	test('scale multiplies radii', () => {
+		const rm = radiusOf(tags, 'm');
+		expect(membraneAt(tags, null, { x: 500 + rm * 0.9, y: 500 }, centers, 0.5)).toBe('o');
+	});
+});
