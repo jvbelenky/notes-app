@@ -6,6 +6,7 @@
 	import {
 		drawn,
 		dropTarget,
+		dropWish,
 		RIM_STEP,
 		settledPlaces,
 		shareOf,
@@ -268,15 +269,8 @@
 				app.editTags('Moved out', () => ids.forEach((id) => app.fileTag(id, null)));
 				return;
 			}
-			const host = before.get(into);
-			// an ancestor's rim: land on its side facing the drop
-			const out = circle && shareOf(p, circle);
-			const away = out ? Math.hypot(out.px, out.py) || 1 : 1;
-			const want = host
-				? shareOf(p, host)
-				: out
-					? { px: (0.7 * out.px) / away, py: (0.7 * out.py) / away }
-					: { px: 0, py: 0 };
+			// on an ancestor's rim it lands on the side facing the drop
+			const want = dropWish(p, before.get(into), circle);
 			app.editTags('Moved to ' + (tagOf(into)?.name ?? ''), () => {
 				for (const id of ids) {
 					app.fileTag(id, into);

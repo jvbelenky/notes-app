@@ -48,6 +48,7 @@
 		if (import.meta.env.DEV) {
 			const w = window as unknown as Record<string, unknown>;
 			w.__seed = (n: Note[], t: Tag[]) => app.seed(n, t);
+			w.__tags = () => $state.snapshot(app.tags);
 			w.__openTagSpace = (noteId: string, mode: 'drag' | 'tap') => (tagSpace = { noteId, mode });
 			w.__tagSpace = {
 				moveChip: (x: number, y: number) => tagSpaceRef?.moveChip(x, y),

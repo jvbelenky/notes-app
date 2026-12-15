@@ -167,3 +167,49 @@ export function settledPlaces(
 	places.set(id, spotInside(loose, into, want, radiusOf(tags, id)));
 	return places;
 }
+
+/**
+ * Where a dropped tag would like to sit in the bubble it lands in: the drop point as a share
+ * of that bubble as drawn, or, on an ancestor's rim (not drawn), the side facing the drop.
+ */
+export function dropWish(
+	p: Point,
+	host: { cx: number; cy: number; r: number } | undefined,
+	circle: { cx: number; cy: number; r: number } | null | undefined
+): { px: number; py: number } {
+	if (host) return shareOf(p, host);
+	if (!circle) return { px: 0, py: 0 };
+	const out = shareOf(p, circle);
+	const away = Math.hypot(out.px, out.py) || 1;
+	return { px: (0.7 * out.px) / away, py: (0.7 * out.py) / away };
+}
+
+/** How a narrow screen shows the canvas: canvas point v shows at (v - o) * k; `h` is the height it takes. */
+export interface Fit {
+	k: number;
+	ox: number;
+	oy: number;
+	h: number;
+}
+
+/** The placed top-level bubbles, scaled down (never up) as one to fit width `w`, `pad` around. */
+export function fitWidth(nodes: Drawn[], w: number, pad: number): Fit {
+	const tops = nodes.filter((n) => n.placed && n.parent === null);
+	if (!tops.length) return { k: 1, ox: -pad, oy: -pad, h: 2 * pad };
+	const x0 = Math.min(...tops.map((n) => n.cx - n.r));
+	const x1 = Math.max(...tops.map((n) => n.cx + n.r));
+	const y0 = Math.min(...tops.map((n) => n.cy - n.r));
+	const y1 = Math.max(...tops.map((n) => n.cy + n.r));
+	const k = Math.min(1, Math.max(0.05, (w - 2 * pad) / (x1 - x0)));
+	return { k, ox: x0 - pad / k, oy: y0 - pad / k, h: (y1 - y0) * k + 2 * pad };
+}
+
+export const toScreen = (p: Point, f: Fit): Point => ({
+	x: (p.x - f.ox) * f.k,
+	y: (p.y - f.oy) * f.k
+});
+
+export const fromScreen = (p: Point, f: Fit): Point => ({
+	x: p.x / f.k + f.ox,
+	y: p.y / f.k + f.oy
+});

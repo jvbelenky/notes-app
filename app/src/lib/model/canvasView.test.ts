@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
 	drawn,
 	dropTarget,
+	dropWish,
+	fitWidth,
+	fromScreen,
 	MAX_SCALE,
 	RIM_STEP,
 	settledPlaces,
 	shareOf,
+	toScreen,
 	zoomFrame
 } from './canvasView';
-import { LEAF_R, placeChildren, radii, unplacedPlaces } from './membranes';
+import { LEAF_R, placeChildren, radii, spotInside, unplacedPlaces } from './membranes';
 import { fileTag } from './tree';
 import type { Tag } from './types';
 
@@ -178,5 +182,76 @@ describe('settledPlaces', () => {
 		const places = settledPlaces(LOOSE, 'a', 'm', { px: -0.5, py: 0 });
 		expect([...places.keys()].sort()).toEqual(['a', 'b']);
 		expect(places.get('a')!.px).toBeLessThan(0);
+	});
+});
+
+describe('fitWidth', () => {
+	const sizes = radii(TAGS);
+	const ns = drawn(TAGS, null, null, sizes);
+
+	it('scales the whole top level down to fit the width, keeping its shape', () => {
+		const f = fitWidth(ns, 390, 16);
+		const left = Math.min(...ns.map((n) => n.cx - n.r));
+		const right = Math.max(...ns.map((n) => n.cx + n.r));
+		expect(f.k).toBeCloseTo((390 - 32) / (right - left), 9);
+		const a = toScreen({ x: left, y: 50 }, f);
+		expect(a.x).toBeCloseTo(16, 9);
+		const m = ns[0];
+		const leaf = ns[3];
+		const sm = toScreen({ x: m.cx, y: m.cy }, f);
+		const sl = toScreen({ x: leaf.cx, y: leaf.cy }, f);
+		expect((sl.x - sm.x) / f.k).toBeCloseTo(leaf.cx - m.cx, 9);
+		expect(f.h).toBeCloseTo(
+			(Math.max(...ns.map((n) => n.cy + n.r)) - Math.min(...ns.map((n) => n.cy - n.r))) * f.k + 32,
+			9
+		);
+	});
+
+	it('never scales up', () => {
+		expect(fitWidth(ns, 5000, 16).k).toBe(1);
+	});
+
+	it('leaves out what has no place yet', () => {
+		const loose = [...TAGS, tag('far', { order: 5 })];
+		const all = drawn(loose, null, null, radii(loose));
+		expect(fitWidth(all, 390, 16)).toEqual(fitWidth(ns, 390, 16));
+	});
+
+	it('screen and canvas points convert both ways', () => {
+		const f = fitWidth(ns, 390, 16);
+		const p = fromScreen(toScreen({ x: 321, y: 123 }, f), f);
+		expect(p.x).toBeCloseTo(321, 9);
+		expect(p.y).toBeCloseTo(123, 9);
+	});
+});
+
+describe('dropWish', () => {
+	const circle = { cx: 0, cy: 0, r: 100 };
+
+	it('inside a bubble as drawn, the point as a share of it', () => {
+		expect(dropWish({ x: 30, y: 0 }, { cx: 20, cy: 0, r: 20 }, circle)).toEqual({
+			px: 0.5,
+			py: 0
+		});
+	});
+
+	it('on an ancestor rim, its side facing the drop', () => {
+		const w = dropWish({ x: 0, y: 130 }, undefined, circle);
+		expect(w.px).toBeCloseTo(0, 9);
+		expect(w.py).toBeCloseTo(0.7, 9);
+	});
+
+	it('a phone drop stores what spotInside finds for that point', () => {
+		const sizes = radii(TAGS);
+		const frame = zoomFrame(TAGS, 'm', 390, 600, sizes);
+		const R = sizes.get('m')! * frame.scale;
+		const level = { cx: frame.cx, cy: frame.cy, r: R };
+		const p = { x: frame.cx, y: frame.cy + 0.5 * R };
+		const want = dropWish(p, level, level);
+		const loose = TAGS.map((t) => (t.id === 'leaf' ? { ...t, parent: 'm' } : t));
+		const got = settledPlaces(loose, 'leaf', 'm', want).get('leaf')!;
+		const exp = spotInside(TAGS, 'm', { px: 0, py: 0.5 }, LEAF_R);
+		expect(got.px).toBeCloseTo(exp.px, 6);
+		expect(got.py).toBeCloseTo(exp.py, 6);
 	});
 });

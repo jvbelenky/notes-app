@@ -1,36 +1,74 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { app } from '../state/app.svelte';
 	import { PALETTE } from '../model/tags';
-	import { settledPlaces, shareOf } from '../model/canvasView';
-	import { LEAF_R, spotInside, unplacedPlaces } from '../model/membranes';
-	import { canFile, childrenOf, parentOf, shownColor, walk, within } from '../model/tree';
+	import { freeSpot, type Point, type Rect } from '../model/canvasLayout';
+	import {
+		drawn,
+		dropTarget,
+		dropWish,
+		fitWidth,
+		fromScreen,
+		RIM_STEP,
+		settledPlaces,
+		shareOf,
+		toScreen,
+		zoomFrame,
+		type Fit
+	} from '../model/canvasView';
+	import { LEAF_R, radii, spotInside, unplacedPlaces } from '../model/membranes';
+	import {
+		ancestors,
+		canFile,
+		childrenOf,
+		parentOf,
+		shownColor,
+		walk,
+		within
+	} from '../model/tree';
 	import type { Tag } from '../model/types';
 	import Breadcrumb from './Breadcrumb.svelte';
 	import TagPill from './TagPill.svelte';
 	import { ICON } from './icons';
 
-	// The phone's tag editor: bubbles inside bubbles, still, one level at a time (`level` is the
-	// tag zoomed into, null for all tags). Tap a bubble with tags inside to zoom into it, any
-	// other to edit it in a sheet; long-press any bubble for its sheet. Drag a bubble into
-	// another to file it there, or into open space to file it at the level in view. A tap
-	// outside the bubble in view steps out.
+	// The phone's tag editor: the desktop canvas's circles, still, scaled to the phone's width,
+	// one level at a time (`level` is the tag zoomed into, null for all tags). Tap a bubble with
+	// tags inside to zoom into it, any other to edit it in a sheet; long-press any bubble for its
+	// sheet. Drag a tag (or a membrane by its name) into another to file it there, or into open
+	// space to move it at the level in view. A tap outside the bubble in view steps out.
 
 	const HOLD = 500;
 	const SLOP = 8;
+	/** Room around the top level on the phone, in screen px. */
+	const PAD = 14;
+	/** Top-level tags without a place are laid out at least this wide (canvas px). */
+	const MIN_ROW = 400;
 
 	let cloud = $state<HTMLDivElement>();
+	let stage = $state<HTMLDivElement>();
+	let vw = $state(0);
+	let vh = $state(0);
 	let level = $state<string | null>(null);
 	let selId = $state<string | null>(null);
 	let draft = $state('');
-	let drag = $state<{ id: string; x: number; y: number; hot: string | null } | null>(null);
+	/** The tag being dragged, how far the finger has moved (screen px), and what it is over. */
+	let drag = $state<{ id: string; sx: number; sy: number; over: string | null } | null>(null);
 	let fresh: string | null = null;
 	let stopPress = () => {};
 
 	const tagOf = (id: string) => app.tags.find((t) => t.id === id);
+	const sizes = $derived(radii(app.tags));
 	/** The level in view; one that is gone (deleted, undone) falls back to all tags. */
 	const lv = $derived(level !== null && app.tags.some((t) => t.id === level) ? level : null);
-	const shown = $derived(childrenOf(app.tags, lv));
+	/** The tags the level in view sits in, parent first. */
+	const outer = $derived(lv === null ? [] : ancestors(app.tags, lv).reverse());
+	const frame = $derived(lv === null ? null : zoomFrame(app.tags, lv, vw, vh, sizes, outer.length));
+	const scale = $derived(frame?.scale ?? 1);
+	const nodes = $derived(drawn(app.tags, lv, frame, sizes));
+	const byId = $derived(new Map(nodes.map((n) => [n.id, n])));
+	/** Zoomed, the frame already fits the phone; the top level is scaled down as one to fit. */
+	const fit: Fit = $derived(lv === null ? fitWidth(nodes, vw, PAD) : { k: 1, ox: 0, oy: 0, h: vh });
+	const faded = $derived(drag ? within(app.tags, drag.id) : new Set<string>());
 	const cur = $derived(selId ? tagOf(selId) : undefined);
 	const curParent = $derived(cur ? parentOf(app.tags, cur.id) : null);
 	/** Where the tag in the sheet could go: every tag but itself and what is inside it. */
@@ -41,6 +79,41 @@
 			.map((w) => w.tag)
 			.filter((t) => !own.has(t.id));
 	});
+	const snap = (v: number) => Math.round(v / 10) * 10;
+
+	/** The zoomed membrane as drawn. */
+	const levelCircle = () =>
+		frame && lv !== null
+			? { cx: frame.cx, cy: frame.cy, r: (sizes.get(lv) ?? LEAF_R) * frame.scale }
+			: null;
+	const zoomOf = () => {
+		const c = levelCircle();
+		return c ? { ...c, outer: outer.map((t) => t.id) } : undefined;
+	};
+
+	// top-level tags without a place are laid out in free space, membranes first, as on the desktop
+	$effect(() => {
+		if (lv !== null) return;
+		const todo = childrenOf(app.tags, null).filter((t) => t.x === null || t.y === null);
+		if (todo.length) untrack(() => app.placeTags(layout(todo)));
+	});
+
+	function layout(todo: Tag[]): Record<string, Point> {
+		const side = (id: string) => 2 * (sizes.get(id) ?? LEAF_R);
+		const isMem = (id: string) => childrenOf(app.tags, id).length > 0;
+		const skip = new Set(todo.map((t) => t.id));
+		const rects: Rect[] = childrenOf(app.tags, null)
+			.filter((t) => !skip.has(t.id) && t.x !== null && t.y !== null)
+			.map((t) => ({ x: t.x!, y: t.y!, w: side(t.id), h: side(t.id) }));
+		const view = { x: 0, y: 0, w: Math.max(MIN_ROW, ...rects.map((r) => r.x + r.w)), h: 0 };
+		const at: Record<string, Point> = {};
+		for (const t of [...todo.filter((t) => isMem(t.id)), ...todo.filter((t) => !isMem(t.id))]) {
+			const s = side(t.id);
+			at[t.id] = freeSpot(rects, s, s, view);
+			rects.push({ ...at[t.id], w: s, h: s });
+		}
+		return at;
+	}
 
 	function go(next: string | null) {
 		level = next;
@@ -112,84 +185,89 @@
 
 	/** A tap: a bubble with tags inside zooms in, any other opens its sheet; outside the bubble in view steps out. */
 	function tap(target: HTMLElement) {
-		const id = target.closest<HTMLElement>('[data-tp]')?.dataset.tp;
-		if (id === '@new') create();
-		else if (id && childrenOf(app.tags, id).length) {
+		const id = target.closest<HTMLElement>('[data-t]')?.dataset.t;
+		if (id && byId.get(id)?.mem) {
 			commit();
 			go(id);
 		} else if (id && id !== selId) open(id);
 		else {
 			commit();
-			if (!id && lv !== null && !target.closest('[data-here]')) go(parentOf(app.tags, lv));
+			if (!id && lv !== null && !target.closest('[data-level]')) go(parentOf(app.tags, lv));
 		}
 	}
 
-	// taps are read from the pointer (a touch's click can be lost); a click without one is a key
-	const click = (e: MouseEvent) => e.detail === 0 && tap(e.target as HTMLElement);
+	function key(e: KeyboardEvent) {
+		if (e.key !== 'Enter' && e.key !== ' ') return;
+		const target = e.target as HTMLElement;
+		if (!target.closest('[data-t]')) return;
+		e.preventDefault();
+		tap(target);
+	}
 
-	const bubbleEl = (id: string) =>
-		cloud?.querySelector<HTMLElement>(`.bub[data-tp="${CSS.escape(id)}"]`) ?? null;
+	/** A pointer on the stage, in canvas px. */
+	function toCanvas(e: { clientX: number; clientY: number }): Point {
+		const r = stage!.getBoundingClientRect();
+		return fromScreen({ x: e.clientX - r.left, y: e.clientY - r.top }, fit);
+	}
 
-	/** The innermost bubble under (x, y), never the dragged one or one inside it; else the level. */
-	function targetAt(x: number, y: number, id: string): string | null {
-		const held = bubbleEl(id);
-		let best: string | null = lv;
-		let deepest = -1;
-		for (const el of cloud?.querySelectorAll<HTMLElement>('.bub[data-tp]:not(.new)') ?? []) {
-			if (held?.contains(el)) continue;
-			const r = el.getBoundingClientRect();
-			if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-			let depth = 0;
-			for (let p = el.parentElement?.closest('.bub'); p; p = p.parentElement?.closest('.bub'))
-				depth++;
-			if (depth > deepest) {
-				deepest = depth;
-				best = el.dataset.tp!;
+	/** Where a drop at `p` (canvas px) files the tag, never into itself or what it holds. */
+	const targetAt = (p: Point, id: string) =>
+		dropTarget(app.tags, lv, p, nodes, [id], scale, sizes, zoomOf());
+
+	/**
+	 * Drops the tag at `p`, moved by `d` (canvas px): into what is under it, at the spot nearest
+	 * the drop, as the desktop does; within its own membrane (or the top level) it just moves.
+	 */
+	function drop(id: string, p: Point, d: { dx: number; dy: number }) {
+		const into = targetAt(p, id);
+		const n = byId.get(id);
+		const circleOf = (x: string) => (x === lv ? (levelCircle() ?? undefined) : byId.get(x));
+		if (into === parentOf(app.tags, id)) {
+			const t = tagOf(id);
+			if (!n || !t) return;
+			if (into === null) {
+				if (t.x === null || t.y === null) return;
+				const x = Math.max(0, snap(t.x + d.dx));
+				const y = Math.max(0, snap(t.y + d.dy));
+				app.editTags(null, () => app.moveTagOnCanvas(id, x, y));
+			} else {
+				const c = circleOf(into);
+				const want = c && shareOf({ x: n.cx + d.dx, y: n.cy + d.dy }, c);
+				if (want)
+					app.editTags(null, () => app.placeInside(settledPlaces(app.tags, id, into, want)));
 			}
+			return;
 		}
-		return best;
-	}
-
-	/** Where (x, y) sits in a bubble as drawn, as a share of its radius. */
-	function shareIn(el: Element | null | undefined, x: number, y: number) {
-		if (!el) return { px: 0, py: 0 };
-		const r = el.getBoundingClientRect();
-		const c = {
-			cx: r.left + r.width / 2,
-			cy: r.top + r.height / 2,
-			r: Math.max(r.width, r.height) / 2
-		};
-		return c.r > 0 ? shareOf({ x, y }, c) : { px: 0, py: 0 };
-	}
-
-	/** Files the tag in what is under (x, y), or at the level in view, at the spot nearest the drop. */
-	function drop(id: string, x: number, y: number) {
-		const into = targetAt(x, y, id);
-		const el =
-			into === null ? null : into === lv ? cloud?.querySelector('[data-here]') : bubbleEl(into);
-		const want = shareIn(el, x, y);
-		const settle = () => {
-			if (into !== null) app.placeInside(settledPlaces(app.tags, id, into, want));
-		};
-		if (parentOf(app.tags, id) === into) app.editTags(null, settle);
-		else if (canFile(app.tags, id, into))
-			app.editTags(movedText(into), () => {
-				app.fileTag(id, into);
-				settle();
-			});
+		if (!canFile(app.tags, id, into)) return;
+		const want = into === null ? null : dropWish(p, circleOf(into), levelCircle());
+		const r = sizes.get(id) ?? LEAF_R;
+		app.editTags(movedText(into), () => {
+			app.fileTag(id, into);
+			if (into !== null && want) app.placeInside(settledPlaces(app.tags, id, into, want));
+			else if (lv === null && n)
+				app.moveTagOnCanvas(
+					id,
+					Math.max(0, snap(n.cx + d.dx - r)),
+					Math.max(0, snap(n.cy + d.dy - r))
+				);
+		});
 	}
 
 	/**
-	 * A press: let go at once it taps; on a bubble, held still it opens the sheet, and moved
-	 * first it drags the bubble.
+	 * A press: let go at once it taps; held still on a bubble it opens the sheet. Moved first
+	 * from a tag or a membrane's name, it drags; anywhere else the tab scrolls.
 	 */
 	function down(e: PointerEvent) {
+		if (!e.isPrimary) return;
 		stopPress();
 		// no mouse events follow, so nothing tapped takes the focus from a new tag's name
 		e.preventDefault();
 		const target = e.target as HTMLElement;
-		const hit = target.closest<HTMLElement>('.bub[data-tp]')?.dataset.tp;
-		const id = hit && hit !== '@new' && tagOf(hit) ? hit : null;
+		const hit = target.closest<HTMLElement>('[data-t]')?.dataset.t;
+		const node = hit ? byId.get(hit) : undefined;
+		const id = node && tagOf(node.id) ? node.id : null;
+		const handle = !!node && (!node.mem || !!target.closest('.cv-label'));
+		const p0 = toCanvas(e);
 		let held = false;
 		let moved = false;
 		const timer = id
@@ -199,21 +277,29 @@
 				}, HOLD)
 			: undefined;
 		const move = (m: PointerEvent) => {
-			if (held || (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < SLOP))
-				return;
+			if (m.pointerId !== e.pointerId || held) return;
+			if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < SLOP) return;
 			moved = true;
 			clearTimeout(timer);
-			if (!id) return;
-			const into = targetAt(m.clientX, m.clientY, id);
-			drag = { id, x: m.clientX, y: m.clientY, hot: into === lv ? null : into };
+			if (!id || !handle) return;
+			const over = targetAt(toCanvas(m), id);
+			drag = {
+				id,
+				sx: m.clientX - e.clientX,
+				sy: m.clientY - e.clientY,
+				over: over === parentOf(app.tags, id) ? null : over
+			};
 		};
 		const end = (u: PointerEvent) => {
+			if (u.pointerId !== e.pointerId) return;
 			stopPress();
 			const d = drag;
 			drag = null;
 			if (u.type !== 'pointerup' || held) return;
-			if (d) drop(d.id, u.clientX, u.clientY);
-			else if (!moved) tap(target);
+			if (d) {
+				const p = toCanvas(u);
+				drop(d.id, p, { dx: p.x - p0.x, dy: p.y - p0.y });
+			} else if (!moved) tap(target);
 		};
 		stopPress = () => {
 			clearTimeout(timer);
@@ -230,6 +316,9 @@
 	function focusIfNew(el: HTMLInputElement, id: string) {
 		if (id === fresh) el.focus();
 	}
+
+	const fontOf = (mem: boolean) =>
+		Math.round(Math.min(mem ? 16 : 20, Math.max(9, 12 * scale * fit.k)));
 </script>
 
 {#snippet label(t: Tag)}
@@ -237,47 +326,9 @@
 	{#if name}{name}{:else}<i>Unnamed</i>{/if}
 {/snippet}
 
-{#snippet bubble(t: Tag, kid: boolean)}
-	{@const kids = childrenOf(app.tags, t.id)}
-	{#if kids.length}
-		<div
-			class="bub grp still"
-			class:kid
-			class:sel={selId === t.id}
-			class:hot={drag?.hot === t.id}
-			class:lifted={drag?.id === t.id}
-			data-tp={t.id}
-			role="button"
-			tabindex="0"
-			style:--c={shownColor(app.tags, t.id)}
-		>
-			<span class="gname">{@render label(t)}</span>
-			<div class="kids">
-				{#each kids as k (k.id)}{@render bubble(k, true)}{/each}
-			</div>
-		</div>
-	{:else}
-		<button
-			class="bub still"
-			class:kid
-			class:sel={selId === t.id}
-			class:hot={drag?.hot === t.id}
-			class:lifted={drag?.id === t.id}
-			data-tp={t.id}
-			style:--c={shownColor(app.tags, t.id)}
-		>
-			{@render label(t)}
-		</button>
-	{/if}
-{/snippet}
-
-{#snippet plus()}
-	<button class="bub new still" data-tp="@new">{@html ICON.plus}<span>Tag</span></button>
-{/snippet}
-
 <div class="tp" data-tagsheet>
-	{#if lv !== null}
-		<div class="tp-crumbs">
+	<div class="tp-top">
+		{#if lv !== null}
 			<Breadcrumb
 				level={lv}
 				onpick={(id) => {
@@ -285,25 +336,91 @@
 					go(id);
 				}}
 			/>
-		</div>
-	{/if}
-	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+		{/if}
+		<span class="spacer"></span>
+		<button class="tp-new" data-new onclick={create}>{@html ICON.plus}<span>Tag</span></button>
+	</div>
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="tp-cloud"
 		bind:this={cloud}
-		onclick={click}
+		bind:clientWidth={vw}
+		bind:clientHeight={vh}
 		onpointerdown={down}
+		onkeydown={key}
 		oncontextmenu={(e) => e.preventDefault()}
 	>
-		{#if lv === null}
-			{#each shown as t (t.id)}{@render bubble(t, false)}{/each}
-			{@render plus()}
-		{:else}
-			<div class="tp-here" data-here style:--c={shownColor(app.tags, lv)}>
-				{#each shown as t (t.id)}{@render bubble(t, false)}{/each}
-				{@render plus()}
-			</div>
-		{/if}
+		<div class="tp-stage" bind:this={stage} style:height="{Math.max(fit.h, vh)}px">
+			{#if lv !== null && frame}
+				{@const R = (sizes.get(lv) ?? LEAF_R) * frame.scale}
+				{#each outer as a, i (a.id)}
+					{@const r = R + (i + 1) * RIM_STEP}
+					<div
+						class="cv-rim"
+						style:--c={shownColor(app.tags, a.id)}
+						style:left="{frame.cx - r}px"
+						style:top="{frame.cy - r}px"
+						style:width="{2 * r}px"
+						style:height="{2 * r}px"
+					></div>
+				{/each}
+				<div
+					class="cv-level"
+					data-level
+					style:--c={shownColor(app.tags, lv)}
+					style:left="{frame.cx - R}px"
+					style:top="{frame.cy - R}px"
+					style:width="{2 * R}px"
+					style:height="{2 * R}px"
+				></div>
+			{/if}
+			{#each nodes as n (n.id)}
+				{@const t = tagOf(n.id)}
+				{#if t}
+					{@const s = toScreen({ x: n.cx, y: n.cy }, fit)}
+					{@const r = n.r * fit.k}
+					<div
+						class="cv-b"
+						class:mem={n.mem}
+						class:unplaced={!n.placed}
+						class:sel={selId === n.id}
+						class:lifted={faded.has(n.id)}
+						class:drop={drag?.over === n.id}
+						data-t={n.id}
+						data-in={n.parent ?? ''}
+						role="button"
+						tabindex={n.placed ? 0 : -1}
+						style:--c={shownColor(app.tags, n.id)}
+						style:left="{s.x - r}px"
+						style:top="{s.y - r}px"
+						style:width="{2 * r}px"
+						style:height="{2 * r}px"
+						style:font-size="{fontOf(n.mem)}px"
+					>
+						<span class="cv-label">{@render label(t)}</span>
+					</div>
+				{/if}
+			{/each}
+			{#if drag}
+				{@const n = byId.get(drag.id)}
+				{#if n}
+					{@const s = toScreen({ x: n.cx, y: n.cy }, fit)}
+					{@const r = n.r * fit.k}
+					<div
+						class="cv-ghost"
+						class:mem={n.mem}
+						style:--c={shownColor(app.tags, n.id)}
+						style:left="{s.x - r + drag.sx}px"
+						style:top="{s.y - r + drag.sy}px"
+						style:width="{2 * r}px"
+						style:height="{2 * r}px"
+						style:font-size="{fontOf(n.mem)}px"
+					>
+						<span class="cv-label">{tagOf(n.id)?.name ?? ''}</span>
+					</div>
+				{/if}
+			{/if}
+		</div>
 	</div>
 	{#if cur}
 		{#key cur.id}
@@ -363,17 +480,6 @@
 		{/key}
 	{/if}
 </div>
-{#if drag}
-	{@const t = tagOf(drag.id)}
-	<div
-		class="tp-chip"
-		style:left="{drag.x}px"
-		style:top="{drag.y}px"
-		style:--c={t ? shownColor(app.tags, t.id) : 'var(--t-gray)'}
-	>
-		<b>{t?.name || 'Unnamed'}</b>
-	</div>
-{/if}
 
 <style>
 	.tp {
@@ -382,106 +488,131 @@
 		display: flex;
 		flex-direction: column;
 	}
-	.tp-crumbs {
-		padding: 8px 10px 0;
-	}
-	.tp-cloud {
-		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
+	.tp-top {
 		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
 		align-items: center;
-		align-content: flex-start;
-		gap: 14px 10px;
-		padding: 18px 14px 24px;
+		gap: 6px;
+		min-height: 40px;
+		padding: 6px 10px 0;
 	}
-	.tp-here {
-		--c: var(--t-gray);
-		flex: 0 0 100%;
-		box-sizing: border-box;
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		align-items: center;
-		gap: 14px 10px;
-		padding: 22px 12px;
-		border-radius: 34px;
-		background: color-mix(in srgb, var(--c) 7%, var(--bg));
-		border: 2px solid color-mix(in srgb, var(--c) 30%, var(--line));
-	}
-	.bub {
-		--c: var(--t-gray);
+	.tp-new {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
+		gap: 4px;
+		height: 34px;
+		padding: 0 14px;
 		border-radius: 999px;
-		padding: 15px 20px;
-		font-size: 15px;
-		font-weight: 650;
-		cursor: pointer;
-		background: color-mix(in srgb, var(--c) 16%, var(--panel));
-		border: 2px solid color-mix(in srgb, var(--c) 50%, var(--line));
-		color: color-mix(in srgb, var(--c) var(--tag-ink), var(--tag-ink-base));
-		box-shadow: 0 4px 14px color-mix(in srgb, var(--c) 18%, transparent);
-		transition:
-			transform 0.14s,
-			background 0.14s;
-		-webkit-user-select: none;
-		user-select: none;
+		border: 1.5px dashed var(--line);
+		background: var(--panel);
+		color: var(--muted);
+		font-size: 14px;
+		font-weight: 600;
 	}
-	.bub:not(.new) {
-		touch-action: none;
-	}
-	.bub :global(svg.i) {
+	.tp-new :global(svg.i) {
 		width: 15px;
 		height: 15px;
 		stroke-width: 2.6;
 	}
-	.bub i {
+	.tp-cloud {
+		flex: 1;
+		min-height: 0;
+		overflow-x: hidden;
+		overflow-y: auto;
+		touch-action: pan-y;
+	}
+	.tp-stage {
+		position: relative;
+	}
+	/* a tag, or a membrane by its name, drags; anywhere else a touch scrolls */
+	.cv-b:not(.mem),
+	.mem > .cv-label {
+		touch-action: none;
+	}
+	.cv-b,
+	.cv-ghost,
+	.cv-level,
+	.cv-rim {
+		--c: var(--t-gray);
+		position: absolute;
+		box-sizing: border-box;
+		border-radius: 50%;
+	}
+	.cv-b {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-weight: 600;
+		line-height: 1.1;
+		-webkit-user-select: none;
+		user-select: none;
+		-webkit-touch-callout: none;
+		background: color-mix(in srgb, var(--c) var(--tag-tint), var(--bg));
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) var(--tag-edge), transparent);
+		color: color-mix(in srgb, var(--c) var(--tag-ink), var(--tag-ink-base));
+	}
+	.cv-b.mem {
+		align-items: flex-start;
+		background: color-mix(in srgb, var(--c) 7%, transparent);
+		box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 40%, transparent);
+	}
+	.cv-label {
+		max-width: 88%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		text-align: center;
+	}
+	.cv-label i {
 		font-weight: 500;
 		opacity: 0.7;
 	}
-	.bub.grp {
-		flex-direction: column;
-		border-radius: 30px;
-		padding: 10px 12px 12px;
-		gap: 8px;
+	.mem > .cv-label {
+		max-width: none;
+		overflow: visible;
+		margin-top: 0.35em;
+		padding: 0.2em 0.4em;
 	}
-	.gname {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
+	.cv-b.sel {
+		box-shadow:
+			inset 0 0 0 2px var(--c),
+			0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent);
 	}
-	.kids {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: 8px;
-	}
-	.bub.kid {
-		padding: 11px 15px;
-		font-size: 13.5px;
-		box-shadow: none;
-	}
-	.bub.sel {
-		outline: 3px solid var(--c);
-		outline-offset: 3px;
-	}
-	.bub.lifted {
+	.cv-b.lifted {
 		opacity: 0.35;
 	}
-	.bub.hot {
-		transform: scale(1.06);
-		background: color-mix(in srgb, var(--c) 42%, var(--panel));
-		border-color: var(--c);
+	.cv-b.drop {
+		box-shadow:
+			inset 0 0 0 2px var(--c),
+			0 0 0 5px color-mix(in srgb, var(--c) 30%, transparent);
+		background: color-mix(in srgb, var(--c) 20%, var(--bg));
 	}
-	.bub.new {
-		border-style: dashed;
-		color: var(--muted);
-		background: var(--panel);
-		box-shadow: none;
+	.unplaced {
+		opacity: 0;
+		pointer-events: none;
+	}
+	.cv-level {
+		background: color-mix(in srgb, var(--c) 6%, var(--bg));
+		box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 45%, transparent);
+	}
+	.cv-rim {
+		pointer-events: none;
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent);
+	}
+	.cv-ghost {
+		pointer-events: none;
+		z-index: 4;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-weight: 600;
+		border: 1.5px dashed var(--c);
+		color: color-mix(in srgb, var(--c) var(--tag-ink), var(--tag-ink-base));
+	}
+	.cv-ghost.mem {
+		align-items: flex-start;
+	}
+	.spacer {
+		flex: 1;
 	}
 	.tp-sheet {
 		display: flex;
@@ -570,9 +701,6 @@
 		align-items: center;
 		gap: 10px;
 	}
-	.spacer {
-		flex: 1;
-	}
 	.tp-del,
 	.tp-done {
 		display: inline-flex;
@@ -597,22 +725,5 @@
 	.tp-done :global(svg.i) {
 		width: 17px;
 		height: 17px;
-	}
-	.tp-chip {
-		--c: var(--t-gray);
-		position: fixed;
-		z-index: 40;
-		transform: translate(-50%, calc(-100% - 26px)) rotate(-3deg);
-		max-width: 170px;
-		padding: 9px 12px;
-		border-radius: 12px;
-		pointer-events: none;
-		background: color-mix(in srgb, var(--c) 16%, var(--panel));
-		border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line));
-		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
-		font-size: 13px;
-	}
-	.tp-chip b {
-		font-weight: 600;
 	}
 </style>
