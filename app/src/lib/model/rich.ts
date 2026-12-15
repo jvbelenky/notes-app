@@ -39,9 +39,15 @@ export function parseDoc(content: string): PMNode {
 	return fromPlain(content);
 }
 
+const isNode = (x: unknown): x is PMNode => typeof x === 'object' && x !== null;
+/** A node's children; anything that is not a node (a stored doc can be damaged) is skipped. */
+const kids = (n: PMNode): PMNode[] => (Array.isArray(n.content) ? n.content.filter(isNode) : []);
+const marksOf = (n: PMNode): Mark[] => (Array.isArray(n.marks) ? n.marks.filter(isNode) : []);
+const levelOf = (n: PMNode) => Math.min(3, Math.max(1, Number(n.attrs?.level) || 1));
+
 function walk(n: PMNode, visit: (n: PMNode) => void): void {
 	visit(n);
-	n.content?.forEach((c) => walk(c, visit));
+	kids(n).forEach((c) => walk(c, visit));
 }
 
 export function imagesOf(d: PMNode): string[] {
@@ -60,26 +66,28 @@ export function losses(d: PMNode): Loss[] {
 	let formatting = false;
 	walk(d, (n) => {
 		if (n.type === 'image') images = true;
-		if (n.marks?.some((m) => FORMATTING.has(m.type))) formatting = true;
+		if (marksOf(n).some((m) => FORMATTING.has(m.type))) formatting = true;
 	});
 	return [...(images ? ['images' as const] : []), ...(formatting ? ['formatting' as const] : [])];
 }
 
 type Ctx = { md: boolean; refs: Map<string, number> };
 
-const hasMark = (n: PMNode, type: string) => n.marks?.find((m) => m.type === type);
+const hasMark = (n: PMNode, type: string) => marksOf(n).find((m) => m.type === type);
 
-function inline(nodes: PMNode[] | undefined, ctx: Ctx): string {
+function inline(parent: PMNode, ctx: Ctx): string {
 	// consecutive text under one link reads as a single link
 	const runs: { href: string | null; parts: string[]; raw: string[] }[] = [];
-	for (const n of nodes ?? []) {
+	for (const n of kids(parent)) {
 		let part: string;
 		if (n.type === 'text') part = n.text ?? '';
 		else if (n.type === 'hardBreak') part = '\n';
 		else if (n.type === 'footnoteRef') {
 			const k = ctx.refs.get(String(n.attrs?.id)) ?? 0;
 			part = ctx.md ? `[^${k}]` : `[${k}]`;
-		} else continue;
+		} else if (n.type === 'image') continue;
+		// a node this build does not know still shows its text
+		else part = typeof n.text === 'string' ? n.text : inline(n, ctx);
 		const raw = part;
 		if (ctx.md && n.type === 'text') {
 			if (hasMark(n, 'code')) part = `\`${part}\``;
@@ -106,11 +114,11 @@ function inline(nodes: PMNode[] | undefined, ctx: Ctx): string {
 		.join('');
 }
 
-const textLines = (n: PMNode, ctx: Ctx) => inline(n.content, ctx).split('\n');
+const textLines = (n: PMNode, ctx: Ctx) => inline(n, ctx).split('\n');
 
-function blocks(nodes: PMNode[] | undefined, ctx: Ctx, sep: string[]): string[] {
+function blocks(parent: PMNode, ctx: Ctx, sep: string[]): string[] {
 	const out: string[] = [];
-	for (const n of nodes ?? []) {
+	for (const n of kids(parent)) {
 		const lines = block(n, ctx);
 		if (!lines) continue;
 		if (out.length) out.push(...sep);
@@ -121,7 +129,7 @@ function blocks(nodes: PMNode[] | undefined, ctx: Ctx, sep: string[]): string[] 
 
 function listLines(n: PMNode, ctx: Ctx): string[] {
 	const start = typeof n.attrs?.start === 'number' ? n.attrs.start : 1;
-	return (n.content ?? []).flatMap((item, i) => {
+	return kids(n).flatMap((item, i) => {
 		const marker =
 			n.type === 'orderedList'
 				? `${start + i}. `
@@ -130,7 +138,7 @@ function listLines(n: PMNode, ctx: Ctx): string[] {
 						? '- [x] '
 						: '- [ ] '
 					: '- ';
-		const lines = blocks(item.content, ctx, []);
+		const lines = blocks(item, ctx, []);
 		if (!lines.length) lines.push('');
 		return lines.map((l, j) => (j === 0 ? marker + l : l ? '  ' + l : l));
 	});
@@ -141,34 +149,41 @@ function block(n: PMNode, ctx: Ctx): string[] | null {
 		case 'paragraph':
 			return textLines(n, ctx);
 		case 'heading': {
-			const level = Math.min(3, Math.max(1, Number(n.attrs?.level) || 1));
 			const [first, ...rest] = textLines(n, ctx);
-			return ['#'.repeat(level) + ' ' + first, ...rest];
+			return ['#'.repeat(levelOf(n)) + ' ' + first, ...rest];
 		}
 		case 'bulletList':
 		case 'orderedList':
 		case 'taskList':
 			return listLines(n, ctx);
 		case 'blockquote':
-			return blocks(n.content, ctx, ctx.md ? [''] : []).map((l) => (l ? '> ' + l : '>'));
+			return blocks(n, ctx, ctx.md ? [''] : []).map((l) => (l ? '> ' + l : '>'));
 		case 'codeBlock': {
-			const code = (n.content ?? []).map((c) => c.text ?? '').join('');
+			const code = kids(n)
+				.map((c) => (typeof c.text === 'string' ? c.text : ''))
+				.join('');
 			if (!ctx.md) return code.split('\n');
 			const lang = typeof n.attrs?.language === 'string' ? n.attrs.language : '';
 			return ['```' + lang, ...code.split('\n'), '```'];
 		}
 		case 'horizontalRule':
 			return ['---'];
-		default:
+		case 'image':
+		case 'footnotes':
 			return null;
+		default:
+			// unknown block: its text, or its own blocks, rather than nothing
+			return typeof n.text === 'string' ? n.text.split('\n') : blocks(n, ctx, ctx.md ? [''] : []);
 	}
 }
 
 function footnoteLines(d: PMNode, ctx: Ctx): string[] {
 	const notes = new Map<string, string>();
-	const box = d.content?.find((n) => n.type === 'footnotes');
-	for (const f of box?.content ?? []) {
-		const text = (f.content ?? []).map((p) => inline(p.content, ctx).replace(/\n/g, ' ')).join(' ');
+	const box = kids(d).find((n) => n.type === 'footnotes');
+	for (const f of box ? kids(box) : []) {
+		const text = kids(f)
+			.map((p) => inline(p, ctx).replace(/\n/g, ' '))
+			.join(' ');
 		notes.set(String(f.attrs?.id), text);
 	}
 	return [...ctx.refs]
@@ -183,7 +198,7 @@ function render(d: PMNode, md: boolean): string {
 		if (id !== null && !refs.has(id)) refs.set(id, refs.size + 1);
 	});
 	const ctx: Ctx = { md, refs };
-	const body = blocks(d.content, ctx, md ? [''] : []);
+	const body = blocks(d, ctx, md ? [''] : []);
 	const notes = footnoteLines(d, ctx);
 	if (notes.length) body.push('', ...notes);
 	return body.join('\n');
@@ -196,8 +211,7 @@ export function headingsOf(d: PMNode): { level: number; text: string }[] {
 	const out: { level: number; text: string }[] = [];
 	const ctx: Ctx = { md: false, refs: new Map() };
 	walk(d, (n) => {
-		if (n.type === 'heading')
-			out.push({ level: Number(n.attrs?.level) || 1, text: inline(n.content, ctx) });
+		if (n.type === 'heading') out.push({ level: levelOf(n), text: inline(n, ctx) });
 	});
 	return out;
 }
@@ -210,7 +224,12 @@ export function textOf(n: Pick<Note, 'type' | 'content'>): string {
 	if (n.type !== 'rich') return n.content;
 	const hit = memo.get(n.content);
 	if (hit !== undefined) return hit;
-	const text = toPlain(parseDoc(n.content));
+	let text: string;
+	try {
+		text = toPlain(parseDoc(n.content));
+	} catch {
+		return n.content;
+	}
 	if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value!);
 	memo.set(n.content, text);
 	return text;

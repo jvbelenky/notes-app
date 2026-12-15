@@ -64,6 +64,16 @@ describe('snapshots', () => {
 		expect(await contents(n.id)).toEqual([['auto', 'first draft']]);
 	});
 
+	it('a blank rich note is not saved either', async () => {
+		const n = app.createNote();
+		const blank = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] });
+		app.editContent(n.id, { type: 'rich', content: blank });
+		await wait(61 * SEC);
+		app.editContent(n.id, { content: 'x' });
+		await wait(61 * SEC);
+		expect(await contents(n.id)).toEqual([]);
+	});
+
 	it('at most one per 5 minutes', async () => {
 		const n = app.createNote();
 		app.editContent(n.id, { content: 'a' });

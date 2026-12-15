@@ -24,7 +24,7 @@ export function placeOf(n: Note): Place {
 	return n.archived ? 'archived' : 'live';
 }
 
-export function isBlank(n: Note): boolean {
+export function isBlank(n: Pick<Note, 'type' | 'title' | 'content'>): boolean {
 	if (n.title.trim() !== '' || textOf(n).trim() !== '') return false;
 	return n.type !== 'rich' || imagesOf(parseDoc(n.content)).length === 0;
 }

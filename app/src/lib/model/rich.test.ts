@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { isBlank } from './lifecycle';
+import { search } from './search';
+import { newNote } from './edits';
 import {
 	fromPlain,
 	headingsOf,
@@ -148,6 +151,8 @@ describe('parseDoc', () => {
 			expect(parseDoc(s).type).toBe('doc');
 		}
 		expect(toPlain(parseDoc('not json'))).toBe('not json');
+		expect(toPlain(parseDoc('[]'))).toBe('[]');
+		expect(toPlain(parseDoc('{"type":"paragraph"}'))).toBe('{"type":"paragraph"}');
 	});
 	it('returns a doc as is', () => {
 		const d = doc(p(t('a')));
@@ -162,7 +167,7 @@ describe('textOf', () => {
 		expect(textOf({ type: 'rich', content: rich })).toBe('# H');
 		expect(textOf({ type: 'whiteboard', content: '{"a":1}' })).toBe('{"a":1}');
 	});
-	it('stays right past the memo bound', () => {
+	it('answers again for content seen before and after many others', () => {
 		for (let i = 0; i < 400; i++) textOf({ type: 'rich', content: `n${i}` });
 		expect(textOf({ type: 'rich', content: 'n0' })).toBe('n0');
 	});
@@ -182,5 +187,37 @@ describe('imagesOf, headingsOf', () => {
 			{ level: 1, text: 'A' },
 			{ level: 2, text: 'B' }
 		]);
+	});
+});
+
+describe('content this build cannot read', () => {
+	const rich = (content: string) => ({ ...newNote('r', 1), type: 'rich' as const, content });
+	it('keeps the text of unknown blocks and inlines', () => {
+		const callout = { type: 'callout', content: [p(t('hi'))] };
+		const d = doc(callout, p(t('a'), { type: 'mention', content: [t('@b')] }, t('c')));
+		expect(toPlain(d)).toBe('hi\na@bc');
+		expect(isBlank(rich(JSON.stringify(doc(callout))))).toBe(false);
+		expect(toMarkdown(d)).toBe('hi\n\na@bc');
+	});
+	it('keeps the text of an unknown leaf with text', () => {
+		expect(toPlain(doc(p({ type: 'emoji', text: 'x' })))).toBe('x');
+	});
+	it('does not throw on malformed docs', () => {
+		const bad = [
+			'{"type":"doc","content":[null,1,"x",{"type":"paragraph","content":[null]}]}',
+			'{"type":"doc","content":"x"}'
+		];
+		for (const content of bad) {
+			const n = rich(content);
+			expect(() => textOf(n)).not.toThrow();
+			expect(() => isBlank(n)).not.toThrow();
+			expect(() => search([n], [], 'q')).not.toThrow();
+		}
+		expect(textOf(rich('{"type":"doc","content":"x"}'))).toBe('');
+	});
+	it('clamps heading levels the same everywhere', () => {
+		const h = { type: 'heading', attrs: { level: 5 }, content: [t('Big')] };
+		expect(toPlain(doc(h))).toBe('### Big');
+		expect(headingsOf(doc(h))).toEqual([{ level: 3, text: 'Big' }]);
 	});
 });

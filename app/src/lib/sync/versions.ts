@@ -1,4 +1,5 @@
 import { newestFirst, type Repo } from '../db/idb';
+import { isBlank } from '../model/lifecycle';
 import type { Note, Version } from '../model/types';
 import type { AppState, Before } from '../state/app.svelte';
 import type { Transport } from './client';
@@ -100,7 +101,7 @@ export function createSnapshotter(
 	}
 
 	async function keep(id: string, before: Before) {
-		if (before.title.trim() === '' && before.content.trim() === '') return;
+		if (isBlank(before)) return;
 		const n = app.noteSnapshot(id);
 		if (!n || n.deleted || sameContent(n, before)) return;
 		const at = now();
