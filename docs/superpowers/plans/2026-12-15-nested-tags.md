@@ -253,6 +253,7 @@ Behavior: tops float as today, children inside, any depth. Drag mode: chip held 
 - Modify: `docs/superpowers/specs/2026-12-05-notes-app-design.md` (point Organization at the nested-tags spec)
 
 - [ ] **Step 1:** Full suites: `npx vitest run`, `npm run check`, `npx prettier --check .`, `npx playwright test`, `npm run test:prod`, `npm run test:sync` → all pass. Windows type-check with the stub compilers (`cargo check --target x86_64-pc-windows-msvc`) → 0 errors.
+- [ ] **Step 1a: Guard for Plan 4.** `PlainEditor` and `TriageEditor` open a note whose `type` isn't `plain` read-only (`readonly` textarea; no `editContent`). Test first: e2e seeds a `rich` note with JSON content, types into it, and the content is unchanged. Commit `editor: other types read-only`.
 - [ ] **Step 2: Old-build check:** seed a 3-deep tree with `px`/`py`, load it in a build of `v0.1.1` (`git worktree` at the tag, `npm run build`, preview on a free port other than 4173), open Projects and Tags, then read the tags back: `parent`, `px`, `py` unchanged.
 - [ ] **Step 3:** With Vivian's go-ahead: merge, push, `npm run deploy`, tag `v0.1.2`, watch the release.
 - [ ] **Step 4: Commit** `git commit -m "v0.1.2"`
