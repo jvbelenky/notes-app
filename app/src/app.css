@@ -23,6 +23,7 @@
 	--t-red: #ff4d5e;
 	--t-yellow: #f5b000;
 	--t-gray: #8a90a0;
+	--fade: #b4b7bf;
 	--tag-tint: 14%;
 	--tag-edge: 30%;
 	--tag-ink: 74%;
@@ -49,6 +50,7 @@
 		--panel: #27282c;
 		--arch-bg: #4a3720;
 		--arch-fg: #f0c99a;
+		--fade: #6b6e76;
 		--tag-tint: 24%;
 		--tag-edge: 42%;
 		--tag-ink: 48%;
@@ -71,6 +73,7 @@
 	--panel: #27282c;
 	--arch-bg: #4a3720;
 	--arch-fg: #f0c99a;
+	--fade: #6b6e76;
 	--tag-tint: 24%;
 	--tag-edge: 42%;
 	--tag-ink: 48%;

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { app } from '../state/app.svelte';
-	import { cssColor, PALETTE } from '../model/tags';
-	import { childrenOf } from '../model/tree';
+	import { PALETTE } from '../model/tags';
+	import { childrenOf, shownColor } from '../model/tree';
 	import type { Tag } from '../model/types';
 	import { ICON } from './icons';
 
@@ -130,7 +130,7 @@
 			data-tp={t.id}
 			role="button"
 			tabindex="0"
-			style:--c={cssColor(t.color)}
+			style:--c={shownColor(app.tags, t.id)}
 		>
 			<span class="gname">{@render label(t)}</span>
 			<div class="kids">
@@ -144,7 +144,7 @@
 			class:sel={selId === t.id}
 			class:lifted={drag?.id === t.id}
 			data-tp={t.id}
-			style:--c={cssColor(t.color)}
+			style:--c={shownColor(app.tags, t.id)}
 		>
 			{@render label(t)}
 		</button>
@@ -201,7 +201,7 @@
 							{#each groups as g (g.id)}
 								<button
 									class="tag"
-									style:--c={cssColor(g.color)}
+									style:--c={shownColor(app.tags, g.id)}
 									aria-pressed={cur.parent === g.id}
 									onclick={() => file(cur.id, g.id)}>{g.name || 'Unnamed'}</button
 								>
@@ -226,7 +226,7 @@
 		class="tp-chip"
 		style:left="{drag.x}px"
 		style:top="{drag.y}px"
-		style:--c={cssColor(t?.color ?? 'gray')}
+		style:--c={t ? shownColor(app.tags, t.id) : 'var(--t-gray)'}
 	>
 		<b>{t?.name || 'Unnamed'}</b>
 	</div>

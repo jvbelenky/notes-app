@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
+	import { shownColor } from '../model/tree';
 	import { ICON } from './icons';
 	import TagMenu from './TagMenu.svelte';
 	import NoteMenu from './NoteMenu.svelte';
 	import { goneText, inText } from './noteActions';
 	import { formatDate } from '../model/date';
 	import { goneInDays, placeOf } from '../model/lifecycle';
-	import { cssColor } from '../model/tags';
+
 	import type { Note } from '../model/types';
 
 	let { note }: { note: Note } = $props();
@@ -68,7 +69,8 @@
 			{:else if place === 'trashed'}<span class="tag arch"
 					>Trash · {goneText(goneInDays(note, Date.now()))}</span
 				>{/if}
-			{#each pills as t (t.id)}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span
+			{#each pills as t (t.id)}<span class="tag" style:--c={shownColor(app.tags, t.id)}
+					>{t.name}</span
 				>{/each}
 			{#if pills.length === 0}<span class="tag">Stream</span>{/if}
 		</span>

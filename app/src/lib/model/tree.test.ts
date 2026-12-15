@@ -8,8 +8,10 @@ import {
 	fileTag,
 	levelsBelow,
 	nestTags,
+	keep,
 	parentOf,
 	resolvedParents,
+	shownColor,
 	takeOut,
 	withGroupFlags
 } from './tree';
@@ -178,5 +180,27 @@ describe('tree', () => {
 			x: 10,
 			y: 20
 		});
+	});
+});
+
+describe('shown color', () => {
+	test('keep fades by 0.62 per level', () => {
+		expect([0, 1, 2, 3].map(keep)).toEqual([100, 62, 38, 24]);
+	});
+
+	test('a leaf shows its own color', () => {
+		expect(shownColor([T('a', null)], 'a')).toBe('var(--t-blue)');
+	});
+
+	test('an umbrella mixes toward the fade grey', () => {
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b')];
+		expect(shownColor(tags, 'a')).toBe('color-mix(in oklch, var(--t-blue) 38%, var(--fade))');
+		expect(shownColor(tags, 'b')).toContain('62%');
+		expect(shownColor(tags, 'b')).toContain('var(--fade)');
+	});
+
+	test('a custom color fades the same way', () => {
+		const tags = [T('a', null, 1, { color: '#123456' }), T('b', 'a')];
+		expect(shownColor(tags, 'a')).toBe('color-mix(in oklch, #123456 62%, var(--fade))');
 	});
 });

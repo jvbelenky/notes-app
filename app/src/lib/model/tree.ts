@@ -1,3 +1,4 @@
+import { cssColor } from './tags';
 import type { Note, Tag } from './types';
 
 /** Projects are arranged by hand: lowest `order` first. */
@@ -184,4 +185,17 @@ export function withGroupFlags(tags: Tag[]): Tag[] {
 	const parents = resolvedParents(tags);
 	const parentIds = new Set(parents.values());
 	return tags.map((t) => (t.group === parentIds.has(t.id) ? t : { ...t, group: !t.group }));
+}
+
+/** Each level of tags below a tag keeps this share of its color. */
+export const FADE = 0.62;
+
+export const keep = (levels: number): number => Math.round(100 * FADE ** levels);
+
+/** The color to show for a tag: umbrellas fade toward grey the more levels they hold. */
+export function shownColor(tags: Tag[], id: string): string {
+	const tag = tags.find((t) => t.id === id);
+	const color = cssColor(tag?.color ?? 'gray');
+	const levels = tag ? levelsBelow(tags, id) : 0;
+	return levels === 0 ? color : `color-mix(in oklch, ${color} ${keep(levels)}%, var(--fade))`;
 }

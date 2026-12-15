@@ -3,8 +3,8 @@
 	import { app } from '../state/app.svelte';
 	import { pushKeyLayer } from '../keys';
 	import { freeSpot, type Point, type Rect } from '../model/canvasLayout';
-	import { cssColor } from '../model/tags';
-	import { childrenOf } from '../model/tree';
+
+	import { childrenOf, shownColor } from '../model/tree';
 	import type { Tag } from '../model/types';
 	import TagInspector from './TagInspector.svelte';
 
@@ -403,7 +403,7 @@
 		class:drop={dropOn === t.id}
 		data-t={t.id}
 		data-top={loose ? '' : undefined}
-		style:--c={cssColor(t.color)}
+		style:--c={shownColor(app.tags, t.id)}
 		style:left={loose ? `${t.x ?? 0}px` : undefined}
 		style:top={loose ? `${t.y ?? 0}px` : undefined}
 	>
@@ -432,7 +432,7 @@
 				data-top=""
 				style:left="{at.x ?? 0}px"
 				style:top="{at.y ?? 0}px"
-				style:--c={cssColor(t.color)}
+				style:--c={shownColor(app.tags, t.id)}
 			>
 				<div class="cv-gh"><span class="sw"></span>{@render name(t)}</div>
 				<div class="cv-kids">
@@ -457,7 +457,7 @@
 	<div class="cv-ghost" style:left="{ghost.x}px" style:top="{ghost.y}px">
 		{#each ghost.ids as id (id)}
 			{@const t = tagOf(id)}
-			{#if t}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span>{/if}
+			{#if t}<span class="tag" style:--c={shownColor(app.tags, t.id)}>{t.name}</span>{/if}
 		{/each}
 	</div>
 {/if}

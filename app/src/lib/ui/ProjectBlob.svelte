@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { byEdited, byOrder } from '../model/search';
-	import { cssColor } from '../model/tags';
-	import { childrenOf } from '../model/tree';
+
+	import { childrenOf, shownColor } from '../model/tree';
 	import { mouseDraggable } from '../gestures/pointer';
 	import { ICON } from './icons';
 	import type { Note, Tag } from '../model/types';
@@ -72,7 +72,7 @@
 </script>
 
 {#if stream || !archive || has(tag)}
-	<div class="blob" class:open style:--c={cssColor(tag.color)}>
+	<div class="blob" class:open style:--c={shownColor(app.tags, tag.id)}>
 		<div
 			class="proj"
 			data-tag={stream ? null : tag.id}

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
+	import { shownColor } from '../model/tree';
 	import { pushKeyLayer } from '../keys';
-	import { cssColor } from '../model/tags';
+
 	import type { Note } from '../model/types';
 	import { ICON } from './icons';
 
@@ -30,10 +31,11 @@
 <div
 	class="tri-edit"
 	data-triage-editor
-	style:--c={tags[0] ? cssColor(tags[0].color) : 'var(--t-gray)'}
+	style:--c={tags[0] ? shownColor(app.tags, tags[0].id) : 'var(--t-gray)'}
 >
 	<div class="te-top">
-		{#each tags as t (t.id)}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span>{/each}
+		{#each tags as t (t.id)}<span class="tag" style:--c={shownColor(app.tags, t.id)}>{t.name}</span
+			>{/each}
 		{#if tags.length === 0}<span class="tag">Stream</span>{/if}
 	</div>
 	<input

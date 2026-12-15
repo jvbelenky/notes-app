@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
+	import { shownColor } from '../model/tree';
 	import { ICON } from './icons';
 	import { goneText, leaveCurrent, openNote, toggleArchive } from './noteActions';
 	import { formatDate } from '../model/date';
 	import { goneInDays, placeOf } from '../model/lifecycle';
 	import { snippet } from '../model/search';
-	import { cssColor } from '../model/tags';
+
 	import { mouseDraggable } from '../gestures/pointer';
 	import type { Note } from '../model/types';
 
@@ -73,7 +74,7 @@
 	data-now={now ? '' : null}
 	draggable={!renaming && place !== 'trashed' && mouseDraggable()}
 	aria-current={note.id === app.ui.currentId}
-	style:--c={first ? cssColor(first.color) : null}
+	style:--c={first ? shownColor(app.tags, first.id) : null}
 	onclick={() => !renaming && openNote(app, note.id)}
 	onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && openNote(app, note.id)}
 	ondblclick={(e) => !(e.target as HTMLElement).closest('input, .acts, .nacts') && onrename()}
@@ -102,7 +103,7 @@
 		<span>{formatDate(note.editedAt, app.ui.dateFormat)}</span>
 		{#each bubbles as t (t.id)}
 			{@const p = t.parent ? app.tags.find((x) => x.id === t.parent) : undefined}
-			<span class="tag" style:--c={cssColor(t.color)}>
+			<span class="tag" style:--c={shownColor(app.tags, t.id)}>
 				{#if p}<span class="sub">{p.name} /</span>{/if}{t.name}
 			</span>
 		{/each}

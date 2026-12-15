@@ -3,8 +3,8 @@
 	import { ICON } from './icons';
 	import { popover } from './popover';
 	import { leaveCurrent } from './noteActions';
-	import { cssColor, nextColor, PALETTE } from '../model/tags';
-	import { childrenOf } from '../model/tree';
+	import { nextColor, PALETTE } from '../model/tags';
+	import { childrenOf, shownColor } from '../model/tree';
 	import { placeOf } from '../model/lifecycle';
 	import type { Note, Tag } from '../model/types';
 
@@ -47,7 +47,7 @@
 		onclick={() => app.toggleTag(note.id, t.id)}
 	>
 		<span class="check">{on ? '✓' : ''}</span>
-		<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span>
+		<span class="tag" style:--c={shownColor(app.tags, t.id)}>{t.name}</span>
 	</button>
 {/snippet}
 

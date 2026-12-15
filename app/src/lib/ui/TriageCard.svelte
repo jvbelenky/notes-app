@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
+	import { shownColor } from '../model/tree';
 	import { ladderLabel } from '../model/lifecycle';
-	import { cssColor } from '../model/tags';
+
 	import type { Note } from '../model/types';
 	import { chip, openTagSpace, vibrate } from '../gestures/drops';
 	import {
@@ -47,7 +48,7 @@
 	const tags = $derived(
 		note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => !!t)
 	);
-	const color = $derived(tags[0] ? cssColor(tags[0].color) : 'var(--t-gray)');
+	const color = $derived(tags[0] ? shownColor(app.tags, tags[0].id) : 'var(--t-gray)');
 	const title = $derived(note.title.trim());
 
 	let dx = $state(0);
@@ -176,7 +177,8 @@
 	role="presentation"
 >
 	<div class="tc-top">
-		{#each tags as t (t.id)}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span>{/each}
+		{#each tags as t (t.id)}<span class="tag" style:--c={shownColor(app.tags, t.id)}>{t.name}</span
+			>{/each}
 		{#if tags.length === 0}<span class="tag">Stream</span>{/if}
 		<span>edited {agoText(note.editedAt)}</span>
 		{#if note.triage === 'new'}<span>· new</span>

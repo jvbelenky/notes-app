@@ -394,3 +394,61 @@ test.describe('tag editor (phone)', () => {
 		await expect(page.locator('.bub', { hasText: 'Home' })).toBeVisible();
 	});
 });
+
+test.describe('shown color', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	const note = (id: string, tags: string[]): Seed => ({
+		id,
+		type: 'plain',
+		content: id,
+		title: '',
+		createdAt: 1,
+		editedAt: Date.now(),
+		tags,
+		order: 1,
+		archived: false,
+		trashedAt: null,
+		triage: 'on',
+		triageDue: Date.now() + 30 * 86_400_000,
+		snoozeStep: 0,
+		deleted: false,
+		fieldTimes: {}
+	});
+
+	test('an umbrella tag is fainter than its leaf', async ({ page }) => {
+		await page.goto('/');
+		await page.locator('[data-rail]').waitFor();
+		await page.waitForFunction(() => '__seed' in window);
+		await page.evaluate(
+			([n, t]) => (window as any).__seed(n, t),
+			[
+				[note('in-a', ['a']), note('in-b', ['b'])],
+				[tag('a'), tag('b', { parent: 'a' })]
+			]
+		);
+		const rail = page.locator('[data-rail]');
+		// the row's --c is the shown color; resolve it to opaque rgb and measure its chroma
+		const chroma = (id: string) =>
+			rail.locator(`[data-id="${id}"]`).evaluate((el) => {
+				const c = getComputedStyle(el).getPropertyValue('--c');
+				const probe = document.createElement('i');
+				probe.style.color = c;
+				document.body.append(probe);
+				const resolved = getComputedStyle(probe).color;
+				probe.remove();
+				const cv = document.createElement('canvas');
+				cv.width = cv.height = 1;
+				const cx = cv.getContext('2d')!;
+				cx.fillStyle = resolved;
+				cx.fillRect(0, 0, 1, 1);
+				const [r, g, b] = cx.getImageData(0, 0, 1, 1).data;
+				return Math.max(r, g, b) - Math.min(r, g, b);
+			});
+		const umbrella = await chroma('in-a');
+		const leaf = await chroma('in-b');
+		expect(leaf).toBeGreaterThan(100);
+		expect(umbrella).toBeGreaterThan(0);
+		expect(umbrella).toBeLessThan(leaf * 0.9);
+	});
+});

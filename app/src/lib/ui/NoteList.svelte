@@ -8,8 +8,8 @@
 	import { installListDrag, type ZonePlace } from '../gestures/pointer';
 	import { byEdited, listNotes, search } from '../model/search';
 	import { isDue } from '../model/lifecycle';
-	import { cssColor } from '../model/tags';
-	import { childrenOf } from '../model/tree';
+
+	import { childrenOf, shownColor } from '../model/tree';
 	import type { Note, Tag } from '../model/types';
 
 	const STREAM: Tag = {
@@ -239,7 +239,7 @@
 		</div>
 		{#if filterName}
 			<div class="active-filter" data-filter>
-				<span class="tag" style:--c={cssColor(filterName.color)}>{filterName.name}</span>
+				<span class="tag" style:--c={shownColor(app.tags, filterName.id)}>{filterName.name}</span>
 				<button aria-label="Clear filter" onclick={() => (filterTag = null)}>&times;</button>
 			</div>
 		{/if}
@@ -255,13 +255,13 @@
 					<div class="chip-line">
 						<button
 							class="tag chip"
-							style:--c={cssColor(t.color)}
+							style:--c={shownColor(app.tags, t.id)}
 							onclick={() => (filterTag = t.id)}>{t.name}</button
 						>
 						{#each childrenOf(app.tags, t.id) as c (c.id)}
 							<button
 								class="tag chip"
-								style:--c={cssColor(c.color)}
+								style:--c={shownColor(app.tags, c.id)}
 								onclick={() => (filterTag = c.id)}
 							>
 								<span class="sub">/</span>{c.name}

@@ -2,8 +2,8 @@
 	import { app } from '../state/app.svelte';
 	import { hitBubble } from '../gestures/bubbleHit';
 	import { pushKeyLayer } from '../keys';
-	import { cssColor, nextColor } from '../model/tags';
-	import { childrenOf } from '../model/tree';
+	import { nextColor } from '../model/tags';
+	import { childrenOf, shownColor } from '../model/tree';
 	import { snippet } from '../model/search';
 	import type { Tag } from '../model/types';
 	import { ICON } from './icons';
@@ -36,7 +36,7 @@
 	const chipText = $derived(note ? note.title.trim() || snippet(note).slice(0, 60) : '');
 	const chipColor = $derived.by(() => {
 		const t = app.tags.find((x) => x.id === note?.tags[0]);
-		return t ? cssColor(t.color) : 'var(--t-gray)';
+		return t ? shownColor(app.tags, t.id) : 'var(--t-gray)';
 	});
 
 	// bubbles drift at slightly different phases
@@ -144,7 +144,7 @@
 			role="button"
 			tabindex="0"
 			aria-pressed={on}
-			style:--c={cssColor(t.color)}
+			style:--c={shownColor(app.tags, t.id)}
 			style:--dl="{delay(t)}s"
 		>
 			<span class="gname"
@@ -164,7 +164,7 @@
 			class:gulp={closing === t.id}
 			data-bub={t.id}
 			aria-pressed={on}
-			style:--c={cssColor(t.color)}
+			style:--c={shownColor(app.tags, t.id)}
 			style:--dl="{delay(t)}s"
 		>
 			{#if on}{@html ICON.check}{/if}<span>{t.name}</span>
@@ -207,7 +207,7 @@
 			<div class="ts-note">
 				{#each note.tags as id (id)}
 					{@const t = app.tags.find((x) => x.id === id)}
-					{#if t}<span class="tag" style:--c={cssColor(t.color)}>{t.name}</span>{/if}
+					{#if t}<span class="tag" style:--c={shownColor(app.tags, t.id)}>{t.name}</span>{/if}
 				{:else}
 					<span class="tag">Stream</span>
 				{/each}
