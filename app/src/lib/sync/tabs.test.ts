@@ -269,13 +269,12 @@ describe('syncLeader', () => {
 
 	it('runs once it holds the lock and keeps holding it', async () => {
 		let granted: (() => Promise<unknown>) | undefined;
-		const request = vi.fn((_name: string, cb: () => Promise<unknown>) => {
+		const request = vi.fn((_name: string, _opts: unknown, cb: () => Promise<unknown>) => {
 			granted = cb;
-			return Promise.resolve();
+			return new Promise(() => {});
 		});
-		vi.stubGlobal('navigator', { locks: { request } });
 		const run = vi.fn();
-		syncLeader(run);
+		syncLeader(run, () => {}, { locks: { request } as unknown as LockManager, doc: shown() });
 		expect(request.mock.calls[0][0]).toBe('notes-sync');
 		expect(run).not.toHaveBeenCalled();
 		let released = false;
@@ -284,4 +283,124 @@ describe('syncLeader', () => {
 		expect(run).toHaveBeenCalledOnce();
 		expect(released).toBe(false);
 	});
+
+	it('a shown tab takes the job from the tab holding it, which then follows', async () => {
+		const locks = fakeLocks();
+		const a = { run: vi.fn(), lost: vi.fn() };
+		syncLeader(a.run, a.lost, { locks, doc: shown() });
+		await settle();
+		expect(a.run).toHaveBeenCalledOnce();
+		const b = { run: vi.fn(), lost: vi.fn() };
+		syncLeader(b.run, b.lost, { locks, doc: shown() });
+		await settle();
+		expect(b.run).toHaveBeenCalledOnce();
+		expect(a.lost).toHaveBeenCalledOnce();
+		expect(b.lost).not.toHaveBeenCalled();
+	});
+
+	it('a hidden tab waits, takes the job when shown, and the old one queues again', async () => {
+		const locks = fakeLocks();
+		const a = { run: vi.fn(), lost: vi.fn() };
+		syncLeader(a.run, a.lost, { locks, doc: shown() });
+		const docB = hidden();
+		const b = { run: vi.fn(), lost: vi.fn() };
+		syncLeader(b.run, b.lost, { locks, doc: docB });
+		await settle();
+		expect(b.run).not.toHaveBeenCalled();
+		docB.show();
+		await settle();
+		expect(b.run).toHaveBeenCalledOnce();
+		expect(a.lost).toHaveBeenCalledOnce();
+		// the tab that took it closes: the old one leads again, once
+		locks.dropHolder();
+		await settle();
+		expect(a.run).toHaveBeenCalledTimes(2);
+		expect(b.run).toHaveBeenCalledOnce();
+	});
+
+	it('being shown while leading changes nothing', async () => {
+		const locks = fakeLocks();
+		const doc = hidden();
+		const a = { run: vi.fn(), lost: vi.fn() };
+		syncLeader(a.run, a.lost, { locks, doc });
+		await settle();
+		doc.show();
+		await settle();
+		expect(a.run).toHaveBeenCalledOnce();
+		expect(a.lost).not.toHaveBeenCalled();
+	});
 });
+
+type Doc = { visibilityState: string; addEventListener(t: string, f: () => void): void };
+
+function fakeDoc(state: string) {
+	const fns: (() => void)[] = [];
+	return {
+		visibilityState: state,
+		addEventListener: (_t: string, f: () => void) => void fns.push(f),
+		show() {
+			this.visibilityState = 'visible';
+			for (const f of fns) f();
+		}
+	};
+}
+const shown = (): Doc & { show(): void } => fakeDoc('visible');
+const hidden = (): Doc & { show(): void } => fakeDoc('hidden');
+
+/** One lock with a queue, `steal` and `signal`, as navigator.locks behaves for one name. */
+function fakeLocks(): LockManager & { dropHolder(): void } {
+	type Waiter = {
+		cb: () => Promise<unknown>;
+		resolve: (v: unknown) => void;
+		reject: (e: unknown) => void;
+	};
+	let holder: { end: (e?: unknown) => void } | null = null;
+	let stealing = false;
+	const queue: Waiter[] = [];
+	const abort = () => new DOMException('', 'AbortError');
+	function start(w: Waiter) {
+		let done = false;
+		holder = {
+			end(e) {
+				if (done) return;
+				done = true;
+				holder = null;
+				if (e) w.reject(e);
+				grant();
+			}
+		};
+		void Promise.resolve(w.cb()).then(() => holder?.end());
+	}
+	function grant() {
+		if (!holder && !stealing && queue.length) start(queue.shift()!);
+	}
+	const request = (
+		_name: string,
+		opts: { steal?: boolean; signal?: AbortSignal },
+		cb: () => Promise<unknown>
+	) =>
+		new Promise((resolve, reject) => {
+			const w: Waiter = { cb, resolve, reject };
+			opts.signal?.addEventListener('abort', () => {
+				const i = queue.indexOf(w);
+				if (i >= 0) {
+					queue.splice(i, 1);
+					reject(abort());
+				}
+			});
+			if (opts.steal) {
+				stealing = true;
+				holder?.end(abort());
+				stealing = false;
+				start(w);
+			} else {
+				queue.push(w);
+				queueMicrotask(grant);
+			}
+		});
+	return {
+		request,
+		query: async () => ({}),
+		dropHolder: () => holder?.end()
+	} as unknown as LockManager & { dropHolder(): void };
+}

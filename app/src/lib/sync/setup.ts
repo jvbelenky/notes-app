@@ -23,8 +23,8 @@ export interface SyncSetup extends VersionServer {
 
 export interface SetupDeps {
 	transport?: (token: string) => Transport;
-	/** Calls `run` once this tab is the one that syncs. */
-	lead?: (run: () => void) => void;
+	/** Calls `run` once this tab is the one that syncs, and `lost` if another tab takes that over. */
+	lead?: (run: () => void, lost: () => void) => void;
 }
 
 /**
@@ -144,11 +144,18 @@ export function startSync(
 	});
 	post({ ask: true });
 
-	lead(() => {
-		if (closed) return;
-		leader = true;
-		void refresh();
-	});
+	lead(
+		() => {
+			if (closed) return;
+			leader = true;
+			void refresh();
+		},
+		() => {
+			// a tab that was shown syncs now; its status arrives on the channel
+			leader = false;
+			stopEngine();
+		}
+	);
 
 	async function connect(passphrase: string): Promise<ConnectResult> {
 		const { token, key } = await deriveKeys(passphrase);

@@ -279,6 +279,31 @@ test('two tabs: one syncs, both show the dot', async ({ browser }) => {
 	await other.context.close();
 });
 
+test('a tab that holds sync but never answers does not hold it up', async ({ browser }) => {
+	const context = await browser.newContext({ viewport: DESKTOP });
+	// what a tab Android has put to sleep looks like: it has the lock and runs nothing
+	const asleep = await context.newPage();
+	await asleep.goto(`${APP}/icon-192.png`);
+	await asleep.evaluate(() => {
+		void navigator.locks.request('notes-sync', () => new Promise(() => {}));
+	});
+	const awake = await context.newPage();
+	await open(awake);
+	await connect(awake);
+	await expect(dot(awake, 'In sync')).toBeVisible();
+	await awake.keyboard.press('Escape');
+	const text = `while the other tab sleeps ${uid()}`;
+	await write(awake, text);
+	await syncNow(awake);
+
+	const other = await device(browser);
+	await connect(other.page);
+	await syncNow(other.page);
+	await expect(rows(other.page).filter({ hasText: text })).toHaveCount(1);
+	await context.close();
+	await other.context.close();
+});
+
 test('concurrent edits show the banner on both devices', async ({ browser }) => {
 	const a = await device(browser);
 	const b = await device(browser);

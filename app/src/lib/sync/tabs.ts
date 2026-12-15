@@ -45,16 +45,58 @@ async function reload(app: AppState, repo: Repo, key: string): Promise<void> {
 	}
 }
 
-/** Runs the sync engine in one tab only: the one that holds the lock, for the page's life. */
-export function syncLeader(run: () => void): void {
-	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+interface LeaderEnv {
+	locks: LockManager | undefined;
+	doc:
+		| { visibilityState: string; addEventListener(type: 'visibilitychange', f: () => void): void }
+		| undefined;
+}
+
+const here = (): LeaderEnv => ({
+	locks: typeof navigator === 'undefined' ? undefined : navigator.locks,
+	doc: typeof document === 'undefined' ? undefined : document
+});
+
+/**
+ * Runs the sync engine in one tab only: the one holding the lock. A tab that is shown takes
+ * the lock from whichever holds it, since that one may be asleep in the background (Android
+ * freezes tabs) and would otherwise hold sync up for good; `lost` runs in the tab it was taken
+ * from, which then waits its turn again.
+ */
+export function syncLeader(run: () => void, lost: () => void = () => {}, env = here()): void {
+	const { locks, doc } = env;
 	if (!locks) return run();
-	void locks.request('notes-sync', () => {
-		try {
-			run();
-		} catch (e) {
-			console.error(e);
-		}
-		return new Promise<never>(() => {});
+	let held = false;
+	let waiting: AbortController | null = null;
+	const shown = () => !doc || doc.visibilityState === 'visible';
+
+	function take(steal: boolean) {
+		waiting?.abort();
+		const ask = new AbortController();
+		waiting = steal ? null : ask;
+		const opts: LockOptions = steal ? { steal: true } : { signal: ask.signal };
+		locks!
+			.request('notes-sync', opts, () => {
+				if (waiting === ask) waiting = null;
+				held = true;
+				try {
+					run();
+				} catch (e) {
+					console.error(e);
+				}
+				return new Promise<never>(() => {});
+			})
+			.catch(() => {
+				// aborted while waiting, or taken by a tab that was shown
+				if (!held || ask.signal.aborted) return;
+				held = false;
+				lost();
+				take(false);
+			});
+	}
+
+	take(shown());
+	doc?.addEventListener('visibilitychange', () => {
+		if (shown() && !held) take(true);
 	});
 }
