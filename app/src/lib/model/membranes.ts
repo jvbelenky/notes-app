@@ -1,166 +1,194 @@
 import type { Point } from './canvasLayout';
-import { ancestors, childrenOf } from './tree';
+import { resolvedParents } from './tree';
 import type { Tag } from './types';
 
 /** A leaf bubble's radius at scale 1. */
 export const LEAF_R = 34;
-/** Room kept between a child and its membrane's rim. */
+/** Room kept between a child and its membrane's rim, and between siblings. */
 export const PAD = 14;
 
-const MAX_P = 0.9;
-const GAP = PAD / 2;
-
-interface Item {
-	id: string;
-	r: number;
-	px: number;
-	py: number;
-}
+const STEP = 8;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const byOrderThenId = (a: Tag, b: Tag): number => a.order - b.order || (a.id < b.id ? -1 : 1);
 
-/** A stored position, pulled in to |p| <= MAX_P; null when missing. */
-function stored(t: Tag): { px: number; py: number } | null {
-	if (!finite(t.px) || !finite(t.py)) return null;
-	const m = Math.hypot(t.px, t.py);
-	return m > MAX_P ? { px: (t.px / m) * MAX_P, py: (t.py / m) * MAX_P } : { px: t.px, py: t.py };
-}
+/** A membrane is sized by what it holds, never by where things sit. */
+const sized = (rs: number[]): number =>
+	rs.length === 0
+		? LEAF_R
+		: Math.max(1.6 * Math.max(...rs), 1.25 * Math.sqrt(rs.reduce((s, r) => s + (r + PAD) ** 2, 0)));
 
-/** The radius that holds these children: inside the rim with PAD, and roomy around the biggest. */
-function enclosing(items: Item[]): number {
-	if (items.length === 0) return LEAF_R;
-	let R = 1.6 * Math.max(...items.map((i) => i.r));
-	for (const i of items)
-		R = Math.max(R, (i.r + PAD) / (1 - Math.min(Math.hypot(i.px, i.py), MAX_P)));
-	return R;
-}
-
-/** Gap between a candidate and its siblings at the radius the whole set implies; negative = overlap. */
-function clearance(placed: Item[], cand: Item): number {
-	const R = enclosing([...placed, cand]);
-	let least = Infinity;
-	for (const i of placed) {
-		const d = Math.hypot(i.px - cand.px, i.py - cand.py) * R - i.r - cand.r;
-		least = Math.min(least, d);
+/** Parents resolved once; children by (order, id). */
+function structure(tags: Tag[], withRadii = true) {
+	const parents = resolvedParents(tags);
+	const kids = new Map<string, Tag[]>();
+	for (const t of tags) {
+		const p = parents.get(t.id) ?? null;
+		if (p !== null) kids.set(p, [...(kids.get(p) ?? []), t]);
 	}
+	for (const list of kids.values()) list.sort(byOrderThenId);
+	const radii = new Map<string, number>();
+	const radius = (id: string): number => {
+		let r = radii.get(id);
+		if (r === undefined) {
+			r = sized((kids.get(id) ?? []).map((c) => radius(c.id)));
+			radii.set(id, r);
+		}
+		return r;
+	};
+	if (withRadii) for (const t of tags) radius(t.id);
+	return { parents, kids, radii };
+}
+
+/** Every tag's radius in one pass. */
+export const radii = (tags: Tag[]): Map<string, number> => structure(tags).radii;
+
+/** Leaf: LEAF_R. Membrane: sized by its contents, recursively. */
+export const radiusOf = (tags: Tag[], id: string): number =>
+	structure(tags).radii.get(id) ?? LEAF_R;
+
+interface Circle {
+	x: number;
+	y: number;
+	r: number;
+}
+
+/** How far a circle at (x,y) is from breaking the rules; negative = broken. Tiers loosen the rules. */
+function slack(placed: Circle[], c: Circle, R: number, gap: number, rim: number): number {
+	let least = R - rim - Math.hypot(c.x, c.y) - c.r;
+	for (const o of placed)
+		least = Math.min(least, Math.hypot(o.x - c.x, o.y - c.y) - o.r - c.r - gap);
 	return least;
 }
 
-const byOrderThenId = (a: Tag, b: Tag): number => a.order - b.order || (a.id < b.id ? -1 : 1);
+const TIERS = [
+	{ gap: PAD, rim: PAD },
+	{ gap: 0, rim: 0 }
+];
 
-/** Candidate relative spots: the centre, then rings out to MAX_P. */
-const CANDIDATES: { px: number; py: number }[] = (() => {
-	const out = [{ px: 0, py: 0 }];
-	for (let k = 0; k < 9; k++) {
-		const ring = 0.2 + (k * (MAX_P - 0.2)) / 8;
-		const n = Math.max(6, Math.round(ring * 36));
+/** The first candidate that is clear in the strictest tier possible; else the roomiest one. */
+function pick(placed: Circle[], r: number, R: number, candidates: Iterable<Point>): Point {
+	const list = [...candidates];
+	for (const { gap, rim } of TIERS) {
+		for (const p of list) if (slack(placed, { ...p, r }, R, gap, rim) >= 0) return p;
+	}
+	const slacks = list.map((p) => slack(placed, { ...p, r }, R, 0, 0));
+	const roomiest = Math.max(...slacks);
+	return list[slacks.findIndex((s) => s >= roomiest - STEP)] ?? list[0];
+}
+
+/** Rings from the rim inward, every STEP px, ending at the centre. */
+function* spiral(max: number): Generator<Point> {
+	for (let rho = max, k = 0; rho > 0; rho -= STEP, k++) {
+		const n = Math.ceil((2 * Math.PI * rho) / STEP);
 		for (let i = 0; i < n; i++) {
 			const a = (2 * Math.PI * (i + (k % 2) / 2)) / n;
-			out.push({ px: ring * Math.cos(a), py: ring * Math.sin(a) });
+			yield { x: rho * Math.cos(a), y: rho * Math.sin(a) };
 		}
 	}
-	return out;
-})();
-
-/** Lays out the children of `id`; always returns items in a fixed order. */
-function layout(tags: Tag[], id: string): Item[] {
-	const kids = childrenOf(tags, id).sort(byOrderThenId);
-	const item = (t: Tag, p: { px: number; py: number }): Item => ({
-		id: t.id,
-		r: radiusOf(tags, t.id),
-		...p
-	});
-	const have = new Map<string, Item>();
-	for (const t of kids) {
-		const p = stored(t);
-		if (p) have.set(t.id, item(t, p));
-	}
-	const placed = [...have.values()];
-	for (const t of kids) {
-		if (have.has(t.id)) continue;
-		const base = item(t, { px: 0, py: 0 });
-		let best = CANDIDATES[0];
-		let bestFree = -Infinity;
-		let bestR = Infinity;
-		for (const c of CANDIDATES) {
-			const cand = { ...base, ...c };
-			const free = placed.length === 0 ? 0 : clearance(placed, cand);
-			const R = enclosing([...placed, cand]);
-			// First fit that is clear, tightest radius wins; else the roomiest spot.
-			const better =
-				free >= GAP ? bestFree < GAP || R < bestR - 1e-9 : bestFree < GAP && free > bestFree + 1e-9;
-			if (better) {
-				best = c;
-				bestFree = free;
-				bestR = R;
-			}
-		}
-		const done = { ...base, ...best };
-		have.set(t.id, done);
-		placed.push(done);
-	}
-	return kids.map((t) => have.get(t.id)!);
+	yield { x: 0, y: 0 };
 }
 
-/** Leaf: LEAF_R. Membrane: encloses its children at their positions (see `enclosing`). */
-export function radiusOf(tags: Tag[], id: string): number {
-	return enclosing(layout(tags, id));
+/** Stored positions pulled inside the rim; null where there is none. */
+function keptAt(t: Tag, r: number, R: number): Point | null {
+	if (!finite(t.px) || !finite(t.py)) return null;
+	const reach = Math.max(0, R - r - PAD);
+	const m = Math.hypot(t.px * R, t.py * R);
+	const k = m > reach && m > 0 ? reach / m : 1;
+	return { x: t.px * R * k, y: t.py * R * k };
 }
 
-/** Every child's place inside `id`, kept where stored and found for those without. */
+/** Lays out the children of `id` in absolute units from its centre, at its radius. */
+function layout(tags: Tag[], id: string) {
+	const { kids, radii: rs } = structure(tags);
+	const list = kids.get(id) ?? [];
+	const R = rs.get(id) ?? LEAF_R;
+	const at = new Map<string, Circle>();
+	for (const t of list) {
+		const r = rs.get(t.id)!;
+		const p = keptAt(t, r, R);
+		if (p) at.set(t.id, { ...p, r });
+	}
+	const placed = [...at.values()];
+	const loose = list
+		.filter((t) => !at.has(t.id))
+		.sort((a, b) => rs.get(b.id)! - rs.get(a.id)! || byOrderThenId(a, b));
+	for (const t of loose) {
+		const r = rs.get(t.id)!;
+		const p = list.length === 1 ? { x: 0, y: 0 } : pick(placed, r, R, spiral(Math.max(0, R - r)));
+		const c = { ...p, r };
+		at.set(t.id, c);
+		placed.push(c);
+	}
+	return { list, at, R };
+}
+
+/** Every child's place inside `id` (as a share of its radius): kept where stored, found for the rest. */
 export function placeChildren(tags: Tag[], id: string): Map<string, { px: number; py: number }> {
-	return new Map(layout(tags, id).map((i) => [i.id, { px: i.px, py: i.py }]));
+	const { list, at, R } = layout(tags, id);
+	return new Map(list.map((t) => [t.id, { px: at.get(t.id)!.x / R, py: at.get(t.id)!.y / R }]));
 }
 
-/** The free spot nearest `at` for a new child of radius `r`, within |p| <= MAX_P. */
+/**
+ * The free spot nearest `at` for a new child of radius `r`, as a share of the radius the
+ * membrane has once the child is in it (that is the radius to draw and store it at).
+ */
 export function spotInside(
 	tags: Tag[],
 	id: string,
 	at: { px: number; py: number },
 	r: number
 ): { px: number; py: number } {
-	const placed = layout(tags, id);
-	const m = Math.hypot(at.px, at.py);
-	const want =
-		!finite(m) || !finite(at.px) || !finite(at.py)
-			? { px: 0, py: 0 }
-			: m > MAX_P
-				? { px: (at.px / m) * MAX_P, py: (at.py / m) * MAX_P }
-				: at;
-	if (placed.length === 0) return want;
-	const near = (c: { px: number; py: number }) => Math.hypot(c.px - want.px, c.py - want.py);
-	const grid = [want];
-	for (let x = -MAX_P; x <= MAX_P + 1e-9; x += 0.05)
-		for (let y = -MAX_P; y <= MAX_P + 1e-9; y += 0.05)
-			if (Math.hypot(x, y) <= MAX_P + 1e-9) grid.push({ px: x, py: y });
-	grid.sort((a, b) => near(a) - near(b));
-	let best = grid[0];
-	let bestFree = -Infinity;
-	for (const c of grid) {
-		const free = clearance(placed, { id: '', r, ...c });
-		if (free >= GAP) return c;
-		if (free > bestFree) {
-			best = c;
-			bestFree = free;
+	const { kids, radii: rs } = structure(tags);
+	const list = kids.get(id) ?? [];
+	const R = sized([...list.map((t) => rs.get(t.id)!), r]);
+	const placed = list.map((t) => {
+		const cr = rs.get(t.id)!;
+		const p = keptAt(t, cr, R) ?? { x: 0, y: 0 };
+		return { ...p, r: cr };
+	});
+	// Those without a position of their own sit where placeChildren puts them at the old radius.
+	const own = layout(tags, id);
+	list.forEach((t, i) => {
+		if (!finite(t.px) || !finite(t.py)) {
+			const c = own.at.get(t.id)!;
+			placed[i] = { x: (c.x / own.R) * R, y: (c.y / own.R) * R, r: c.r };
 		}
-	}
-	return best;
+	});
+	const reach = Math.max(0, R - r);
+	let want = { x: finite(at.px) ? at.px * R : 0, y: finite(at.py) ? at.py * R : 0 };
+	const m = Math.hypot(want.x, want.y);
+	if (m > reach && m > 0) want = { x: (want.x / m) * reach, y: (want.y / m) * reach };
+	const grid: Point[] = [want];
+	for (let x = -reach; x <= reach; x += STEP)
+		for (let y = -reach; y <= reach; y += STEP) if (Math.hypot(x, y) <= reach) grid.push({ x, y });
+	const dist = (p: Point) => Math.hypot(p.x - want.x, p.y - want.y);
+	grid.sort((a, b) => dist(a) - dist(b));
+	const spot = pick(placed, r, R, grid);
+	return { px: spot.x / R, py: spot.y / R };
 }
 
-/** The deepest drawn membrane containing `point`, else `level`. `scale` multiplies radii. */
+/**
+ * The deepest drawn membrane containing `point`, else `level`. `scale` multiplies radii;
+ * pass `sizes` (from `radii`) to skip recomputing them.
+ */
 export function membraneAt(
 	tags: Tag[],
 	level: string | null,
 	point: Point,
 	centers: Map<string, Point>,
-	scale = 1
+	scale = 1,
+	sizes?: Map<string, number>
 ): string | null {
+	const { parents, kids, radii: own } = structure(tags, !sizes);
+	const rs = sizes ?? own;
 	let found: string | null = level;
 	let deepest = -1;
 	for (const [id, c] of centers) {
-		if (childrenOf(tags, id).length === 0) continue;
-		if (Math.hypot(point.x - c.x, point.y - c.y) > radiusOf(tags, id) * scale) continue;
-		const depth = ancestors(tags, id).length;
+		if (!kids.has(id)) continue;
+		if (Math.hypot(point.x - c.x, point.y - c.y) > (rs.get(id) ?? LEAF_R) * scale) continue;
+		let depth = 0;
+		for (let p = parents.get(id) ?? null; p !== null; p = parents.get(p) ?? null) depth++;
 		if (depth > deepest) {
 			deepest = depth;
 			found = id;

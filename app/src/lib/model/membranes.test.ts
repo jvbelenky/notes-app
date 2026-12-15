@@ -43,16 +43,14 @@ describe('radiusOf', () => {
 			T('c', 'm', { px: 0, py: -0.6 })
 		];
 		const R = radiusOf(tags, 'm');
-		for (const id of ['a', 'b', 'c']) {
-			const t = tags.find((x) => x.id === id)!;
-			expect(Math.hypot(t.px!, t.py!) * R + LEAF_R + PAD).toBeLessThanOrEqual(R + 1e-9);
-		}
+		for (const [, p] of placeChildren(tags, 'm'))
+			expect(Math.hypot(p.px, p.py) * R + LEAF_R + PAD).toBeLessThanOrEqual(R + 1e-9);
 		expect(R).toBeGreaterThanOrEqual(1.6 * LEAF_R);
 	});
 
 	test('never below 1.6 x the largest child', () => {
 		const tags = [T('m', null), T('a', 'm', { px: 0, py: 0 })];
-		expect(radiusOf(tags, 'm')).toBeCloseTo(1.6 * LEAF_R);
+		expect(radiusOf(tags, 'm')).toBeGreaterThanOrEqual(1.6 * LEAF_R);
 	});
 
 	test('nests: a membrane inside a membrane is bigger than its child', () => {
@@ -76,8 +74,8 @@ describe('radiusOf', () => {
 
 describe('placeChildren', () => {
 	test('keeps stored positions', () => {
-		const tags = [T('m', null), T('a', 'm', { px: 0.3, py: -0.2 })];
-		expect(placeChildren(tags, 'm').get('a')).toEqual({ px: 0.3, py: -0.2 });
+		const tags = [T('m', null), T('a', 'm', { px: 0.1, py: -0.05 })];
+		expect(placeChildren(tags, 'm').get('a')).toEqual({ px: 0.1, py: -0.05 });
 	});
 
 	test('8 unplaced children do not overlap and sit inside the rim', () => {
@@ -96,7 +94,7 @@ describe('placeChildren', () => {
 	test('a child missing px/py (old build) is not stacked on a placed sibling', () => {
 		const tags = [
 			T('m', null),
-			T('a', 'm', { px: 0, py: 0, order: 0 }),
+			T('a', 'm', { px: -0.4, py: 0, order: 0 }),
 			T('b', 'm', { order: 1, px: undefined, py: null })
 		];
 		const pos = placeChildren(tags, 'm');
@@ -122,7 +120,7 @@ describe('placeChildren', () => {
 
 describe('spotInside', () => {
 	test('avoids an occupied spot', () => {
-		const tags = [T('m', null), T('a', 'm', { px: 0, py: 0 }), T('b', 'm', { px: 0.5, py: 0 })];
+		const tags = [T('m', null), T('a', 'm', { px: -0.4, py: 0 }), T('b', 'm', { px: 0.4, py: 0 })];
 		const s = spotInside(tags, 'm', { px: 0, py: 0 }, LEAF_R);
 		expect(Math.hypot(s.px, s.py)).toBeLessThanOrEqual(0.9 + 1e-9);
 		const withNew = [...tags, T('n', 'm', { px: s.px, py: s.py })];
@@ -139,10 +137,11 @@ describe('spotInside', () => {
 		expect(s.py).toBeCloseTo(0);
 	});
 
-	test('an empty membrane takes the requested spot, clamped to 0.9', () => {
+	test('an empty membrane takes the requested spot, pulled inside the rim', () => {
 		const tags = [T('m', null)];
 		const s = spotInside(tags, 'm', { px: 3, py: 0 }, LEAF_R);
-		expect(Math.hypot(s.px, s.py)).toBeCloseTo(0.9);
+		expect(s.px).toBeGreaterThan(0);
+		expect(Math.hypot(s.px, s.py)).toBeLessThan(1);
 	});
 });
 
@@ -175,6 +174,62 @@ describe('membraneAt', () => {
 
 	test('scale multiplies radii', () => {
 		const rm = radiusOf(tags, 'm');
-		expect(membraneAt(tags, null, { x: 500 + rm * 0.9, y: 500 }, centers, 0.5)).toBe('o');
+		expect(membraneAt(tags, null, { x: 500 + rm * 0.6, y: 500 }, centers, 0.5)).toBe('o');
+	});
+});
+
+describe('sized by contents (R6)', () => {
+	const bound = (n: number) => 1.25 * Math.sqrt(n * (LEAF_R + PAD) ** 2);
+	test.each([2, 8, 16, 30])('R for %i unplaced leaves is within 1.3x of the area bound', (n) => {
+		const tags = [T('m', null), ...kids(n)];
+		expect(radiusOf(tags, 'm')).toBeLessThanOrEqual(1.3 * Math.max(bound(n), 1.6 * LEAF_R));
+	});
+
+	test('dropping next to a lone centred child keeps R modest and the spot near the drop', () => {
+		const tags = [T('m', null), T('a', 'm', { px: 0, py: 0 })];
+		const R0 = radiusOf(tags, 'm');
+		const grown = [...tags, T('n', 'm')];
+		const R1 = radiusOf(grown, 'm');
+		expect(R1).toBeLessThanOrEqual(1.5 * R0);
+		const s = spotInside(tags, 'm', { px: 45 / R1, py: 0 }, LEAF_R);
+		expect(Math.hypot(s.px * R1 - 45, s.py * R1)).toBeLessThanOrEqual(2 * LEAF_R);
+	});
+
+	test('no two children overlap for n = 1..30 unplaced', () => {
+		for (let n = 1; n <= 30; n++) {
+			const cs = circles([T('m', null), ...kids(n)], 'm');
+			const R = radiusOf([T('m', null), ...kids(n)], 'm');
+			for (const c of cs) expect(Math.hypot(c.x, c.y) + c.r).toBeLessThanOrEqual(R + 1e-6);
+			for (let i = 0; i < cs.length; i++)
+				for (let j = i + 1; j < cs.length; j++)
+					expect(Math.hypot(cs[i].x - cs[j].x, cs[i].y - cs[j].y)).toBeGreaterThanOrEqual(
+						cs[i].r + cs[j].r
+					);
+		}
+	});
+
+	test('positions never change R', () => {
+		const a = [T('m', null), ...kids(4)];
+		const b = [T('m', null), ...kids(4, 'm', () => ({ px: 0.9, py: 0 }))];
+		expect(radiusOf(a, 'm')).toBe(radiusOf(b, 'm'));
+	});
+
+	test('perf: radii() and membraneAt with a precomputed map on 420 tags', async () => {
+		const { radii } = await import('./membranes');
+		const tags: Tag[] = [];
+		for (let i = 0; i < 20; i++) {
+			tags.push(T(`t${i}`, null, { order: i }));
+			for (let j = 0; j < 20; j++) tags.push(T(`t${i}_${j}`, `t${i}`, { order: j }));
+		}
+		let t0 = performance.now();
+		const rs = radii(tags);
+		const tRadii = performance.now() - t0;
+		const centers = new Map(tags.map((t, i) => [t.id, { x: i, y: i }]));
+		t0 = performance.now();
+		membraneAt(tags, null, { x: 5, y: 5 }, centers, 1, rs);
+		const tAt = performance.now() - t0;
+		console.log(`perf radii=${tRadii.toFixed(1)}ms membraneAt=${tAt.toFixed(1)}ms`);
+		expect(tRadii).toBeLessThan(200);
+		expect(tAt).toBeLessThan(50);
 	});
 });
