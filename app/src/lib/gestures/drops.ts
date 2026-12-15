@@ -1,9 +1,9 @@
 // The drop rules for dragging in the list, shared by the mouse (HTML drag and drop)
 // and a finger (long-press). Notes: reorder within a blob, file into a project or Stream,
 // drop on Archive, or carry into the Tag zone. Projects: reorder among siblings, or file
-// a top-level project into a group.
+// a project into any other (never into itself or what it holds).
 import { app } from '../state/app.svelte';
-import { childrenOf, parentOf } from '../model/tree';
+import { canFile, childrenOf, parentOf } from '../model/tree';
 import { placeOf } from '../model/lifecycle';
 import { isPhone, toggleArchive } from '../ui/noteActions';
 
@@ -95,16 +95,16 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 		const t = tagOf(d.id);
 		const u = tagOf(pr.dataset.tag);
 		if (!t || !u) return false;
-		if (u.group && !t.group && parentOf(app.tags, t.id) === null) {
-			const r = pr.getBoundingClientRect();
-			const f = (y - r.top) / r.height;
-			if (f > 0.25 && f < 0.75) {
-				pr.classList.add('drop-into');
-				return true;
-			}
+		// the middle half files it into the blob; the top and bottom quarters reorder among siblings
+		const r = pr.getBoundingClientRect();
+		const f = (y - r.top) / r.height;
+		if (f > 0.25 && f < 0.75) {
+			if (!canFile(app.tags, t.id, u.id)) return false;
+			pr.classList.add('drop-into');
+			return true;
 		}
 		if (parentOf(app.tags, u.id) !== parentOf(app.tags, t.id)) return false;
-		pr.classList.add(half(pr, y));
+		pr.classList.add(f <= 0.25 ? 'drop-before' : 'drop-after');
 		return true;
 	}
 

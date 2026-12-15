@@ -496,6 +496,7 @@ export class AppState {
 
 	/** Files a project into a group from the list, at the group's end. */
 	fileProject(id: string, groupId: string): void {
+		if (!tree.canFile(this.tags, id, groupId)) return;
 		const order = tagRules.lastOrder(tree.childrenOf(this.tags, groupId));
 		this.organise('Moved', () =>
 			this.replaceTags(

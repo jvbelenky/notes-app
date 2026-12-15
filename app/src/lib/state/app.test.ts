@@ -289,6 +289,16 @@ describe('AppState', () => {
 		expect(app.tags.find((x) => x.id === p.id)!.parent).toBe(null);
 	});
 
+	it('fileProject into its own descendant changes nothing', async () => {
+		const app = await setup();
+		const a = app.addTag({ name: 'a' });
+		const b = app.addTag({ name: 'b', parent: a.id });
+		const before = JSON.stringify(app.tags);
+		app.fileProject(a.id, b.id);
+		expect(JSON.stringify(app.tags)).toBe(before);
+		expect(app.toast?.text).not.toBe('Moved');
+	});
+
 	it('emptyTrash deletes every trashed note in one undo step', async () => {
 		const app = await setup();
 		const a = app.createNote();

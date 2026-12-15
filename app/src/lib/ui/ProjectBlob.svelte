@@ -2,7 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { byEdited, byOrder } from '../model/search';
 
-	import { childrenOf, shownColor } from '../model/tree';
+	import { childrenOf, shownColor, within } from '../model/tree';
 	import { mouseDraggable } from '../gestures/pointer';
 	import { ICON } from './icons';
 	import type { Note, Tag } from '../model/types';
@@ -11,6 +11,7 @@
 
 	let {
 		tag,
+		depth = 0,
 		stream = false,
 		notes,
 		archive,
@@ -22,6 +23,7 @@
 		onrenametag = () => {}
 	}: {
 		tag: Tag;
+		depth?: number;
 		stream?: boolean;
 		notes: Note[];
 		archive: boolean;
@@ -52,8 +54,12 @@
 		ontagrenamed(tag.id, save ? el.value.trim() : null);
 	}
 
-	const has = (t: Tag): boolean =>
-		notes.some((n) => n.tags.includes(t.id)) || childrenOf(app.tags, t.id).some(has);
+	const has = (t: Tag): boolean => {
+		const set = within(app.tags, t.id);
+		return notes.some((n) => n.tags.some((id) => set.has(id)));
+	};
+	// the indent grows for four levels, then every deeper blob lines up with the fourth
+	const step = $derived(depth > 0 && depth <= 4 ? 1 : 0);
 
 	const open = $derived(app.ui.expanded.includes(tag.id));
 	const tagged = (n: Note) => n.tags.some((id) => app.tags.some((t) => t.id === id));
@@ -72,7 +78,7 @@
 </script>
 
 {#if stream || !archive || has(tag)}
-	<div class="blob" class:open style:--c={shownColor(app.tags, tag.id)}>
+	<div class="blob" class:open style:--c={shownColor(app.tags, tag.id)} style:--step={step}>
 		<div
 			class="proj"
 			data-tag={stream ? null : tag.id}
@@ -120,9 +126,19 @@
 			{/if}
 		</div>
 		{#if open}
+			{#each own as n (n.id)}
+				<NoteRow
+					note={n}
+					inBlob
+					renaming={renamingId === n.id}
+					onrename={() => onrename(n.id)}
+					onrenamed={(t) => onrenamed(n.id, t)}
+				/>
+			{/each}
 			{#each stream ? [] : childrenOf(app.tags, tag.id) as c (c.id)}
 				<ProjectBlob
 					tag={c}
+					depth={depth + 1}
 					{notes}
 					{archive}
 					{renamingId}
@@ -131,15 +147,6 @@
 					{renamingTag}
 					{ontagrenamed}
 					{onrenametag}
-				/>
-			{/each}
-			{#each own as n (n.id)}
-				<NoteRow
-					note={n}
-					inBlob
-					renaming={renamingId === n.id}
-					onrename={() => onrename(n.id)}
-					onrenamed={(t) => onrenamed(n.id, t)}
 				/>
 			{/each}
 		{/if}
@@ -152,9 +159,10 @@
 		background: color-mix(in srgb, var(--c) var(--tag-tint), transparent);
 		border-radius: 11px;
 		margin: 4px 0;
+		--indent: 8px;
 	}
 	.blob :global(.blob) {
-		margin: 3px 5px;
+		margin: 3px 5px 3px calc(var(--indent) * var(--step, 1));
 	}
 	.blob.open {
 		padding-bottom: 4px;

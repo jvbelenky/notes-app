@@ -272,6 +272,28 @@ test.describe('projects in the list, desktop', () => {
 		await expect.poll(() => tagIds(page)).toEqual(['g', 'k', 'p']);
 	});
 
+	test('dragging a project into its own descendant does nothing', async ({ page }) => {
+		await seed(page, [], [tag('a'), tag('b', { parent: 'a' }), tag('c', { parent: 'b' })]);
+		await projects(page, ['a', 'b']);
+		await mouseDrag(page, header(page, 'a'), header(page, 'c'));
+		await expect(page.locator('.toast')).toHaveCount(0);
+		await expect(rail(page).locator('.blob:has(> [data-tag="c"]) [data-tag="a"]')).toHaveCount(0);
+		await expect.poll(() => tagIds(page)).toEqual(['a', 'b', 'c']);
+	});
+
+	test('dragging a project into another nests it', async ({ page }) => {
+		await seed(page, [], [tag('a', { order: 0 }), tag('b', { order: 1 }), tag('c', { order: 2 })]);
+		await projects(page, []);
+		await mouseDrag(page, header(page, 'c'), header(page, 'a'));
+		await expect(
+			rail(page).locator('.blob:has(> [data-tag="a"]) > .blob > [data-tag="c"]')
+		).toBeVisible();
+		await mouseDrag(page, header(page, 'b'), header(page, 'c'));
+		await expect(
+			rail(page).locator('.blob:has(> [data-tag="a"]) .blob:has(> [data-tag="c"]) [data-tag="b"]')
+		).toBeVisible();
+	});
+
 	test('rename by the pencil or a double-click; Esc cancels', async ({ page }) => {
 		await seed(page, [], [tag('a')]);
 		await projects(page, []);

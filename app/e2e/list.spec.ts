@@ -79,7 +79,7 @@ test.describe('note list', () => {
 		expect((await row(page, 'a').boundingBox())!.height).toBeLessThan(tall - 10);
 	});
 
-	test('Projects: Stream first, then blobs; a group opens to subprojects then notes, without repeating the tag', async ({
+	test('Projects: Stream first, then blobs; a group opens to its notes then subprojects, without repeating the tag', async ({
 		page
 	}) => {
 		await seed(
@@ -99,7 +99,7 @@ test.describe('note list', () => {
 		await rail(page).locator('[data-tag="work"]').click();
 		await expect(row(page, 'inwork')).toBeVisible();
 		const kid = (await rail(page).locator('[data-tag="kid"]').boundingBox())!;
-		expect(kid.y).toBeLessThan((await row(page, 'inwork').boundingBox())!.y);
+		expect((await row(page, 'inwork').boundingBox())!.y).toBeLessThan(kid.y);
 		await expect(row(page, 'inwork').locator('.tag')).toHaveCount(0);
 		await rail(page).locator('[data-stream]').click();
 		await expect(row(page, 'loose')).toBeVisible();
@@ -445,5 +445,62 @@ test.describe('phone list', () => {
 		await expect(row(page, 'a').getByRole('button', { name: 'Archive' })).toBeHidden();
 		await row(page, 'a').click();
 		await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toBeVisible();
+	});
+});
+
+test.describe('nested projects, desktop', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	const chain = (n: number) =>
+		Array.from({ length: n }, (_, i) => tag(`d${i + 1}`, { parent: i ? `d${i}` : null }));
+	const openAll = async (page: Page, n: number) => {
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		for (let i = 1; i <= n; i++) await rail(page).locator(`[data-tag="d${i}"]`).click();
+	};
+
+	test('projects nest three deep', async ({ page }) => {
+		await seed(
+			page,
+			[note('deep', { tags: ['c'] })],
+			[tag('a'), tag('b', { parent: 'a' }), tag('c', { parent: 'b' })]
+		);
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		for (const id of ['a', 'b', 'c']) await rail(page).locator(`[data-tag="${id}"]`).click();
+		await expect(
+			rail(page).locator(
+				'.blob:has(> [data-tag="a"]) .blob:has(> [data-tag="b"]) .blob:has(> [data-tag="c"]) > [data-id="deep"]'
+			)
+		).toHaveCount(1);
+		await expect(row(page, 'deep')).toHaveCount(1);
+	});
+
+	test('indent stops after four levels', async ({ page }) => {
+		await seed(page, [], chain(7));
+		await openAll(page, 7);
+		const left = async (i: number) =>
+			(await rail(page).locator(`[data-tag="d${i}"]`).boundingBox())!.x;
+		const l = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(left));
+		expect(l[1]).toBeGreaterThan(l[0]);
+		expect(l[3]).toBeGreaterThan(l[2]);
+		expect(l[4]).toBeGreaterThan(l[3]);
+		expect(l[5]).toBe(l[4]);
+		expect(l[6]).toBe(l[4]);
+	});
+
+	test('archive shows an umbrella when only a descendant has archived notes', async ({ page }) => {
+		await seed(
+			page,
+			[note('old', { archived: true, tags: ['c'] })],
+			[tag('a'), tag('b', { parent: 'a' }), tag('c', { parent: 'b' }), tag('z', { color: 'green' })]
+		);
+		await tabs(page).getByRole('button', { name: 'Archive' }).click();
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		for (const id of ['a', 'b']) {
+			await expect(rail(page).locator(`[data-tag="${id}"]`)).toBeVisible();
+			await rail(page).locator(`[data-tag="${id}"]`).click();
+		}
+		await expect(rail(page).locator('[data-tag="c"]')).toBeVisible();
+		await expect(row(page, 'old')).toHaveCount(0);
+		await expect(rail(page).locator('[data-tag="z"]')).toHaveCount(0);
 	});
 });
