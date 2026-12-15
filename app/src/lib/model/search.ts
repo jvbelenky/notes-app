@@ -1,4 +1,5 @@
 import { isBlank, placeOf } from './lifecycle';
+import { ancestors } from './tree';
 import type { Note, Tag } from './types';
 
 export const byEdited = (a: Note, b: Note): number => b.editedAt - a.editedAt;
@@ -23,11 +24,14 @@ export function listNotes(
 export function search(notes: Note[], tags: Tag[], q: string): { live: Note[]; archived: Note[] } {
 	const needle = q.trim().toLowerCase();
 	if (!needle) return { live: [], archived: [] };
-	const names = new Map(tags.map((t) => [t.id, t.name.toLowerCase()]));
+	// a note belongs to every tag above its own, so it answers to their names too
+	const names = new Map(
+		tags.map((t) => [t.id, [t, ...ancestors(tags, t.id)].map((a) => a.name.toLowerCase())])
+	);
 	const hit = (n: Note) =>
 		n.title.toLowerCase().includes(needle) ||
 		n.content.toLowerCase().includes(needle) ||
-		n.tags.some((id) => names.get(id)?.includes(needle));
+		n.tags.some((id) => names.get(id)?.some((name) => name.includes(needle)));
 	const matches = (place: 'live' | 'archived') =>
 		listNotes(notes, { place }).filter(hit).sort(byEdited);
 	return { live: matches('live'), archived: matches('archived') };

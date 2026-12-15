@@ -45,6 +45,18 @@ describe('search', () => {
 		expect(search(notes, tags, 'garden').live.map((n) => n.id)).toEqual(['b', 'a']);
 	});
 
+	it('a query for an umbrella finds notes tagged anywhere inside it', () => {
+		const nested: Tag[] = [
+			{ ...tags[0], id: 'u', name: 'illuminate' },
+			{ ...tags[0], id: 'e', name: 'export', parent: 'u' },
+			{ ...tags[0], id: 'p', name: 'pdf', parent: 'e' }
+		];
+		const notes = [mk('a', { content: 'x', tags: ['p'] }), mk('b', { content: 'x' })];
+		expect(search(notes, nested, 'illuminate').live.map((n) => n.id)).toEqual(['a']);
+		expect(search(notes, nested, 'export').live.map((n) => n.id)).toEqual(['a']);
+		expect(search(notes, nested, 'pdf').live.map((n) => n.id)).toEqual(['a']);
+	});
+
 	it('empty query returns nothing', () => {
 		expect(search([mk('a')], tags, '  ')).toEqual({ live: [], archived: [] });
 	});
