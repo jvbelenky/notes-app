@@ -514,6 +514,8 @@ test.describe('pills, edges and the tag menu', () => {
 		for (const s of await stripes.all()) expect((await s.boundingBox())!.width).toBe(4);
 		const xs = await Promise.all((await stripes.all()).map(async (s) => (await box(s)).x));
 		expect(xs).toEqual([...xs].sort((p, q) => p - q));
+		const edge = await box(row('n').locator('.edge'));
+		expect((await box(row('n').locator('.t'))).x).toBeGreaterThanOrEqual(edge.x + edge.width);
 		await expect(row('top').locator('.edge > span')).toHaveCount(1);
 		await expect(row('none').locator('.edge')).toHaveCount(0);
 	});
@@ -547,5 +549,31 @@ test.describe('pills, edges and the tag menu', () => {
 		await expect(menu.getByRole('menuitemcheckbox', { name: 'outer' }).locator('.dot')).toHaveCount(
 			0
 		);
+	});
+
+	test('a new tag goes inside the option that last had keyboard focus', async ({ page }) => {
+		await seedNotes(page, [mk('n', [])]);
+		const menu = await openMenu(page);
+		await page.mouse.move(0, 0);
+		await menu.getByRole('menuitemcheckbox', { name: 'b' }).focus();
+		const field = menu.getByRole('textbox', { name: 'New tag' });
+		await field.focus();
+		await field.fill('kbd');
+		await field.press('Enter');
+		await expect(menu.getByRole('menuitemcheckbox', { name: 'kbd' }).locator('.dot')).toHaveCount(
+			2
+		);
+	});
+
+	test('a new tag goes inside the option just clicked under the mouse', async ({ page }) => {
+		await seedNotes(page, [mk('n', [])]);
+		const menu = await openMenu(page);
+		await menu.getByRole('menuitemcheckbox', { name: 'a' }).click();
+		const field = menu.getByRole('textbox', { name: 'New tag' });
+		await field.fill('clicked');
+		await field.press('Enter');
+		await expect(
+			menu.getByRole('menuitemcheckbox', { name: 'clicked' }).locator('.dot')
+		).toHaveCount(1);
 	});
 });

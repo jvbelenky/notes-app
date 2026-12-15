@@ -77,6 +77,7 @@
 	draggable={!renaming && place !== 'trashed' && mouseDraggable()}
 	aria-current={note.id === app.ui.currentId}
 	style:--c={first ? shownColor(app.tags, first.id) : null}
+	style:--edge="{stripes.length * 4}px"
 	onclick={() => !renaming && openNote(app, note.id)}
 	onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && openNote(app, note.id)}
 	ondblclick={(e) => !(e.target as HTMLElement).closest('input, .acts, .nacts') && onrename()}
@@ -186,7 +187,7 @@
 		text-align: left;
 		border-radius: 7px;
 		margin: 1px 0;
-		padding: 6px 8px;
+		padding: 6px 8px 6px max(8px, calc(var(--edge, 0px) + 4px));
 		cursor: pointer;
 		min-width: 0;
 	}

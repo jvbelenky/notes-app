@@ -35,6 +35,7 @@
 		if (!note.tags.includes(t.id)) app.toggleTag(note.id, t.id);
 		name = '';
 		picked = null;
+		focus = null;
 	}
 
 	function leave(a: 'letGo' | 'restore' | 'untrash') {
@@ -53,18 +54,22 @@
 		onmouseenter={() => (hover = t.id)}
 		onmouseleave={() => (hover = null)}
 		onfocus={() => (focus = t.id)}
-		onblur={() => (focus = null)}
-		onclick={() => {
-			app.toggleTag(note.id, t.id);
-			hover = null;
-		}}
+		onclick={() => app.toggleTag(note.id, t.id)}
 	>
 		<span class="check">{on ? '✓' : ''}</span>
 		<TagPill tag={t} />
 	</button>
 {/snippet}
 
-<div class="pop menu" role="menu" aria-label="Tags" bind:this={menu}>
+<div
+	class="pop menu"
+	role="menu"
+	aria-label="Tags"
+	bind:this={menu}
+	onfocusout={(e) => {
+		if (!menu.contains(e.relatedTarget as Node | null)) focus = null;
+	}}
+>
 	<button
 		class="opt"
 		role="menuitemradio"
