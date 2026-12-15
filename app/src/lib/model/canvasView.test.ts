@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawn, dropTarget, MAX_SCALE, shareOf, zoomFrame } from './canvasView';
+import { drawn, dropTarget, MAX_SCALE, RIM_STEP, shareOf, zoomFrame } from './canvasView';
 import { LEAF_R, radii } from './membranes';
 import type { Tag } from './types';
 
@@ -100,11 +100,41 @@ describe('dropTarget', () => {
 		expect(dropTarget(TAGS, null, { x: l.cx, y: l.cy }, ns, ['a'], 1, sizes)).toBe('leaf');
 	});
 
-	it('what is dragged is never its own target, but its children still are', () => {
+	it('what is dragged, and all inside it, is never a target', () => {
 		const m = at('m');
 		expect(dropTarget(TAGS, null, { x: m.cx, y: m.cy + m.r - 5 }, ns, ['m'], 1, sizes)).toBeNull();
 		const a = at('a');
-		expect(dropTarget(TAGS, null, { x: a.cx, y: a.cy }, ns, ['m'], 1, sizes)).toBe('a');
+		expect(dropTarget(TAGS, null, { x: a.cx, y: a.cy }, ns, ['m'], 1, sizes)).toBeNull();
+	});
+});
+
+describe('dropTarget outside the zoomed membrane', () => {
+	const DEEP = [
+		tag('top', { x: 0, y: 0 }),
+		tag('mid', { parent: 'top' }),
+		tag('low', { parent: 'mid' }),
+		tag('k', { parent: 'low' })
+	];
+	const sizes = radii(DEEP);
+	const frame = { cx: 400, cy: 300, scale: 1 };
+	const ns = drawn(DEEP, 'low', frame, sizes);
+	const R = sizes.get('low')!;
+	const zoom = { cx: 400, cy: 300, r: R, outer: ['mid', 'top'] };
+	const below = (d: number) => ({ x: 400, y: 300 + d });
+
+	it('inside the circle, the level as before', () => {
+		expect(dropTarget(DEEP, 'low', below(R - 2), ns, ['k'], 1, sizes, zoom)).toBe('low');
+	});
+
+	it('in a rim band, the ancestor whose rim it is', () => {
+		expect(dropTarget(DEEP, 'low', below(R + RIM_STEP / 2), ns, ['k'], 1, sizes, zoom)).toBe('mid');
+		expect(dropTarget(DEEP, 'low', below(R + RIM_STEP * 1.5), ns, ['k'], 1, sizes, zoom)).toBe(
+			'top'
+		);
+	});
+
+	it('beyond every rim, the top level', () => {
+		expect(dropTarget(DEEP, 'low', below(R + 200), ns, ['k'], 1, sizes, zoom)).toBeNull();
 	});
 });
 

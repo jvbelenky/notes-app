@@ -93,9 +93,19 @@ export function drawn(
 	return out;
 }
 
+/** The zoomed membrane as drawn, and the tags it sits in (parent first), one faint rim each. */
+export interface Zoom {
+	cx: number;
+	cy: number;
+	r: number;
+	outer: string[];
+}
+
 /**
  * Where a drop at `point` would file the dragged tags: the deepest membrane under it, or a
- * bubble with nothing inside yet, else `level`. What is dragged never counts, its insides do.
+ * bubble with nothing inside yet, else `level`. What is dragged, and all inside it, never
+ * counts. Zoomed, a drop outside the membrane goes into the tag whose rim band holds it,
+ * or to the top level (null) beyond every rim.
  */
 export function dropTarget(
 	tags: Tag[],
@@ -104,13 +114,23 @@ export function dropTarget(
 	nodes: Drawn[],
 	dragged: string[],
 	scale: number,
-	sizes: Map<string, number>
+	sizes: Map<string, number>,
+	zoom?: Zoom
 ): string | null {
-	const live = nodes.filter((n) => n.placed && !dragged.includes(n.id));
+	if (zoom) {
+		const out = Math.hypot(point.x - zoom.cx, point.y - zoom.cy) - zoom.r;
+		if (out > 0) return zoom.outer[Math.ceil(out / RIM_STEP) - 1] ?? null;
+	}
+	const byId = new Map(nodes.map((n) => [n.id, n]));
+	const carried = (n: Drawn) => {
+		for (let k: Drawn | undefined = n; k; k = byId.get(k.parent ?? ''))
+			if (dragged.includes(k.id)) return true;
+		return false;
+	};
+	const live = nodes.filter((n) => n.placed && !carried(n));
 	const centers = new Map(live.map((n) => [n.id, { x: n.cx, y: n.cy }]));
 	const m = membraneAt(tags, level, point, centers, scale, sizes);
 	const leaf = live.find((n) => !n.mem && Math.hypot(point.x - n.cx, point.y - n.cy) <= n.r);
-	const byId = new Map(nodes.map((n) => [n.id, n]));
 	const depth = (id: string | null) => {
 		let d = 0;
 		for (let n = id === null ? undefined : byId.get(id); n; n = byId.get(n.parent ?? '')) d++;

@@ -220,15 +220,20 @@
 		editing = id;
 	}
 
-	/** The tags move up out of the membrane in view; at the top level they land beside it. */
+	/** Tags that land at the top level from inside: placed beside the top-level tag holding the view. */
+	function landBeside(ids: string[]) {
+		if (lv === null) return;
+		const host = tagOf(outer[outer.length - 1]?.id ?? lv);
+		if (!host || host.x === null || host.y === null) return;
+		const right = host.x + 2 * (sizes.get(host.id) ?? LEAF_R) + 20;
+		for (const id of ids) near.set(id, { x: right, y: host.y });
+	}
+
+	/** The tags move up out of the membrane in view. */
 	function takeOut(ids: string[]) {
 		if (lv === null) return;
-		const host = tagOf(lv);
+		if (parentOf(app.tags, lv) === null) landBeside(ids);
 		app.takeOut(ids);
-		if (host && host.x !== null && host.y !== null) {
-			const right = host.x + 2 * (sizes.get(host.id) ?? LEAF_R) + 20;
-			for (const id of ids) near.set(id, { x: right, y: host.y });
-		}
 		sel = [];
 	}
 
@@ -237,17 +242,40 @@
 		sel = [];
 	}
 
-	/** Drops the dragged tags at `p`, moved by (dx, dy): into what is under it, else within the level. */
+	/** Zoomed, the membrane in view as drawn, with the tags it sits in (parent first). */
+	const zoomOf = () => {
+		const c = levelCircle();
+		return c ? { ...c, outer: outer.map((t) => t.id).reverse() } : undefined;
+	};
+
+	/**
+	 * Drops the dragged tags at `p`, moved by (dx, dy): into what is under it (or, outside the
+	 * zoomed membrane, the tag whose rim is there, or the top level), else within the level.
+	 */
 	function drop(ids: string[], p: Point, d: { dx: number; dy: number }) {
 		const before = byId;
-		const into = dropTarget(app.tags, lv, p, nodes, ids, scale, sizes);
-		if (into !== lv && into !== null) {
+		const circle = levelCircle();
+		const into = dropTarget(app.tags, lv, p, nodes, ids, scale, sizes, zoomOf());
+		if (into !== lv) {
+			if (!ids.every((id) => canFile(app.tags, id, into))) return;
+			if (into === null) {
+				landBeside(ids);
+				app.editTags('Moved out', () => ids.forEach((id) => app.fileTag(id, null)));
+				return;
+			}
 			const host = before.get(into);
-			if (!host || !ids.every((id) => canFile(app.tags, id, into))) return;
+			// an ancestor's rim: land on its side facing the drop
+			const out = circle && shareOf(p, circle);
+			const away = out ? Math.hypot(out.px, out.py) || 1 : 1;
+			const want = host
+				? shareOf(p, host)
+				: out
+					? { px: (0.7 * out.px) / away, py: (0.7 * out.py) / away }
+					: { px: 0, py: 0 };
 			app.editTags('Moved to ' + (tagOf(into)?.name ?? ''), () => {
 				for (const id of ids) {
 					app.fileTag(id, into);
-					settle(id, into, shareOf(p, host));
+					settle(id, into, want);
 				}
 			});
 		} else if (lv === null) {
@@ -258,10 +286,8 @@
 					app.moveTagOnCanvas(id, Math.max(0, snap(t.x + d.dx)), Math.max(0, snap(t.y + d.dy)));
 				}
 			});
-		} else {
+		} else if (circle) {
 			const inside = lv;
-			const circle = levelCircle();
-			if (!circle) return;
 			app.editTags(null, () => {
 				for (const id of ids) {
 					const n = before.get(id);
@@ -360,7 +386,7 @@
 				moved = true;
 				busy = true;
 				const p = toCanvas(m);
-				const over = dropTarget(app.tags, lv, p, nodes, ids, scale, sizes);
+				const over = dropTarget(app.tags, lv, p, nodes, ids, scale, sizes, zoomOf());
 				drag = { ids, dx: p.x - p0.x, dy: p.y - p0.y, over: over === lv ? null : over };
 			},
 			(u, _, d) => {

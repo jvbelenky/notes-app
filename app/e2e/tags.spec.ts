@@ -51,6 +51,7 @@ test.describe('tag canvas (desktop)', () => {
 
 	const cv = (page: Page) => page.locator('[data-canvas]');
 	const t = (page: Page, id: string) => cv(page).locator(`[data-t="${id}"]`);
+	const xy = (p: { x: number; y: number }): [number, number] => [p.x, p.y];
 	const crumbs = (page: Page) => page.getByRole('navigation', { name: 'Breadcrumb' });
 	/** A point inside a membrane, near its top, clear of what it holds. */
 	const rim = async (l: Locator) => {
@@ -137,18 +138,60 @@ test.describe('tag canvas (desktop)', () => {
 	});
 
 	test('dropping a tag into its own child does nothing', async ({ page }) => {
-		const before = await box(t(page, 'illuminate'));
 		const from = await rim(t(page, 'illuminate'));
 		const to = await mid(t(page, 'lab'));
 		await page.mouse.move(from.x, from.y);
 		await page.mouse.down();
 		await page.mouse.move(from.x + 5, from.y + 5, { steps: 3 });
+		await expect(t(page, 'lab')).not.toHaveClass(/drop/);
 		await page.mouse.move(to.x, to.y, { steps: 8 });
+		await expect(t(page, 'lab')).not.toHaveClass(/drop/);
 		await page.mouse.up();
 		await expect(t(page, 'lab')).toHaveAttribute('data-in', 'illuminate');
 		await expect(t(page, 'illuminate')).toHaveAttribute('data-in', '');
-		expect(await box(t(page, 'illuminate'))).toEqual(before);
-		await expect(bar(page).getByRole('button', { name: 'Undo' })).toBeDisabled();
+	});
+
+	test('a short move of a membrane moves it', async ({ page }) => {
+		const before = await box(t(page, 'illuminate'));
+		const a = await mid(t(page, 'lab'));
+		await page.mouse.move(a.x, a.y);
+		await page.mouse.down();
+		await page.mouse.move(a.x + 20, a.y + 20, { steps: 5 });
+		await page.mouse.up();
+		await expect.poll(async () => (await box(t(page, 'illuminate'))).x).toBeGreaterThan(before.x);
+		await expect(t(page, 'lab')).toHaveAttribute('data-in', 'illuminate');
+	});
+
+	test('dropping outside the zoomed membrane steps the tag out', async ({ page }) => {
+		await openTags(page, [
+			tag('a', { x: 40, y: 40 }),
+			tag('b', { parent: 'a' }),
+			tag('c', { parent: 'b' })
+		]);
+		await page.mouse.dblclick(...xy(await rim(t(page, 'a'))));
+		await page.mouse.dblclick(...xy(await rim(t(page, 'b'))));
+		await expect(crumbs(page).getByRole('button')).toHaveText(['All tags', 'a', 'b']);
+		const lvl = await box(cv(page).locator('[data-level]'));
+		// just outside the rim: into a, whose faint rim is there
+		await drag(page, t(page, 'c'), { x: lvl.x + lvl.width / 2, y: lvl.y - 4 });
+		await expect(t(page, 'c')).toHaveCount(0);
+		await crumbs(page).getByRole('button', { name: 'a', exact: true }).click();
+		await expect(t(page, 'c')).toHaveAttribute('data-in', 'a');
+		await bar(page).getByRole('button', { name: 'Undo' }).click();
+		await expect(t(page, 'c')).toHaveAttribute('data-in', 'b');
+
+		// far outside every rim: the top level
+		await page.mouse.dblclick(...xy(await rim(t(page, 'b'))));
+		await expect(crumbs(page).getByRole('button')).toHaveText(['All tags', 'a', 'b']);
+		const c = await box(cv(page));
+		await drag(page, t(page, 'c'), { x: c.x + 10, y: c.y + c.height - 10 });
+		await expect(t(page, 'c')).toHaveCount(0);
+		await crumbs(page).getByRole('button', { name: 'All tags' }).click();
+		await expect(t(page, 'c')).toHaveAttribute('data-in', '');
+		await expect(t(page, 'c')).toHaveAttribute('data-top', '');
+		await expectNoOverlaps(page);
+		await bar(page).getByRole('button', { name: 'Undo' }).click();
+		await expect(t(page, 'c')).toHaveAttribute('data-in', 'b');
 	});
 
 	test('a bubble inside a membrane moves the membrane', async ({ page }) => {
