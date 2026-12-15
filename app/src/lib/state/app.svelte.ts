@@ -127,7 +127,7 @@ export class AppState {
 		this.now = now;
 		const data = await repo.loadAll();
 		this.notes = data.notes;
-		this.tags = data.tags;
+		this.tags = tree.withGroupFlags(data.tags);
 		for (const n of data.notes) this.baseAt.set(n.id, n.editedAt);
 		const ui = { ...DEFAULT_UI } as Record<string, unknown>;
 		for (const k of Object.keys(DEFAULT_UI)) {
@@ -293,6 +293,7 @@ export class AppState {
 				put((repo) => repo.putTag(plain, { remote: remote(`tag:${r.id}`) }), `tag:${r.id}`)
 			);
 		}
+		this.tags = tree.withGroupFlags(this.tags);
 		await Promise.all(writes);
 		return kept;
 	}

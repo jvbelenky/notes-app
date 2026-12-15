@@ -139,4 +139,44 @@ describe('tree', () => {
 		expect(again[0]).toBe(fine[0]);
 		expect(again[1]).toBe(fine[1]);
 	});
+
+	test('two independent loops are each broken at their own oldest tag', () => {
+		const tags = [T('a', 'b', 5), T('b', 'a', 3), T('c', 'd', 2), T('d', 'c', 8)];
+		const p = resolvedParents(tags);
+		expect([p.get('a'), p.get('b'), p.get('c'), p.get('d')]).toEqual(['b', null, null, 'c']);
+	});
+
+	test('a chain hanging off a loop keeps its parent; only the loop is cut', () => {
+		const tags = [T('a', 'b', 5), T('b', 'a', 3), T('x', 'a', 1), T('y', 'x', 1)];
+		const p = resolvedParents(tags);
+		expect([p.get('b'), p.get('a'), p.get('x'), p.get('y')]).toEqual([null, 'b', 'a', 'x']);
+		expect(ancestors(tags, 'y').map((t) => t.id)).toEqual(['b', 'a', 'x']);
+	});
+
+	test('canFile, descendantIds and withGroupFlags cope with a loop', () => {
+		const tags = [T('a', 'b', 5), T('b', 'a', 3), T('x', 'a', 1)];
+		// b is cut to top level, so a sits under b and x under a
+		expect([...descendantIds(tags, 'b')].sort()).toEqual(['a', 'x']);
+		expect(canFile(tags, 'b', 'x')).toBe(false);
+		expect(canFile(tags, 'x', 'b')).toBe(true);
+		expect(withGroupFlags(tags).map((t) => t.group)).toEqual([true, true, false]);
+	});
+
+	test('landing at top level clears x/y on every path; staying nested keeps them', () => {
+		const at = { x: 10, y: 20 };
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b', 1, at), T('d', 'a', 1, at)];
+		expect(fileTag(tags, 'd', null).find((t) => t.id === 'd')).toMatchObject({ x: null, y: null });
+		expect(takeOut(tags, ['d']).find((t) => t.id === 'd')).toMatchObject({ x: null, y: null });
+		expect(takeOut(tags, ['c']).find((t) => t.id === 'c')).toMatchObject({ x: 10, y: 20 });
+		expect(deleteTags(tags, [], ['a']).tags.find((t) => t.id === 'd')).toMatchObject({
+			parent: null,
+			x: null,
+			y: null
+		});
+		expect(deleteTags(tags, [], ['b']).tags.find((t) => t.id === 'c')).toMatchObject({
+			parent: 'a',
+			x: 10,
+			y: 20
+		});
+	});
 });

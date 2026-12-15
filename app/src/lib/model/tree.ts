@@ -96,7 +96,7 @@ export function canFile(tags: Tag[], id: string, into: string | null): boolean {
 	return !descendantIds(tags, id).has(into);
 }
 
-/** Moves a tag under another (or to the top level). Its color and canvas place stay. */
+/** Moves a tag under another (or to the top level, where the canvas places it afresh). Color stays. */
 export function fileTag(
 	tags: Tag[],
 	id: string,
@@ -105,7 +105,15 @@ export function fileTag(
 ): Tag[] {
 	if (!canFile(tags, id, into)) return tags;
 	return tags.map((t) =>
-		t.id === id ? { ...t, parent: into, px: at?.px ?? null, py: at?.py ?? null } : t
+		t.id === id
+			? {
+					...t,
+					parent: into,
+					px: at?.px ?? null,
+					py: at?.py ?? null,
+					...(into === null ? { x: null, y: null } : {})
+				}
+			: t
 	);
 }
 
@@ -141,7 +149,8 @@ export function takeOut(tags: Tag[], ids: string[]): Tag[] {
 	return tags.map((t) => {
 		const p = parents.get(t.id) ?? null;
 		if (!ids.includes(t.id) || p === null) return t;
-		return { ...t, parent: parents.get(p) ?? null, px: null, py: null };
+		const up = parents.get(p) ?? null;
+		return { ...t, parent: up, px: null, py: null, ...(up === null ? { x: null, y: null } : {}) };
 	});
 }
 

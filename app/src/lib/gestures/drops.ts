@@ -3,7 +3,7 @@
 // drop on Archive, or carry into the Tag zone. Projects: reorder among siblings, or file
 // a top-level project into a group.
 import { app } from '../state/app.svelte';
-import { childrenOf } from '../model/tree';
+import { childrenOf, parentOf } from '../model/tree';
 import { placeOf } from '../model/lifecycle';
 import { isPhone, toggleArchive } from '../ui/noteActions';
 
@@ -95,7 +95,7 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 		const t = tagOf(d.id);
 		const u = tagOf(pr.dataset.tag);
 		if (!t || !u) return false;
-		if (u.group && !t.group && t.parent === null) {
+		if (u.group && !t.group && parentOf(app.tags, t.id) === null) {
 			const r = pr.getBoundingClientRect();
 			const f = (y - r.top) / r.height;
 			if (f > 0.25 && f < 0.75) {
@@ -103,7 +103,7 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 				return true;
 			}
 		}
-		if (u.parent !== t.parent) return false;
+		if (parentOf(app.tags, u.id) !== parentOf(app.tags, t.id)) return false;
 		pr.classList.add(half(pr, y));
 		return true;
 	}
@@ -153,7 +153,7 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 			app.fileProject(id, u.id);
 			return expand(u.id);
 		}
-		const sibs = childrenOf(app.tags, u.parent)
+		const sibs = childrenOf(app.tags, parentOf(app.tags, u.id))
 			.map((t) => t.id)
 			.filter((x) => x !== id);
 		const i = sibs.indexOf(u.id) + (mode === 'drop-before' ? 0 : 1);
