@@ -272,6 +272,24 @@ test.describe('projects in the list, desktop', () => {
 		await expect.poll(() => tagIds(page)).toEqual(['g', 'k', 'p']);
 	});
 
+	test('dropping a project into its own parent does nothing', async ({ page }) => {
+		await seed(
+			page,
+			[],
+			[
+				tag('g', { group: true, order: 0 }),
+				tag('k', { parent: 'g', order: 0 }),
+				tag('m', { parent: 'g', order: 1 })
+			]
+		);
+		await projects(page, ['g']);
+		await expect.poll(() => tagIds(page)).toEqual(['g', 'k', 'm']);
+		await mouseDrag(page, header(page, 'k'), header(page, 'g'));
+		await page.waitForTimeout(200);
+		await expect(page.locator('.toast')).toHaveCount(0);
+		await expect.poll(() => tagIds(page)).toEqual(['g', 'k', 'm']);
+	});
+
 	test('dragging a project into its own descendant does nothing', async ({ page }) => {
 		await seed(page, [], [tag('a'), tag('b', { parent: 'a' }), tag('c', { parent: 'b' })]);
 		await projects(page, ['a', 'b']);

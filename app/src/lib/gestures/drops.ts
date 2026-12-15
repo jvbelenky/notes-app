@@ -103,6 +103,8 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 		const f = (y - r.top) / r.height;
 		if (f > 0.25 && f < 0.75) {
 			if (!canFile(app.tags, t.id, u.id)) return false;
+			// already there: filing it again would only lose its place
+			if (parentOf(app.tags, t.id) === u.id) return false;
 			pr.classList.add('drop-into');
 			return true;
 		}
