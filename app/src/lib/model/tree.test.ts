@@ -6,6 +6,7 @@ import {
 	deleteTags,
 	descendantIds,
 	fileTag,
+	inTag,
 	levelsBelow,
 	nestTags,
 	keep,
@@ -202,5 +203,21 @@ describe('shown color', () => {
 	test('a custom color fades the same way', () => {
 		const tags = [T('a', null, 1, { color: '#123456' }), T('b', 'a')];
 		expect(shownColor(tags, 'a')).toBe('color-mix(in oklch, #123456 62%, var(--fade))');
+	});
+
+	describe('inTag', () => {
+		const tags = [T('a', null), T('b', 'a'), T('c', 'b'), T('s', 'a'), T('x', null)];
+		const n = (ids: string[]) => ({ ...newNote('n', 1), tags: ids });
+		test('a note belongs to its tag and every tag above it', () => {
+			expect(inTag(tags, n(['c']), 'c')).toBe(true);
+			expect(inTag(tags, n(['c']), 'b')).toBe(true);
+			expect(inTag(tags, n(['c']), 'a')).toBe(true);
+		});
+		test('not to a sibling, a child, or an unrelated tag', () => {
+			expect(inTag(tags, n(['c']), 's')).toBe(false);
+			expect(inTag(tags, n(['a']), 'c')).toBe(false);
+			expect(inTag(tags, n(['c']), 'x')).toBe(false);
+			expect(inTag(tags, n([]), 'a')).toBe(false);
+		});
 	});
 });

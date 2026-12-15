@@ -79,6 +79,11 @@ export function descendantIds(tags: Tag[], id: string): Set<string> {
 	return out;
 }
 
+/** The one definition of belonging: a note is in its own tags and every tag above them. */
+export function inTag(tags: Tag[], note: Note, tagId: string): boolean {
+	return note.tags.includes(tagId) || note.tags.some((id) => descendantIds(tags, tagId).has(id));
+}
+
 /** How many levels of tags sit beneath this one; a leaf has none. */
 export function levelsBelow(tags: Tag[], id: string): number {
 	const parents = resolvedParents(tags);

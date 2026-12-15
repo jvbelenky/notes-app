@@ -9,7 +9,7 @@
 	import { byEdited, listNotes, search } from '../model/search';
 	import { isDue } from '../model/lifecycle';
 
-	import { childrenOf, shownColor } from '../model/tree';
+	import { childrenOf, descendantIds, shownColor } from '../model/tree';
 	import type { Note, Tag } from '../model/types';
 
 	const STREAM: Tag = {
@@ -80,7 +80,7 @@
 	const filtering = $derived(!trash && (query.trim() !== '' || tagFilter !== null));
 	const flat = $derived(trash || filtering || app.ui.listView === 'recent');
 	const tagIds = $derived(
-		tagFilter ? [tagFilter, ...childrenOf(app.tags, tagFilter).map((c) => c.id)] : undefined
+		tagFilter ? [tagFilter, ...descendantIds(app.tags, tagFilter)] : undefined
 	);
 	const pool = $derived(listNotes(app.notes, { place }));
 	const found = $derived(search(app.notes, app.tags, query));

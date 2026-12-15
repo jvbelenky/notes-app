@@ -332,6 +332,22 @@ test.describe('list follow-ups', () => {
 		await expect(row(page, 'urgent').getByRole('button', { name: 'Snooze' })).toBeVisible();
 	});
 
+	test('filtering by an umbrella lists notes of tags deep inside it', async ({ page }) => {
+		await seed(
+			page,
+			[note('deep', { tags: ['c'] }), note('other', { tags: ['x'] }), note('none')],
+			[tag('a'), tag('b', { parent: 'a' }), tag('c', { parent: 'b' }), tag('x')]
+		);
+		const q = page.getByRole('searchbox', { name: 'Search notes' });
+		await q.focus();
+		await page
+			.getByRole('group', { name: 'Filter by tag' })
+			.getByRole('button', { name: 'a', exact: true })
+			.click();
+		await expect(rail(page).locator('[data-id]')).toHaveCount(1);
+		await expect(row(page, 'deep')).toBeVisible();
+	});
+
 	test('a filter on a deleted tag is dropped', async ({ page }) => {
 		await seed(page, [note('a', { tags: ['work'] }), note('b')], [tag('work')]);
 		const q = page.getByRole('searchbox', { name: 'Search notes' });
