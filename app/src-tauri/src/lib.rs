@@ -11,16 +11,49 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 const MAIN: &str = "main";
 const HIDDEN: &str = "--hidden";
+/// Added by an update Vivian asked for: the app comes back shown even if it started hidden.
+const SHOW: &str = "--show";
 
 /// Every window-state flag but `VISIBLE`: whether the window shows is decided here, not restored.
 fn state_flags() -> StateFlags {
     StateFlags::all() & !StateFlags::VISIBLE
 }
 
-/// Whether this process was started with `--hidden` (at login, or relaunched after an update).
+/// Whether this process should start hidden: the last of `--hidden` / `--show` wins. Updates
+/// relaunch with this process's arguments plus their own, so the newest one is last.
 /// `args_os`, so a non-UTF-8 argument can't panic.
 fn launched_hidden() -> bool {
-    std::env::args_os().any(|a| a == HIDDEN)
+    hidden_by(std::env::args_os())
+}
+
+fn hidden_by<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> bool {
+    args.into_iter().fold(false, |hidden, a| {
+        if a == HIDDEN {
+            true
+        } else if a == SHOW {
+            false
+        } else {
+            hidden
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hidden_by;
+
+    fn hidden(args: &[&str]) -> bool {
+        hidden_by(args.iter().map(std::ffi::OsString::from))
+    }
+
+    #[test]
+    fn last_flag_wins() {
+        assert!(!hidden(&["notes.exe"]));
+        assert!(hidden(&["notes.exe", "--hidden"]));
+        assert!(!hidden(&["notes.exe", "--hidden", "--show"]));
+        assert!(hidden(&["notes.exe", "--hidden", "--show", "--hidden"]));
+        assert!(hidden(&["notes.exe", "--show", "--hidden"]));
+    }
 }
 
 fn show_main(app: &AppHandle) {
@@ -77,6 +110,38 @@ async fn update_round(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
+/// Settings' Update button: checks now. Up to date gives `false`. Otherwise it downloads, hides
+/// the window (so the page saves pending typing), installs, and the app comes back shown.
+#[tauri::command]
+async fn update_now(app: AppHandle) -> Result<bool, String> {
+    let saver = app.clone();
+    let updater = app
+        .updater_builder()
+        .installer_arg(SHOW)
+        .on_before_exit(move || {
+            let _ = saver.save_window_state(state_flags());
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+        return Ok(false);
+    };
+    let bytes = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.hide();
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    if let Err(e) = update.install(bytes) {
+        show_main(&app);
+        log::warn!("update failed: {e}");
+        return Err(e.to_string());
+    }
+    Ok(true)
+}
+
 async fn update_loop(app: AppHandle) {
     tokio::time::sleep(Duration::from_secs(60)).await;
     loop {
@@ -116,6 +181,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![update_now])
         .setup(|app| {
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&quit_item])?;

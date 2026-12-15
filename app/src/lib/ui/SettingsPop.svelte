@@ -3,7 +3,7 @@
 	import { formatDate } from '../model/date';
 	import { pushKeyLayer } from '../keys';
 	import type { SyncSetup } from '../sync/setup';
-	import { isDesktop, startAtLogin } from '../desktop';
+	import { isDesktop, startAtLogin, updates } from '../desktop';
 
 	let { onclose, sync = null }: { onclose: () => void; sync?: SyncSetup | null } = $props();
 
@@ -17,6 +17,28 @@
 		} catch {
 			atLogin = await startAtLogin.get().catch(() => !on);
 		}
+	}
+
+	let version = $state('');
+	let updating = $state<'idle' | 'busy' | 'current' | 'failed'>('idle');
+	if (desktop) void updates.version().then((v) => (version = v));
+	const UPDATE_LABEL = {
+		idle: 'Update',
+		busy: 'Updating…',
+		current: 'Up to date',
+		failed: 'Could not update'
+	};
+	async function update() {
+		if (updating === 'busy') return;
+		updating = 'busy';
+		try {
+			// an update restarts the app: typing goes to storage first
+			await app.flush();
+			updating = (await updates.now()) ? 'busy' : 'current';
+		} catch {
+			updating = 'failed';
+		}
+		if (updating !== 'busy') setTimeout(() => (updating = 'idle'), 3000);
 	}
 
 	let passphrase = $state('');
@@ -156,6 +178,12 @@
 			/>
 			Start at login
 		</label>
+		<div class="tw">
+			<span>Version {version}</span>
+			<button class="btn" disabled={updating === 'busy'} onclick={update}
+				>{UPDATE_LABEL[updating]}</button
+			>
+		</div>
 	{/if}
 	{#if sync}
 		<div class="tw">
