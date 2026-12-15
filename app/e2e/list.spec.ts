@@ -504,3 +504,19 @@ test.describe('nested projects, desktop', () => {
 		await expect(rail(page).locator('[data-tag="z"]')).toHaveCount(0);
 	});
 });
+
+test.describe('notes this build cannot edit', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('a rich note opens read-only and typing leaves it unchanged', async ({ page }) => {
+		const doc = '{"type":"doc","content":[]}';
+		await seed(page, [note('r', { type: 'rich', content: doc })]);
+		await row(page, 'r').click();
+		const ed = page.locator('[data-editor]');
+		await expect(ed).toHaveValue(doc);
+		await ed.click();
+		await page.keyboard.type('xyz');
+		await expect(ed).toHaveValue(doc);
+		await expect(ed).toHaveAttribute('readonly', '');
+	});
+});

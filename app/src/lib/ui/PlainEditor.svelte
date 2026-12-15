@@ -11,7 +11,9 @@
 		aria-label="Note"
 		spellcheck="true"
 		value={note.content}
-		oninput={(e) => app.editContent(note.id, { content: e.currentTarget.value })}
+		readonly={note.type !== 'plain'}
+		oninput={(e) =>
+			note.type === 'plain' && app.editContent(note.id, { content: e.currentTarget.value })}
 	></textarea>
 {/key}
 

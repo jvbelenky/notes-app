@@ -50,8 +50,10 @@
 		aria-label="Note"
 		spellcheck="true"
 		value={note.content}
+		readonly={note.type !== 'plain'}
 		use:focusEnd
-		oninput={(e) => app.editContent(note.id, { content: e.currentTarget.value })}
+		oninput={(e) =>
+			note.type === 'plain' && app.editContent(note.id, { content: e.currentTarget.value })}
 	></textarea>
 </div>
 <button class="te-done" onclick={ondone}>{@html ICON.check}<span>Done</span></button>
