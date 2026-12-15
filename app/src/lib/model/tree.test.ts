@@ -159,13 +159,11 @@ describe('tree', () => {
 				const up: string[] = [];
 				for (let q = p.get(t.id) ?? null; q !== null; q = p.get(q) ?? null) up.unshift(q);
 				expect(ancestors(tags, t.id).map((x) => x.id)).toEqual(up);
-				const below = tags
-					.filter((x) => up.length >= 0 && x.id !== t.id)
-					.filter((x) => {
-						for (let q = p.get(x.id) ?? null; q !== null; q = p.get(q) ?? null)
-							if (q === t.id) return true;
-						return false;
-					});
+				const below = tags.filter((x) => {
+					for (let q = p.get(x.id) ?? null; q !== null; q = p.get(q) ?? null)
+						if (q === t.id) return true;
+					return false;
+				});
 				expect([...descendantIds(tags, t.id)].sort()).toEqual(below.map((x) => x.id).sort());
 				expect(childrenOf(tags, t.id).map((x) => x.id)).toEqual(
 					tags.filter((x) => p.get(x.id) === t.id).map((x) => x.id)
