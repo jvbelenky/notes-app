@@ -20,6 +20,17 @@ const sized = (rs: number[]): number =>
 
 /** Parents resolved once; children by (order, id). */
 function structure(tags: Tag[], withRadii = true) {
+	const hit = withRadii ? solved.get(tags) : undefined;
+	if (hit) return hit;
+	const built = build(tags, withRadii);
+	if (withRadii) solved.set(tags, built);
+	return built;
+}
+
+/** Results per tags array: a new array (as every edit makes) is solved afresh; never mutate one in place. */
+const solved = new WeakMap<Tag[], ReturnType<typeof build>>();
+
+function build(tags: Tag[], withRadii: boolean) {
 	const parents = resolvedParents(tags);
 	const kids = new Map<string, Tag[]>();
 	for (const t of tags) {
@@ -122,10 +133,17 @@ function arrange(list: Tag[], rs: (id: string) => number, R: number, quit = fals
 		if (p) at.set(t.id, { ...p, r });
 	}
 	const placed = [...at.values()];
+	let ok = true;
+	for (let i = 0; i < placed.length; i++)
+		for (let j = i + 1; j < placed.length; j++) {
+			const d = Math.hypot(placed[i].x - placed[j].x, placed[i].y - placed[j].y);
+			// Stored positions that coincide are left alone; any other pair separates as R grows.
+			if (d >= 1e-6 * R && d < placed[i].r + placed[j].r + PAD) ok = false;
+		}
+	if (quit && !ok) return { at, ok };
 	const loose = list
 		.filter((t) => !at.has(t.id))
 		.sort((a, b) => rs(b.id) - rs(a.id) || byOrderThenId(a, b));
-	let ok = true;
 	for (const t of loose) {
 		const r = rs(t.id);
 		const strict =
@@ -145,21 +163,20 @@ function arrange(list: Tag[], rs: (id: string) => number, R: number, quit = fals
 const GROW = 1.04;
 const STEPS = 80;
 
-/** The content bound, stepped up until the children without a position all fit clear of each other. */
-function sizeFor(list: Tag[], rs: (id: string) => number): number {
+/** The content bound, stepped up until every child clears the others and the rim by PAD. */
+function solve(list: Tag[], rs: (id: string) => number): number {
 	const base = sized(list.map((t) => rs(t.id)));
-	const loose = list.filter((t) => !finite(t.px) || !finite(t.py));
-	if (loose.length === 0 || list.length === 1) return base;
+	if (list.length <= 1) return base;
+	for (let i = 0, R = base; i < STEPS; i++, R *= GROW) if (arrange(list, rs, R, true).ok) return R;
+	return base * GROW ** STEPS;
+}
+
+/** `solve`, remembered per distinct child set. */
+function sizeFor(list: Tag[], rs: (id: string) => number): number {
 	const key = list.map((t) => `${rs(t.id).toFixed(2)},${t.px ?? ''},${t.py ?? ''}`).join(';');
 	let found = fitted.get(key);
 	if (found === undefined) {
-		found = base * GROW ** STEPS;
-		for (let i = 0, R = base; i < STEPS; i++, R *= GROW) {
-			if (arrange(list, rs, R, true).ok) {
-				found = R;
-				break;
-			}
-		}
+		found = solve(list, rs);
 		if (fitted.size > 2000) fitted.clear();
 		fitted.set(key, found);
 	}
@@ -183,44 +200,51 @@ export function placeChildren(tags: Tag[], id: string): Map<string, { px: number
 	return new Map(list.map((t) => [t.id, { px: at.get(t.id)!.x / R, py: at.get(t.id)!.y / R }]));
 }
 
+const NEW = '\u0000new';
+const TRIES = 40;
+
 /**
- * The free spot nearest `at` for a new child of radius `r`, clear of every sibling by PAD.
- * The membrane grows (in 4% steps from its content size) until there is one. `px`/`py` are
- * shares of `R`, the radius to draw and store the child at; `siblings` are the other children
- * at that radius, as shares of it.
+ * The free spot nearest `at` for a new child of radius `r`, clear of every sibling and the
+ * rim by PAD. It is found with the child in the set, at the radius the set then has, so once
+ * the child is stored there `radii` gives that same radius and nothing overlaps.
  */
 export function spotInside(
 	tags: Tag[],
 	id: string,
 	at: { px: number; py: number },
 	r: number
-): { px: number; py: number; R: number; siblings: Map<string, { px: number; py: number }> } {
+): { px: number; py: number } {
 	const { kids, radii: rs } = structure(tags);
 	const list = kids.get(id) ?? [];
-	const size = (c: string) => rs.get(c)!;
-	let R = sized([...list.map((t) => size(t.id)), r]);
-	for (let i = 0; ; i++, R *= GROW) {
-		const { at: placed, ok } = arrange(list, size, R);
-		if (!ok && i < STEPS) continue;
-		const reach = Math.max(0, R - r);
+	const size = (c: string) => (c === NEW ? r : rs.get(c)!);
+	const base = sized([...list.map((t) => size(t.id)), r]);
+	let nearest = { px: 0, py: 0 };
+	for (let i = 0, R = base; i <= STEPS; i++, R *= GROW) {
+		const others = [...arrange(list, size, R).at.values()];
+		const reach = Math.max(0, R - r - PAD);
 		let want = { x: finite(at.px) ? at.px * R : 0, y: finite(at.py) ? at.py * R : 0 };
 		const m = Math.hypot(want.x, want.y);
 		if (m > reach && m > 0) want = { x: (want.x / m) * reach, y: (want.y / m) * reach };
-		const grid: Point[] = [want];
-		for (let x = -reach; x <= reach; x += STEP)
-			for (let y = -reach; y <= reach; y += STEP)
-				if (Math.hypot(x, y) <= reach) grid.push({ x, y });
+		const grid: Point[] = [want, ...spiral(reach)];
+		const aim = Math.atan2(want.y, want.x);
+		for (let rho = reach; rho > 0; rho -= STEP)
+			grid.push({ x: rho * Math.cos(aim), y: rho * Math.sin(aim) });
 		const dist = (p: Point) => Math.hypot(p.x - want.x, p.y - want.y);
 		grid.sort((a, b) => dist(a) - dist(b));
-		const others = [...placed.values()];
-		const spot = i < STEPS * 2 ? firstClear(others, r, R, grid, STRICT) : pick(others, r, R, grid);
-		if (spot) {
-			const siblings = new Map(
-				list.map((t) => [t.id, { px: placed.get(t.id)!.x / R, py: placed.get(t.id)!.y / R }])
-			);
-			return { px: spot.x / R, py: spot.y / R, R, siblings };
+		let tries = 0;
+		for (const p of grid) {
+			if (slack(others, { ...p, r }, R, PAD, PAD) < 0) continue;
+			const spot = { px: p.x / R, py: p.y / R };
+			if (tries === 0) nearest = spot;
+			const stored = { id: NEW, order: Infinity, ...spot } as Tag;
+			const withIt = [...list, stored];
+			const R2 = solve(withIt, size);
+			const inside = Math.hypot(spot.px, spot.py) * R2 + r + PAD <= R2 + 1e-9;
+			if (inside && arrange(withIt, size, R2).ok) return spot;
+			if (++tries >= TRIES) break;
 		}
 	}
+	return nearest;
 }
 
 /**
