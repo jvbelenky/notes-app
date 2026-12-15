@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { flushSync } from 'svelte';
 	import { app } from '../state/app.svelte';
 	import { hitBubble } from '../gestures/bubbleHit';
+	import { HOLD_ZOOM, vibrate } from '../gestures/drops';
 	import { pushKeyLayer } from '../keys';
 	import { nextColor } from '../model/tags';
-	import { childrenOf, shownColor } from '../model/tree';
+	import { childrenOf, parentOf, shownColor } from '../model/tree';
 	import { snippet } from '../model/search';
 	import type { Tag } from '../model/types';
 	import { ICON } from './icons';
@@ -23,8 +25,24 @@
 	} = $props();
 
 	const note = $derived(app.notes.find((n) => n.id === noteId));
-	const tops = $derived(childrenOf(app.tags, null));
 	const has = (id: string) => !!note && note.tags.includes(id);
+	const hasKids = (id: string) => childrenOf(app.tags, id).length > 0;
+
+	/** The membrane zoomed into, filling the space; null is the top layer. */
+	let level = $state<string | null>(null);
+	// a level deleted meanwhile falls back to the top
+	const here = $derived(app.tags.find((t) => t.id === level) ?? null);
+	const shown = $derived(childrenOf(app.tags, here?.id ?? null));
+	const zoom = (id: string | null) => {
+		level = id;
+		flushSync();
+	};
+	const stepOut = () => here && zoom(parentOf(app.tags, here.id));
+
+	// a chip that wanders this far has not stopped on a bubble
+	const STILL_PX = 12;
+	// how long a tap mode press on a bubble with tags inside takes to tag the note with it
+	const LONG_PRESS = 500;
 
 	let root: HTMLDivElement;
 	let hot = $state<string | null>(null);
@@ -46,28 +64,84 @@
 		return pushKeyLayer((e) => {
 			if (e.key !== 'Escape') return false;
 			if (naming) naming = false;
+			else if (here) stepOut();
 			else onclose();
 			return true;
 		});
 	});
 
 	function rects() {
-		return [...root.querySelectorAll<HTMLElement>('[data-bub]')].map((b) => ({
+		return [...root.querySelectorAll<HTMLElement>('[data-bub]:not(.ts-level)')].map((b) => ({
 			id: b.dataset.bub!,
 			r: b.getBoundingClientRect()
 		}));
 	}
 
+	/** Whether the point is inside the zoomed membrane's rim. */
+	function inRim(x: number, y: number): boolean {
+		const r = root.querySelector('.ts-level')?.getBoundingClientRect();
+		return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+	}
+
+	/** The innermost bubble under the point: inside the zoomed membrane, off its bubbles, the membrane. */
+	function hitAt(x: number, y: number): string | null {
+		return hitBubble(rects(), x, y) ?? (here && inRim(x, y) ? here.id : null);
+	}
+
+	// the chip resting on a bubble with tags inside, zooming in once it has rested long enough
+	let hold: { id: string; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null =
+		null;
+	// the chip left the rim and stepped out once; it must come back in before it steps out again
+	let out = false;
+
+	function stopHold() {
+		if (hold) clearTimeout(hold.timer);
+		hold = null;
+	}
+
+	function startHold(id: string, x: number, y: number) {
+		stopHold();
+		hold = {
+			id,
+			x,
+			y,
+			timer: setTimeout(() => {
+				hold = null;
+				out = false;
+				zoom(id);
+				vibrate(8);
+				if (chip) hot = hitAt(chip.x, chip.y);
+			}, HOLD_ZOOM)
+		};
+	}
+
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
 	// a drag ends once: later drops (a stray second finger lift) do nothing
 	let dropped = false;
-	$effect(() => () => clearTimeout(closeTimer));
+	$effect(() => () => {
+		clearTimeout(closeTimer);
+		stopHold();
+		endPress();
+	});
 
 	export function moveChip(x: number, y: number): void {
 		chip = { x, y };
+		if (here) {
+			const inside = inRim(x, y);
+			if (!inside && !out) {
+				out = true;
+				stopHold();
+				stepOut();
+				vibrate(8);
+			} else if (inside) out = false;
+		}
 		const was = hot;
-		hot = hitBubble(rects(), x, y);
+		hot = hitAt(x, y);
 		if (hot && hot !== was && navigator.vibrate) navigator.vibrate(5);
+		if (hot && hot !== here?.id && hasKids(hot)) {
+			if (!hold || hold.id !== hot || Math.hypot(x - hold.x, y - hold.y) >= STILL_PX)
+				startHold(hot, x, y);
+		} else stopHold();
 	}
 
 	/** Returns true if the drop tagged the note. */
@@ -75,7 +149,8 @@
 		if (dropped) return false;
 		dropped = true;
 		chip = null;
-		const id = hitBubble(rects(), x, y);
+		stopHold();
+		const id = hitAt(x, y);
 		hot = null;
 		if (id === '@new') {
 			naming = true;
@@ -96,17 +171,66 @@
 		return true;
 	}
 
-	function click(e: MouseEvent) {
+	// a press on a bubble with tags inside: held long enough, it tags the note instead of zooming
+	let press: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+	let longPressed = false;
+
+	function endPress() {
+		if (press) clearTimeout(press.timer);
+		press = null;
+	}
+
+	function pointerDown(e: PointerEvent) {
+		endPress();
+		longPressed = false;
+		if (e.button !== 0) return;
 		const id = (e.target as HTMLElement).closest<HTMLElement>('[data-bub]')?.dataset.bub;
+		if (!id || id === '@new' || !hasKids(id)) return;
+		press = {
+			x: e.clientX,
+			y: e.clientY,
+			timer: setTimeout(() => {
+				press = null;
+				longPressed = true;
+				app.toggleTag(noteId, id);
+				vibrate(8);
+			}, LONG_PRESS)
+		};
+	}
+
+	function pointerMove(e: PointerEvent) {
+		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= STILL_PX) endPress();
+	}
+
+	function click(e: MouseEvent) {
+		if (longPressed) {
+			longPressed = false;
+			return;
+		}
+		const target = e.target as HTMLElement;
+		const el = target.closest<HTMLElement>('[data-bub]');
+		const id = el?.dataset.bub;
 		if (id === '@new') {
 			naming = true;
 			return;
 		}
+		// inside the zoomed membrane, off its bubbles
+		if (el?.classList.contains('ts-level')) return;
 		if (id) {
-			app.toggleTag(noteId, id);
+			if (hasKids(id)) zoom(id);
+			else app.toggleTag(noteId, id);
 			return;
 		}
-		if (!(e.target as HTMLElement).closest('.naming, .ts-note')) onclose();
+		if (target.closest('.naming, .ts-note')) return;
+		if (here && !target.closest('.ts-done')) stepOut();
+		else onclose();
+	}
+
+	/** Enter or Space on a bubble with tags inside zooms in, as a tap does. */
+	function groupKey(e: KeyboardEvent, id: string) {
+		if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+		e.preventDefault();
+		zoom(id);
 	}
 
 	function focus(el: HTMLInputElement) {
@@ -132,11 +256,12 @@
 </script>
 
 {#snippet bubble(t: Tag, kid: boolean)}
-	{@const kids = kid ? [] : childrenOf(app.tags, t.id)}
+	{@const kids = childrenOf(app.tags, t.id)}
 	{@const on = has(t.id)}
 	{#if kids.length}
 		<div
 			class="bub grp"
+			class:kid
 			class:on
 			class:hot={hot === t.id}
 			class:gulp={closing === t.id}
@@ -146,6 +271,7 @@
 			aria-pressed={on}
 			style:--c={shownColor(app.tags, t.id)}
 			style:--dl="{delay(t)}s"
+			onkeydown={(e) => groupKey(e, t.id)}
 		>
 			<span class="gname"
 				>{#if on}{@html ICON.check}{/if}{t.name}</span
@@ -179,29 +305,55 @@
 	class:drag={mode === 'drag'}
 	class:still
 	data-tagspace
+	data-level={here?.id ?? ''}
 	bind:this={root}
 	onclick={click}
+	onpointerdown={pointerDown}
+	onpointermove={pointerMove}
+	onpointerup={endPress}
+	onpointercancel={endPress}
+	oncontextmenu={(e) => e.preventDefault()}
 >
-	<div class="ts-cloud">
-		{#each tops as t (t.id)}{@render bubble(t, false)}{/each}
-		{#if naming}
-			<div class="bub new naming" style:--c="var(--t-{nextColor(app.tags)})">
-				<input
-					placeholder="New project"
-					aria-label="New project name"
-					autocomplete="off"
-					bind:value={name}
-					use:focus
-					onkeydown={nameKey}
-					onblur={onBlur}
-				/>
+	{#key here?.id}
+		{#if here}
+			<div
+				class="ts-level"
+				class:on={has(here.id)}
+				class:hot={hot === here.id}
+				class:gulp={closing === here.id}
+				data-bub={here.id}
+				style:--c={shownColor(app.tags, here.id)}
+			>
+				<span class="gname lname"
+					>{#if has(here.id)}{@html ICON.check}{/if}{here.name}</span
+				>
+				<div class="ts-cloud">
+					{#each shown as t (t.id)}{@render bubble(t, false)}{/each}
+				</div>
 			</div>
 		{:else}
-			<button class="bub new" class:hot={hot === '@new'} data-bub="@new" style:--dl="-1.3s">
-				{@html ICON.plus}<span>New</span>
-			</button>
+			<div class="ts-cloud">
+				{#each shown as t (t.id)}{@render bubble(t, false)}{/each}
+				{#if naming}
+					<div class="bub new naming" style:--c="var(--t-{nextColor(app.tags)})">
+						<input
+							placeholder="New project"
+							aria-label="New project name"
+							autocomplete="off"
+							bind:value={name}
+							use:focus
+							onkeydown={nameKey}
+							onblur={onBlur}
+						/>
+					</div>
+				{:else}
+					<button class="bub new" class:hot={hot === '@new'} data-bub="@new" style:--dl="-1.3s">
+						{@html ICON.plus}<span>New</span>
+					</button>
+				{/if}
+			</div>
 		{/if}
-	</div>
+	{/key}
 	{#if mode === 'tap' && note}
 		<div class="ts-foot">
 			<div class="ts-note">
@@ -238,6 +390,9 @@
 		backdrop-filter: blur(4px);
 		overflow-y: auto;
 		animation: ts-in 0.18s ease-out;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
 	}
 	.tag-space.float {
 		position: fixed;
@@ -256,6 +411,54 @@
 		align-content: flex-start;
 		gap: 16px 12px;
 		width: min(560px, 100%);
+	}
+	.ts-level {
+		--c: var(--t-gray);
+		flex: 1 0 auto;
+		width: min(640px, 100% - 16px);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 16px;
+		padding: 14px 12px 22px;
+		box-sizing: border-box;
+		border-radius: 40px;
+		background: color-mix(in srgb, var(--c) 8%, var(--panel));
+		border: 2px solid color-mix(in srgb, var(--c) 50%, var(--line));
+		animation: ts-zoom 0.22s ease-out;
+		transition:
+			background 0.14s,
+			border-color 0.14s;
+	}
+	.ts-level.on {
+		border-color: var(--c);
+	}
+	.ts-level.hot,
+	.ts-level.gulp {
+		background: color-mix(in srgb, var(--c) 20%, var(--panel));
+		border-color: var(--c);
+	}
+	.lname {
+		font-size: 15px;
+		font-weight: 650;
+		color: color-mix(in srgb, var(--c) var(--tag-ink), var(--tag-ink-base));
+	}
+	.lname :global(svg.i) {
+		width: 15px;
+		height: 15px;
+		stroke-width: 2.6;
+	}
+	.ts-level .ts-cloud {
+		width: 100%;
+	}
+	.tag-space > .ts-cloud {
+		animation: ts-zoom 0.22s ease-out;
+	}
+	@keyframes ts-zoom {
+		from {
+			opacity: 0;
+			scale: 0.94;
+		}
 	}
 	.ts-foot {
 		margin-top: auto;
@@ -358,6 +561,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: center;
+		align-items: center;
 		gap: 8px;
 	}
 	.bub.kid {
@@ -365,6 +569,11 @@
 		font-size: 13.5px;
 		animation: none;
 		box-shadow: none;
+	}
+	.bub.grp.kid {
+		padding: 8px 10px 10px;
+		border-radius: 24px;
+		gap: 6px;
 	}
 	.bub.on {
 		background: color-mix(in srgb, var(--c) 34%, var(--panel));

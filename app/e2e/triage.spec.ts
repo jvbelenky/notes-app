@@ -33,12 +33,23 @@ const dueNotes = (ids: string[]): Seed[] =>
 			: note(id, { triageDue: T - (5 - i) * HOUR })
 	);
 
-async function seed(page: Page, notes: Seed[]) {
+async function seed(page: Page, notes: Seed[], tags: Seed[] = []) {
 	await page.goto('/');
 	await page.locator('[data-tabbar]').waitFor();
 	await page.waitForFunction(() => '__seed' in window);
-	await page.evaluate((n) => (window as any).__seed(n, []), notes);
+	await page.evaluate(([n, t]) => (window as any).__seed(n, t), [notes, tags]);
 }
+
+const tag = (id: string, parent: string | null = null): Seed => ({
+	id,
+	name: id,
+	color: 'blue',
+	parent,
+	group: false,
+	order: 0,
+	x: null,
+	y: null
+});
 
 const tabs = (page: Page) => page.locator('[data-tabbar]');
 const front = (page: Page) => page.locator('.tri-card.front');
@@ -393,6 +404,37 @@ test.describe('triage, phone', () => {
 		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
 		await expect(front(page)).toHaveAttribute('data-id', 'a');
 		await expect(toast(page)).toHaveCount(0);
+	});
+
+	test('swiping up, holding on a membrane zooms in; letting go tags the innermost bubble', async ({
+		page
+	}) => {
+		await seed(page, dueNotes(['a']), [tag('work'), tag('sub', 'work'), tag('core', 'sub')]);
+		await page.reload();
+		await front(page).waitFor();
+		const c = await center(page);
+		const s = await page.context().newCDPSession(page);
+		const to = (x: number, y: number) =>
+			s.send('Input.dispatchTouchEvent', {
+				type: 'touchMove',
+				touchPoints: [{ x: Math.round(x), y: Math.round(y) }]
+			});
+		await s.send('Input.dispatchTouchEvent', {
+			type: 'touchStart',
+			touchPoints: [{ x: Math.round(c.x), y: Math.round(c.y) }]
+		});
+		for (let i = 1; i <= 10; i++) await to(c.x, c.y - 16 * i);
+		const space = page.locator('[data-tagspace]');
+		await expect(space).toBeVisible();
+		const w = (await page.locator('[data-bub="work"] .gname').first().boundingBox())!;
+		await to(w.x + w.width / 2, w.y + w.height / 2);
+		await page.waitForTimeout(650);
+		await expect(space).toHaveAttribute('data-level', 'work');
+		const k = (await page.locator('[data-bub="core"]').boundingBox())!;
+		await to(k.x + k.width / 2, k.y + k.height / 2);
+		await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await expect(space).toHaveCount(0);
+		await expect(front(page).locator('.tc-top .tag')).toHaveText('core');
 	});
 
 	test('swiping down lets go; any swipe on the end screen returns to the list', async ({

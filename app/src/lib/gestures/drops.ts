@@ -25,6 +25,9 @@ export type ChipPhase = 'move' | 'drop' | 'cancel';
 export function openTagSpace(noteId: string, mode: 'drag' | 'tap'): void {
 	window.dispatchEvent(new CustomEvent('notes:tagspace', { detail: { noteId, mode } }));
 }
+/** How long the chip rests on a bubble with tags inside before the bubbles zoom into it. */
+export const HOLD_ZOOM = 500;
+
 /** Drives the chip in the open tag bubbles. */
 export function chip(x: number, y: number, phase: ChipPhase): void {
 	window.dispatchEvent(new CustomEvent('notes:chip', { detail: { x, y, phase } }));

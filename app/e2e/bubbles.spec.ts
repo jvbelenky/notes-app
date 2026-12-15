@@ -35,14 +35,24 @@ const tag = (id: string, over: Seed = {}): Seed => ({
 	...over
 });
 
-async function open(page: Page, mode: 'tap' | 'drag', notes: Seed[] = [note('n')]) {
+const TAGS = [tag('work'), tag('home', { color: 'green' }), tag('sub', { parent: 'work' })];
+/** work holds sub and deep; deep holds core. */
+const NESTED = [
+	...TAGS,
+	tag('deep', { parent: 'work', order: 1 }),
+	tag('core', { parent: 'deep' })
+];
+
+async function open(
+	page: Page,
+	mode: 'tap' | 'drag',
+	notes: Seed[] = [note('n')],
+	tags: Seed[] = TAGS
+) {
 	await page.goto('/');
 	await page.locator('[data-rail]').waitFor();
 	await page.waitForFunction(() => '__seed' in window && '__openTagSpace' in window);
-	await page.evaluate(
-		([n, t]) => (window as any).__seed(n, t),
-		[notes, [tag('work'), tag('home', { color: 'green' }), tag('sub', { parent: 'work' })]]
-	);
+	await page.evaluate(([n, t]) => (window as any).__seed(n, t), [notes, tags]);
 	await page.evaluate((m) => (window as any).__openTagSpace('n', m), mode);
 	await page.locator('[data-tagspace]').waitFor();
 }
@@ -60,6 +70,27 @@ async function onBubbles(page: Page) {
 async function center(page: Page, id: string) {
 	const b = (await bub(page, id).boundingBox())!;
 	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+/** A point on a membrane's own label, clear of the bubbles inside it. */
+async function rimOf(page: Page, id: string) {
+	const b = (await bub(page, id).locator('.gname').first().boundingBox())!;
+	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+const level = (page: Page) => page.locator('[data-tagspace]');
+const moveChip = (page: Page, p: { x: number; y: number }) =>
+	page.evaluate(([x, y]) => (window as any).__tagSpace.moveChip(x, y), [p.x, p.y]);
+const dropChip = (page: Page, p: { x: number; y: number }): Promise<boolean> =>
+	page.evaluate(([x, y]) => (window as any).__tagSpace.drop(x, y), [p.x, p.y]);
+/** Holds the chip still on a membrane's label until it zooms in. */
+async function holdOn(page: Page, id: string) {
+	await moveChip(page, await rimOf(page, id));
+	await page.waitForTimeout(650);
+	await expect(level(page)).toHaveAttribute('data-level', id);
+}
+/** Just outside the zoomed membrane's rim. */
+async function outside(page: Page) {
+	const b = (await page.locator('.ts-level').boundingBox())!;
+	return { x: b.x + b.width / 2, y: b.y + b.height + 6 };
 }
 
 test.describe('tag bubbles', () => {
@@ -210,5 +241,101 @@ test.describe('tag bubbles', () => {
 		expect(ok).toBe(false);
 		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
 		expect(await onBubbles(page)).toEqual([]);
+	});
+
+	test('holding the chip over a membrane zooms in', async ({ page }) => {
+		await open(page, 'drag', [note('n')], NESTED);
+		await expect(level(page)).toHaveAttribute('data-level', '');
+		await expect(bub(page, 'core')).toBeVisible();
+		// passing over without stopping does not zoom
+		await moveChip(page, await rimOf(page, 'work'));
+		await page.waitForTimeout(200);
+		await moveChip(page, await center(page, 'home'));
+		await page.waitForTimeout(500);
+		await expect(level(page)).toHaveAttribute('data-level', '');
+		await holdOn(page, 'work');
+		await expect(bub(page, 'home')).toHaveCount(0);
+		await expect(page.locator('.ts-level')).toContainText('work');
+		await expect(bub(page, 'sub')).toBeVisible();
+		await expect(bub(page, 'core')).toBeVisible();
+		// a leaf never zooms
+		await moveChip(page, await center(page, 'sub'));
+		await page.waitForTimeout(650);
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		await holdOn(page, 'deep');
+		await expect(bub(page, 'sub')).toHaveCount(0);
+		await expect(bub(page, 'core')).toBeVisible();
+		expect(await onBubbles(page)).toEqual([]);
+	});
+
+	test('releasing tags with the innermost bubble', async ({ page }) => {
+		await open(page, 'drag', [note('n')], NESTED);
+		await moveChip(page, await center(page, 'core'));
+		expect(await dropChip(page, await center(page, 'core'))).toBe(true);
+		await expect(level(page)).toHaveCount(0);
+		expect(await onBubbles(page)).toEqual(['core']);
+
+		await page.evaluate(() => (window as any).__openTagSpace('n', 'drag'));
+		await holdOn(page, 'work');
+		// inside the zoomed membrane but on none of its bubbles: the membrane itself
+		const b = (await page.locator('.ts-level').boundingBox())!;
+		const p = { x: b.x + b.width / 2, y: b.y + b.height - 24 };
+		await moveChip(page, p);
+		await expect(bub(page, 'work')).toHaveClass(/hot/);
+		expect(await dropChip(page, p)).toBe(true);
+		expect((await onBubbles(page)).sort()).toEqual(['core', 'work']);
+
+		await page.evaluate(() => (window as any).__openTagSpace('n', 'drag'));
+		await holdOn(page, 'work');
+		expect(await dropChip(page, await rimOf(page, 'deep'))).toBe(true);
+		expect((await onBubbles(page)).sort()).toEqual(['core', 'deep', 'work']);
+	});
+
+	test('moving out past the rim zooms out', async ({ page }) => {
+		await open(page, 'drag', [note('n')], NESTED);
+		await holdOn(page, 'work');
+		await holdOn(page, 'deep');
+		const out = await outside(page);
+		await moveChip(page, out);
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		// one step per exit
+		await moveChip(page, { x: out.x + 3, y: out.y + 2 });
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		await moveChip(page, await center(page, 'sub'));
+		await moveChip(page, await outside(page));
+		await expect(level(page)).toHaveAttribute('data-level', '');
+		await expect(bub(page, 'home')).toBeVisible();
+		// over empty space at the top, a drop still cancels
+		expect(await dropChip(page, { x: 2, y: 2 })).toBe(false);
+		await expect(level(page)).toHaveCount(0);
+		expect(await onBubbles(page)).toEqual([]);
+	});
+
+	test('tap mode: tap zooms, tap a leaf tags, long-press tags a parent', async ({ page }) => {
+		await open(page, 'tap', [note('n')], NESTED);
+		await bub(page, 'work').locator('.gname').first().click({ force: true });
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		await expect(bub(page, 'work')).not.toHaveClass(/on/);
+		await bub(page, 'sub').click({ force: true });
+		await expect(bub(page, 'sub')).toHaveClass(/on/);
+		const d = await rimOf(page, 'deep');
+		await page.mouse.move(d.x, d.y);
+		await page.mouse.down();
+		await page.waitForTimeout(650);
+		await page.mouse.up();
+		await expect(bub(page, 'deep')).toHaveClass(/on/);
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		await bub(page, 'deep').locator('.gname').first().click({ force: true });
+		await expect(level(page)).toHaveAttribute('data-level', 'deep');
+		await bub(page, 'core').click({ force: true });
+		await expect(bub(page, 'core')).toHaveClass(/on/);
+		// a tap outside the rim steps out, one level at a time
+		const out = await outside(page);
+		await page.mouse.click(out.x, out.y);
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		await page.mouse.click(out.x, out.y);
+		await expect(level(page)).toHaveAttribute('data-level', '');
+		await expect(level(page)).toBeVisible();
+		expect((await onBubbles(page)).sort()).toEqual(['core', 'deep', 'sub']);
 	});
 });
