@@ -200,13 +200,26 @@ export function placeChildren(tags: Tag[], id: string): Map<string, { px: number
 	return new Map(list.map((t) => [t.id, { px: at.get(t.id)!.x / R, py: at.get(t.id)!.y / R }]));
 }
 
+/** The places `placeChildren` finds for the children of `id` that have no stored position. */
+export function unplacedPlaces(tags: Tag[], id: string): Map<string, { px: number; py: number }> {
+	const { list, at, R } = layout(tags, id);
+	return new Map(
+		list
+			.filter((t) => !finite(t.px) || !finite(t.py))
+			.map((t) => [t.id, { px: at.get(t.id)!.x / R, py: at.get(t.id)!.y / R }])
+	);
+}
+
 const NEW = '\u0000new';
-const TRIES = 40;
+/** Most `solve` calls one `spotInside` makes before it stops verifying. */
+const SOLVES = 120;
 
 /**
  * The free spot nearest `at` for a new child of radius `r`, clear of every sibling and the
- * rim by PAD. It is found with the child in the set, at the radius the set then has, so once
- * the child is stored there `radii` gives that same radius and nothing overlaps.
+ * rim by PAD. Siblings without a position are held at their `unplacedPlaces`, and only the
+ * new child is moved. Contract: a caller that stores the returned spot must also store
+ * `unplacedPlaces(tags, id)` for that membrane; then `radii` and `placeChildren` keep the
+ * spot as is and nothing overlaps.
  */
 export function spotInside(
 	tags: Tag[],
@@ -215,13 +228,18 @@ export function spotInside(
 	r: number
 ): { px: number; py: number } {
 	const { kids, radii: rs } = structure(tags);
-	const list = kids.get(id) ?? [];
+	const frozen = unplacedPlaces(tags, id);
+	const list = (kids.get(id) ?? []).map((t) =>
+		frozen.has(t.id) ? { ...t, ...frozen.get(t.id)! } : t
+	);
 	const size = (c: string) => (c === NEW ? r : rs.get(c)!);
 	const base = sized([...list.map((t) => size(t.id)), r]);
-	let nearest = { px: 0, py: 0 };
+	let solves = 0;
+	let fallback = { px: 0, py: 0 };
 	for (let i = 0, R = base; i <= STEPS; i++, R *= GROW) {
 		const others = [...arrange(list, size, R).at.values()];
-		const reach = Math.max(0, R - r - PAD);
+		// Far enough in that the spot is still inside the rim if the radius settles one step lower.
+		const reach = Math.max(0, R - GROW * (r + PAD));
 		let want = { x: finite(at.px) ? at.px * R : 0, y: finite(at.py) ? at.py * R : 0 };
 		const m = Math.hypot(want.x, want.y);
 		if (m > reach && m > 0) want = { x: (want.x / m) * reach, y: (want.y / m) * reach };
@@ -235,16 +253,17 @@ export function spotInside(
 		for (const p of grid) {
 			if (slack(others, { ...p, r }, R, PAD, PAD) < 0) continue;
 			const spot = { px: p.x / R, py: p.y / R };
-			if (tries === 0) nearest = spot;
-			const stored = { id: NEW, order: Infinity, ...spot } as Tag;
-			const withIt = [...list, stored];
+			fallback = spot;
+			if (solves >= SOLVES) return spot;
+			solves++;
+			const withIt = [...list, { id: NEW, order: Infinity, ...spot } as Tag];
 			const R2 = solve(withIt, size);
 			const inside = Math.hypot(spot.px, spot.py) * R2 + r + PAD <= R2 + 1e-9;
 			if (inside && arrange(withIt, size, R2).ok) return spot;
-			if (++tries >= TRIES) break;
+			if (++tries >= 5) break;
 		}
 	}
-	return nearest;
+	return fallback;
 }
 
 /**

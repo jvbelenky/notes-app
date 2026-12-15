@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { LEAF_R, PAD, membraneAt, placeChildren, radiusOf, spotInside } from './membranes';
+import {
+	LEAF_R,
+	PAD,
+	membraneAt,
+	placeChildren,
+	radiusOf,
+	spotInside,
+	unplacedPlaces
+} from './membranes';
 import type { Tag } from './types';
 
 const T = (id: string, parent: string | null, extra: Partial<Tag> = {}): Tag => ({
@@ -236,9 +244,13 @@ describe('sized by contents (R6)', () => {
 });
 
 describe('nothing overlaps (R7, R8)', () => {
-	/** Store the spot as a new child; the drawn layout must be the stored one and clear. */
+	/** Store the siblings' unplacedPlaces and the spot; the drawn layout must be the stored one and clear. */
 	const check = (tags: Tag[], s: { px: number; py: number }) => {
-		const tags2 = [...tags, T('new', 'm', { px: s.px, py: s.py, order: 99 })];
+		const frozen = unplacedPlaces(tags, 'm');
+		const tags2 = [
+			...tags.map((t) => (frozen.has(t.id) ? { ...t, ...frozen.get(t.id)! } : t)),
+			T('new', 'm', { px: s.px, py: s.py, order: 99 })
+		];
 		const R = radiusOf(tags2, 'm');
 		const pos = placeChildren(tags2, 'm');
 		const n = pos.get('new')!;
@@ -252,27 +264,57 @@ describe('nothing overlaps (R7, R8)', () => {
 		return R;
 	};
 
+	test('P6: one unplaced child, drops near the rim: fast, and the spot is kept', () => {
+		for (const at of [
+			{ px: 0.9, py: 0 },
+			{ px: 0.63, py: -0.65 }
+		]) {
+			const tags = [T('m', null), T('c0', 'm')];
+			const t0 = performance.now();
+			const s = spotInside(tags, 'm', at, LEAF_R);
+			expect(performance.now() - t0).toBeLessThan(100);
+			check(tags, s);
+		}
+	});
+
 	test('a centred lone child plus a new leaf: R at most 4.1 x LEAF_R, stored layout is clear', () => {
 		const tags = [T('m', null), T('a', 'm', { px: 0, py: 0 })];
 		const R = check(tags, spotInside(tags, 'm', { px: 0.5, py: 0 }, LEAF_R));
 		expect(R).toBeLessThanOrEqual(4.1 * LEAF_R);
 	});
 
-	test('property: n = 0..20 existing children (mixed), the stored spot never overlaps', () => {
-		for (let n = 0; n <= 20; n++) {
-			const tags = [
-				T('m', null),
-				...kids(n, 'm', (i) =>
-					i % 3 === 0 ? { px: ((i % 7) - 3) / 8, py: ((i % 5) - 2) / 8 } : {}
-				)
-			];
-			for (const at of [
-				{ px: 0, py: 0 },
-				{ px: 0.7, py: 0.1 },
-				{ px: -2, py: 3 }
-			])
-				check(tags, spotInside(tags, 'm', at, LEAF_R));
+	test('property: n = 0..20 existing children (mixed and all unplaced), near-rim drops', () => {
+		const drops = [
+			{ px: 0, py: 0 },
+			{ px: 0.7, py: 0.1 },
+			{ px: -2, py: 3 },
+			{ px: 0.9, py: 0 },
+			{ px: 0.63, py: -0.65 },
+			{ px: -0.6, py: -0.7 }
+		];
+		for (const mixed of [true, false]) {
+			for (let n = 0; n <= 20; n++) {
+				const tags = [
+					T('m', null),
+					...kids(n, 'm', (i) =>
+						mixed && i % 3 === 0 ? { px: ((i % 7) - 3) / 8, py: ((i % 5) - 2) / 8 } : {}
+					)
+				];
+				for (const at of drops) {
+					const t0 = performance.now();
+					const s = spotInside(tags, 'm', at, LEAF_R);
+					expect(performance.now() - t0).toBeLessThan(1000);
+					check(tags, s);
+				}
+			}
 		}
+	});
+
+	test('spotInside on a 30-child membrane stays quick', () => {
+		const tags = [T('m', null), ...kids(30)];
+		const t0 = performance.now();
+		spotInside(tags, 'm', { px: 0.9, py: 0 }, LEAF_R);
+		expect(performance.now() - t0).toBeLessThan(500);
 	});
 
 	test('unplaced children never overlap, with PAD, for n = 1..30', () => {
