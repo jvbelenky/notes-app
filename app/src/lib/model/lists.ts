@@ -1,7 +1,7 @@
 export type Edit = { from: number; to: number; insert: string };
 
 const ITEM = /^(\s*)(?:([-*])|(\d+)\.)\s(?:\[([ xX])\](?:\s|$))?/;
-const CHECK = /^(\s*)(?:[-*]\s)?\[([ xX])\](?:\s|$)/;
+const CHECK = /^(\s*)(?:(?:[-*]|\d+\.)\s)?\[([ xX])\](?:\s|$)/;
 
 function lineAt(text: string, caret: number) {
 	const start = text.lastIndexOf('\n', caret - 1) + 1;

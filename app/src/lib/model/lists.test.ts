@@ -45,5 +45,11 @@ describe('toggleCheck', () => {
 		expect(t('- [ ]')).toBe('- [x]');
 		expect(t('- [x]')).toBe('- [ ]');
 	});
+	it('ticks numbered boxes', () => {
+		expect(t('1. [ ] a')).toBe('1. [x] a');
+		expect(t('1. [x] a')).toBe('1. [ ] a');
+		expect(t('10. [x]')).toBe('10. [ ]');
+		expect(t('  1. [ ] a')).toBe('  1. [x] a');
+	});
 	it('acts on the caret line', () => expect(t('- [ ] a\n- [ ] b', 3)).toBe('- [x] a\n- [ ] b'));
 });
