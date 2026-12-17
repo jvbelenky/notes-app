@@ -1,0 +1,73 @@
+import { expect, test, type Page } from '@playwright/test';
+import { touchDrag } from './touch';
+
+const DAY = 86_400_000;
+const T = Date.now();
+
+const note = (id: string, content: string) => ({
+	id,
+	type: 'plain',
+	content,
+	title: '',
+	createdAt: T - DAY,
+	editedAt: T - 1000,
+	tags: [],
+	order: 1,
+	archived: false,
+	trashedAt: null,
+	triage: 'off',
+	triageDue: null,
+	snoozeStep: 0,
+	deleted: false,
+	fieldTimes: {}
+});
+
+async function open(page: Page) {
+	await page.goto('/');
+	await page.locator('[data-rail]').waitFor();
+	await page.waitForFunction(() => '__seed' in window);
+	await page.evaluate((n) => (window as any).__seed(n, []), [note('a', 'alpha')]);
+}
+
+test.describe('phone', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
+
+	test('the list keeps New note; the note screen has Done instead', async ({ page }) => {
+		await open(page);
+		await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+		await page.locator('[data-rail] [data-id="a"]').click();
+		await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'New note' })).toHaveCount(0);
+		const back = await page.getByRole('button', { name: 'Back to notes' }).boundingBox();
+		expect(back!.height).toBeGreaterThanOrEqual(44);
+	});
+
+	test('done keeps typing made just before it', async ({ page }) => {
+		await open(page);
+		await page.locator('[data-rail] [data-id="a"]').click();
+		await page.locator('textarea').last().click();
+		await page.keyboard.type(' omega');
+		await page.getByRole('button', { name: 'Done' }).click();
+		await expect(page.locator('[data-rail]')).toBeVisible();
+		await expect(page.locator('[data-rail] [data-id="a"]')).toContainText('omega');
+	});
+
+	test('an edge swipe returns to the list', async ({ page }) => {
+		await open(page);
+		await page.locator('[data-rail] [data-id="a"]').click();
+		await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+		await touchDrag(page, { x: 8, y: 400 }, [{ x: 140, y: 405 }], 10, 0);
+		await expect(page.locator('[data-rail]')).toBeVisible();
+		await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+	});
+});
+
+test.describe('desktop', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('keeps New note and has no Done', async ({ page }) => {
+		await open(page);
+		await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Done' })).toHaveCount(0);
+	});
+});

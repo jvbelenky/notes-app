@@ -21,6 +21,7 @@
 	import NoteBar from './NoteBar.svelte';
 	import NoteEditor from './NoteEditor.svelte';
 	import { ICON } from './icons';
+	import { edgeBack } from '../gestures/edgeBack';
 	import Rail from './Rail.svelte';
 	import SettingsPop from './SettingsPop.svelte';
 	import SyncDot from './SyncDot.svelte';
@@ -46,6 +47,35 @@
 	let outline = $state(false);
 	let tagEditor = $state<{ newTag?(): void; tidy?(): void }>();
 	const phone = new MediaQuery('max-width: 700px');
+	const onNote = $derived(phone.current && app.ui.screen === 'note');
+	// how much of the bottom the soft keyboard covers (0 when it resizes the page itself)
+	let kb = $state(0);
+	let mainEl = $state<HTMLElement>();
+
+	async function done() {
+		await app.flush();
+		app.setUi('screen', 'list');
+	}
+
+	$effect(() => {
+		const vv = window.visualViewport;
+		if (!onNote || !vv) return;
+		const sync = () =>
+			(kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+		sync();
+		vv.addEventListener('resize', sync);
+		vv.addEventListener('scroll', sync);
+		return () => {
+			vv.removeEventListener('resize', sync);
+			vv.removeEventListener('scroll', sync);
+			kb = 0;
+		};
+	});
+
+	$effect(() => {
+		if (!onNote || !mainEl) return;
+		return edgeBack(mainEl, () => app.setUi('screen', 'list'));
+	});
 
 	onMount(() => {
 		registerWorker(() => app.flush());
@@ -242,7 +272,7 @@
 			outline={outline && app.ui.screen !== 'triage' && app.ui.screen !== 'tags' ? current : null}
 			onoutlineclose={() => (outline = false)}
 		/>
-		<main class="main" data-main>
+		<main class="main" data-main bind:this={mainEl}>
 			{#if app.ui.screen === 'triage' || app.ui.screen === 'tags'}
 				<div class="bar">
 					<button
@@ -327,14 +357,26 @@
 			{/if}
 		</main>
 		{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
-			<button
-				class="fab"
-				aria-label="New note"
-				title="New note (Ctrl+N)"
-				onclick={() => newNote(app)}
-			>
-				{@html ICON.plus}
-			</button>
+			{#if onNote}
+				<button
+					class="fab"
+					class:typing={kb > 0}
+					style:--kb="{kb}px"
+					aria-label="Done"
+					onclick={done}
+				>
+					{@html ICON.check}
+				</button>
+			{:else}
+				<button
+					class="fab"
+					aria-label="New note"
+					title="New note (Ctrl+N)"
+					onclick={() => newNote(app)}
+				>
+					{@html ICON.plus}
+				</button>
+			{/if}
 		{/if}
 		<TabBar onsettings={toggleSettings} />
 	</div>
@@ -541,6 +583,14 @@
 			bottom: calc(var(--tabh) + 16px);
 			width: 54px;
 			height: 54px;
+		}
+		.fab.typing {
+			bottom: calc(var(--kb) + 16px);
+		}
+		/* room so the round ✓ never covers the last line */
+		.pane :global(.plain.flow),
+		.pane :global(.rich) {
+			padding-bottom: 84px;
 		}
 		.bar {
 			padding-top: calc(8px + env(safe-area-inset-top, 0px));

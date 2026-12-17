@@ -72,7 +72,7 @@ test.describe('note title', () => {
 		const page_ = page.locator('[data-main] .plain');
 		await expect
 			.poll(() => page_.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
-			.toBeLessThan(80);
+			.toBeLessThan(160); // the phone keeps 84 px under the text for the round Done
 		expect(await page_.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 	});
 

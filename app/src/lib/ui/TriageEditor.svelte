@@ -38,7 +38,7 @@
 	<NoteTitle {note} compact />
 	<NoteEditor {note} compact />
 </div>
-<button class="te-done" onclick={ondone}>{@html ICON.check}<span>Done</span></button>
+<button class="te-done" aria-label="Done" onclick={ondone}>{@html ICON.check}</button>
 
 <style>
 	.tri-edit {
@@ -82,19 +82,20 @@
 		z-index: 3;
 		display: inline-flex;
 		align-items: center;
-		gap: 7px;
+		justify-content: center;
+		width: 54px;
+		height: 54px;
 		border: 0;
-		border-radius: 999px;
-		padding: 12px 20px 12px 16px;
+		border-radius: 50%;
+		padding: 0;
 		background: var(--accent);
 		color: var(--accent-fg);
-		font-size: 15px;
-		font-weight: 650;
 		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
 	}
 	.te-done :global(svg.i) {
-		width: 18px;
-		height: 18px;
+		width: 22px;
+		height: 22px;
+		stroke-width: 2.2;
 	}
 	@media (max-width: 700px) {
 		.tri-edit {

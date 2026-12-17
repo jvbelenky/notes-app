@@ -119,9 +119,15 @@
 		gap: 2px;
 		border: 0;
 		background: var(--panel);
-		border-radius: 9px;
-		padding: 7px 12px 7px 6px;
-		font-weight: 600;
+		border-radius: 12px;
+		min-height: 44px;
+		padding: 0 16px 0 8px;
+		font-size: 16px;
+		font-weight: 650;
+	}
+	.back :global(svg.i) {
+		width: 22px;
+		height: 22px;
 	}
 	.grow {
 		flex: 1;
