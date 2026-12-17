@@ -131,7 +131,7 @@
 		page.scrollTop += r.top - p.top - p.height / 3;
 	}
 
-	/** Selects match `i` and scrolls the textarea to it, leaving the focus where it is. */
+	/** Selects match `i` and scrolls the page (or, in the compact editor, the textarea) to it, leaving the focus where it is. */
 	function select(i: number) {
 		const h: Match | undefined = hits[i];
 		if (!area || !h) return;
@@ -154,8 +154,12 @@
 	/** A page-scrolled textarea is as tall as its text. */
 	function fit() {
 		if (!area || compact) return;
+		// measuring collapses the page for a moment: keep the view where it was
+		const page = area.closest<HTMLElement>('.plain');
+		const at = page?.scrollTop ?? 0;
 		area.style.height = 'auto';
 		area.style.height = `${area.scrollHeight}px`;
+		if (page && page.scrollTop !== at) page.scrollTop = at;
 		measure();
 	}
 

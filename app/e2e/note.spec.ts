@@ -76,6 +76,31 @@ test.describe('note title', () => {
 		expect(await page_.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 	});
 
+	test('typing in the middle of a long plain note does not move the view', async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'New note' }).click();
+		await editor(page).fill(Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n'));
+		const scroller = page.locator('[data-main] .plain');
+		await scroller.evaluate((el) => (el.scrollTop = 2000));
+		const before = await scroller.evaluate((el) => el.scrollTop);
+		expect(before).toBeGreaterThan(1000);
+		// click into the text, in the middle of what is shown
+		const box = (await scroller.boundingBox())!;
+		await page.mouse.click(box.x + 60, box.y + box.height / 2);
+		await page.keyboard.type('abc');
+		await expect(editor(page)).toHaveValue(/abc/);
+		const after = await scroller.evaluate((el) => el.scrollTop);
+		expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+		// the caret's line is still on screen
+		const caret = await editor(page).evaluate((el: HTMLTextAreaElement) => {
+			const line = el.value.slice(0, el.selectionStart).split('\n').length - 1;
+			const lh = parseFloat(getComputedStyle(el).lineHeight);
+			return el.getBoundingClientRect().top + 16 + line * lh;
+		});
+		expect(caret).toBeGreaterThan(box.y);
+		expect(caret).toBeLessThan(box.y + box.height);
+	});
+
 	test('Enter goes to the body; renaming from the list shows in the title', async ({
 		page
 	}, info) => {
