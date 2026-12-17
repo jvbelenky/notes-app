@@ -87,6 +87,11 @@ function sameTag(a: Tag, b: Tag): boolean {
 	return [...keys].every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
 }
 const newId = () => crypto.randomUUID();
+/** The only image ids the server takes. */
+const IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** How long an image the server does not have waits before it is asked for again, at first and at most. */
+const IMAGE_WAIT_FIRST = 30_000;
+const IMAGE_WAIT_MAX = 60 * 60_000;
 
 /** The editedAt both sides hold: a push whose answer was lost may be what the server has. */
 function agreedFor(m: Progress, id: string, remote: Note | null): number | null {
@@ -125,6 +130,8 @@ export function createEngine({
 	let scanImages = true;
 	/** Each note's images, as of its editedAt: a scan reads a doc only when it changed. */
 	const imagesSeen = new Map<string, { at: number; ids: string[] }>();
+	/** Wanted images the server did not have: when each is asked for again, and the wait after. */
+	const retries = new Map<string, { at: number; wait: number }>();
 	const sizeKey = (p: Pending) =>
 		`${keyOf(p.kind, p.id)}@${p.kind === 'note' ? p.value.editedAt : (p.value?.changedAt ?? 0)}`;
 
@@ -359,10 +366,14 @@ export function createEngine({
 
 	/** The images a live or archived rich note shows. */
 	function imagesShown(n: Note | undefined): string[] {
-		if (!n || n.deleted || n.trashedAt !== null || n.type !== 'rich') return [];
+		if (!n) return [];
+		if (n.deleted || n.trashedAt !== null || n.type !== 'rich') {
+			imagesSeen.delete(n.id);
+			return [];
+		}
 		const seen = imagesSeen.get(n.id);
 		if (seen?.at === n.editedAt) return seen.ids;
-		const ids = imagesOf(parseDoc(n.content));
+		const ids = imagesOf(parseDoc(n.content)).filter((id) => IMAGE_ID.test(id));
 		imagesSeen.set(n.id, { at: n.editedAt, ids });
 		return ids;
 	}
@@ -372,19 +383,45 @@ export function createEngine({
 	 * wanted before.
 	 */
 	async function fetchImages(noteIds: Set<string>, all: boolean): Promise<void> {
-		const notes = all ? app.notes : [...noteIds].map((id) => app.noteSnapshot(id));
-		for (const n of notes) for (const img of imagesShown(n)) wantedImages.add(img);
+		// a note pulled again may come with its images: those are asked for at once
+		for (const id of noteIds)
+			for (const img of imagesShown(app.noteSnapshot(id))) {
+				wantedImages.add(img);
+				retries.delete(img);
+			}
+		if (all) {
+			const here = new Set(app.notes.map((n) => n.id));
+			for (const id of imagesSeen.keys()) if (!here.has(id)) imagesSeen.delete(id);
+			for (const n of app.notes) for (const img of imagesShown(n)) wantedImages.add(img);
+		}
+		if (wantedImages.size) {
+			// only images some note still shows
+			const shown = new Set(app.notes.flatMap(imagesShown));
+			for (const id of wantedImages)
+				if (!shown.has(id)) {
+					wantedImages.delete(id);
+					retries.delete(id);
+				}
+		}
 		for (const id of [...wantedImages]) {
 			if (halted) return;
+			const retry = retries.get(id);
+			if (retry && now() < retry.at) continue;
 			try {
-				if (await repo.getImage(id)) {
+				if (await repo.hasImage(id)) {
 					wantedImages.delete(id);
+					retries.delete(id);
 					continue;
 				}
 				const sealed = await transport.getImage(id);
-				// not uploaded yet: asked for again next run
-				if (!sealed) continue;
+				if (!sealed) {
+					// not uploaded yet: asked for again later, each time a while later still
+					const wait = retry ? Math.min(retry.wait * 2, IMAGE_WAIT_MAX) : IMAGE_WAIT_FIRST;
+					retries.set(id, { at: now() + wait, wait });
+					continue;
+				}
 				wantedImages.delete(id);
+				retries.delete(id);
 				let bytes: ArrayBuffer;
 				try {
 					bytes = await openBytes(key, 'image', id, sealed);
@@ -396,7 +433,9 @@ export function createEngine({
 				imageArrived(id);
 				onImage?.(id);
 			} catch (e) {
-				if (!(e instanceof Offline || e instanceof Refused))
+				// the server will never give it
+				if (e instanceof Rejected) wantedImages.delete(id);
+				else if (!(e instanceof Offline || e instanceof Refused))
 					console.warn('sync: an image did not arrive', e);
 			}
 		}

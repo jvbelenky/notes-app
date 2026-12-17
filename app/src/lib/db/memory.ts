@@ -128,6 +128,9 @@ export function memoryRepo(): Repo {
 			const img = images.get(id);
 			return img && { ...img };
 		},
+		async hasImage(id) {
+			return images.has(id);
+		},
 		async imageByHash(hash) {
 			const img = byKey(images).find((i) => i.hash === hash);
 			return img && { ...img };

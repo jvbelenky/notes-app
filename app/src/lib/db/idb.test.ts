@@ -128,6 +128,25 @@ describe('idb repo', () => {
 		expect(await repo.getNote('n1')).toEqual(note);
 		expect(await repo.getTag('t1')).toEqual(tag);
 	});
+
+	it('the images not uploaded are found without reading the others', async () => {
+		const repo = await openRepo(uniqueName());
+		const img = (id: string, uploaded: boolean) => ({
+			id,
+			hash: `h${id}`,
+			bytes: new ArrayBuffer(4),
+			uploaded
+		});
+		await repo.putImage(img('a', true));
+		await repo.putImage(img('b', false));
+		const all = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+		const one = vi.spyOn(IDBObjectStore.prototype, 'get');
+		expect((await repo.unuploadedImages()).map((i) => i.id)).toEqual(['b']);
+		expect(await repo.hasImage('a')).toBe(true);
+		expect(await repo.hasImage('z')).toBe(false);
+		expect(all).not.toHaveBeenCalled();
+		expect(one).not.toHaveBeenCalled();
+	});
 });
 
 describe.each<[string, () => Promise<Repo>]>([
@@ -331,6 +350,19 @@ describe.each<[string, () => Promise<Repo>]>([
 			agreed: { a: 4 },
 			sent: { a: [5] }
 		});
+	});
+
+	it('images: uploaded ones leave the unuploaded list; hasImage', async () => {
+		const repo = await open();
+		const img = { id: 'i1', hash: 'h', bytes: new ArrayBuffer(2), uploaded: false };
+		await repo.putImage(img);
+		expect(await repo.unuploadedImages()).toEqual([img]);
+		expect(await repo.getImage('i1')).toEqual(img);
+		await repo.markImageUploaded('i1');
+		expect(await repo.unuploadedImages()).toEqual([]);
+		expect(await repo.getImage('i1')).toEqual({ ...img, uploaded: true });
+		expect(await repo.hasImage('i1')).toBe(true);
+		expect(await repo.hasImage('i2')).toBe(false);
 	});
 
 	it('lists come back in key order', async () => {

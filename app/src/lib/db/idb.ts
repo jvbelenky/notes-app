@@ -56,7 +56,10 @@ export interface Repo {
 	deleteVersion(id: string): Promise<void>;
 	putImage(img: StoredImage): Promise<void>;
 	getImage(id: string): Promise<StoredImage | undefined>;
+	/** Whether the image is here, without reading its bytes. */
+	hasImage(id: string): Promise<boolean>;
 	imageByHash(hash: string): Promise<StoredImage | undefined>;
+	/** Reads only the images not uploaded. */
 	unuploadedImages(): Promise<StoredImage[]>;
 	markImageUploaded(id: string): Promise<void>;
 }
@@ -67,6 +70,11 @@ export interface Repo {
  * paste of the same picture), and is `uploaded` already.
  */
 export type StoredImage = { id: string; hash: string; bytes: ArrayBuffer; uploaded: boolean };
+
+/** As IndexedDB holds it: `pending` (indexed) only while not uploaded. */
+type ImageRow = StoredImage & { pending?: 1 };
+const toRow = (img: StoredImage): ImageRow => (img.uploaded ? img : { ...img, pending: 1 });
+const fromRow = ({ pending: _p, ...img }: ImageRow): StoredImage => img;
 
 /** What one sync run learns. */
 export type SyncProgress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed' | 'sent'>;
@@ -142,8 +150,11 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 				d.createObjectStore('sync');
 				d.createObjectStore('versions', { keyPath: 'id' }).createIndex('noteId', 'noteId');
 			}
-			if (oldVersion < 3)
-				d.createObjectStore('images', { keyPath: 'id' }).createIndex('hash', 'hash');
+			if (oldVersion < 3) {
+				const images = d.createObjectStore('images', { keyPath: 'id' });
+				images.createIndex('hash', 'hash');
+				images.createIndex('pending', 'pending');
+			}
 			if (oldVersion === 1) {
 				// everything that exists locally has never been pushed
 				const at = Date.now();
@@ -285,18 +296,25 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 				await tx.done;
 			}),
 		deleteVersion: (id) => guard(() => db.delete('versions', id)),
-		putImage: (img) => guard(async () => void (await db.put('images', img))),
-		getImage: (id) => db.get('images', id),
-		imageByHash: (hash) => db.getFromIndex('images', 'hash', hash),
+		putImage: (img) => guard(async () => void (await db.put('images', toRow(img)))),
+		async getImage(id) {
+			const row: ImageRow | undefined = await db.get('images', id);
+			return row && fromRow(row);
+		},
+		hasImage: async (id) => (await db.getKey('images', id)) !== undefined,
+		async imageByHash(hash) {
+			const row: ImageRow | undefined = await db.getFromIndex('images', 'hash', hash);
+			return row && fromRow(row);
+		},
 		async unuploadedImages() {
-			const all: StoredImage[] = await db.getAll('images');
-			return all.filter((i) => !i.uploaded);
+			const rows: ImageRow[] = await db.getAllFromIndex('images', 'pending', 1);
+			return rows.map(fromRow);
 		},
 		markImageUploaded: (id) =>
 			guard(async () => {
 				const tx = db.transaction('images', 'readwrite');
-				const img = await tx.store.get(id);
-				if (img) await tx.store.put({ ...img, uploaded: true });
+				const row: ImageRow | undefined = await tx.store.get(id);
+				if (row) await tx.store.put({ ...fromRow(row), uploaded: true });
 				await tx.done;
 			})
 	};

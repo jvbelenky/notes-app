@@ -810,6 +810,8 @@ describe('image sync', () => {
 		await sync(a, b);
 		expect(await b.repo.getImage(id)).toBeUndefined();
 		failing.transport.putImage = realPut;
+		// B waits a while before asking again
+		t += 30_000;
 		await sync(a, b);
 		expect(new Uint8Array((await b.repo.getImage(id))!.bytes)).toEqual(bytes);
 	});
@@ -914,6 +916,83 @@ describe('image sync', () => {
 		restart(a);
 		await sync(a);
 		expect(puts).toBe(1);
+	});
+
+	it('a run reads no image bytes it does not send', async () => {
+		const a = await device();
+		await withImage(a);
+		await sync(a);
+		const reads = vi.spyOn(a.repo, 'getImage');
+		restart(a);
+		await sync(a);
+		await sync(a);
+		expect(reads).not.toHaveBeenCalled();
+	});
+
+	it('an image still missing is asked for less and less often', async () => {
+		const inner = server.connect(TOKEN);
+		const a = await device(inner);
+		let gets = 0;
+		const b = await device({ ...inner, getImage: (id) => (gets++, inner.getImage(id)) });
+		const { id, bytes } = await withImage(a);
+		const heal = await noteBeforeImage(a);
+		await sync(a, b);
+		expect(gets).toBe(1);
+		await sync(b);
+		expect(gets).toBe(1);
+		heal();
+		await sync(a);
+		t += 60 * 60_000;
+		await sync(b);
+		expect(gets).toBe(2);
+		expect(new Uint8Array((await b.repo.getImage(id))!.bytes)).toEqual(bytes);
+	});
+
+	it('an image of a note since trashed is no longer asked for', async () => {
+		const inner = server.connect(TOKEN);
+		const a = await device(inner);
+		let gets = 0;
+		const b = await device({ ...inner, getImage: (id) => (gets++, inner.getImage(id)) });
+		const { note } = await withImage(a);
+		await noteBeforeImage(a);
+		await sync(a, b);
+		expect(gets).toBe(1);
+		b.app.answer(note.id, 'trash');
+		t += 60 * 60_000;
+		await sync(b);
+		expect(gets).toBe(1);
+	});
+
+	it('an image id the server cannot take is never asked for', async () => {
+		const inner = server.connect(TOKEN);
+		const a = await device(inner);
+		let gets = 0;
+		const b = await device({ ...inner, getImage: (id) => (gets++, inner.getImage(id)) });
+		const n = a.app.createNote();
+		const doc = { type: 'doc', content: [{ type: 'image', attrs: { src: 'img:not-an-id' } }] };
+		a.app.editContent(n.id, { type: 'rich', content: JSON.stringify(doc) });
+		await sync(a, b);
+		expect(noteOf(b, n.id)?.type).toBe('rich');
+		expect(gets).toBe(0);
+	});
+
+	it('an image the server turns away is not asked for again', async () => {
+		const inner = server.connect(TOKEN);
+		const a = await device(inner);
+		let gets = 0;
+		const b = await device({
+			...inner,
+			getImage: async () => {
+				gets++;
+				throw new Rejected(400);
+			}
+		});
+		await withImage(a);
+		await sync(a, b);
+		expect(gets).toBe(1);
+		t += 60 * 60_000;
+		await sync(b);
+		expect(gets).toBe(1);
 	});
 
 	it('undecryptable image is skipped', async () => {

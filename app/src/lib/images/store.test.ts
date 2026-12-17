@@ -133,5 +133,7 @@ describe('idb version 3', () => {
 		expect(await r.getSync()).toEqual(meta);
 		await r.putImage({ id: 'i1', hash: 'h', bytes: new ArrayBuffer(1), uploaded: false });
 		expect((await r.imageByHash('h'))?.id).toBe('i1');
+		expect((await r.unuploadedImages()).map((i) => i.id)).toEqual(['i1']);
+		expect(await r.hasImage('i1')).toBe(true);
 	});
 });
