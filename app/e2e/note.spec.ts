@@ -63,16 +63,25 @@ test.describe('note title', () => {
 		});
 	}
 
-	test('typing at the end of a long plain note keeps the caret in view', async ({ page }) => {
+	test('typing at the end of a long plain note keeps the caret in view', async ({ page }, info) => {
 		await page.goto('/');
 		await page.getByRole('button', { name: 'New note' }).click();
 		await editor(page).fill(Array.from({ length: 120 }, (_, i) => `line ${i}`).join('\n'));
 		await page.keyboard.press('Control+End');
 		await page.keyboard.type('\nlast');
 		const page_ = page.locator('[data-main] .plain');
-		await expect
-			.poll(() => page_.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
-			.toBeLessThan(160); // the phone keeps 84 px under the text for the round Done
+		if (info.project.name !== 'phone') {
+			await expect
+				.poll(() => page_.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+				.toBeLessThan(80);
+		} else {
+			// the text ends above the round Done, not under it
+			const lastLine = await editor(page).evaluate(
+				(el) => el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(el).paddingBottom)
+			);
+			const done = (await page.getByRole('button', { name: 'Done' }).boundingBox())!;
+			expect(lastLine).toBeLessThan(done.y);
+		}
 		expect(await page_.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 	});
 

@@ -52,6 +52,31 @@ test.describe('phone', () => {
 		await expect(page.locator('[data-rail] [data-id="a"]')).toContainText('omega');
 	});
 
+	test('android back returns to the list and the app stays loaded', async ({ page }) => {
+		await open(page);
+		await page.locator('[data-rail] [data-id="a"]').click();
+		await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+		await page.goBack();
+		await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+		await expect(page.locator('[data-rail] [data-id="a"]')).toBeVisible();
+	});
+
+	test('after Done, opening another note and going back lands on the list', async ({ page }) => {
+		await open(page);
+		await page.evaluate(
+			(n) => (window as any).__seed(n, []),
+			[note('a', 'alpha'), { ...note('b', 'bravo'), order: 2 }]
+		);
+		await page.locator('[data-rail] [data-id="a"]').click();
+		await page.getByRole('button', { name: 'Done' }).click();
+		await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+		await page.locator('[data-rail] [data-id="b"]').click();
+		await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+		await page.goBack();
+		await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+		await expect(page.locator('[data-rail] [data-id="a"]')).toBeVisible();
+	});
+
 	test('an edge swipe returns to the list', async ({ page }) => {
 		await open(page);
 		await page.locator('[data-rail] [data-id="a"]').click();

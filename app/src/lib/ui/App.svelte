@@ -57,11 +57,37 @@
 		app.setUi('screen', 'list');
 	}
 
+	// Android's back gesture: one history entry while the phone is off the list
+	let pushed = false;
+	$effect(() => {
+		if (!phone.current) return;
+		const away = app.ui.screen !== 'list';
+		if (away && !pushed) {
+			window.history.pushState({ screen: true }, '');
+			pushed = true;
+		} else if (!away && pushed) {
+			pushed = false;
+			window.history.back();
+		}
+	});
+	onMount(() => {
+		const pop = () => {
+			if (!pushed) return;
+			pushed = false;
+			if (app.ui.screen !== 'list') app.setUi('screen', 'list');
+		};
+		window.addEventListener('popstate', pop);
+		return () => window.removeEventListener('popstate', pop);
+	});
+
 	$effect(() => {
 		const vv = window.visualViewport;
 		if (!onNote || !vv) return;
 		const sync = () =>
-			(kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+			(kb =
+				vv.scale !== 1
+					? 0
+					: Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
 		sync();
 		vv.addEventListener('resize', sync);
 		vv.addEventListener('scroll', sync);
@@ -591,6 +617,7 @@
 		.pane :global(.plain.flow),
 		.pane :global(.rich) {
 			padding-bottom: 84px;
+			scroll-padding-bottom: 120px;
 		}
 		.bar {
 			padding-top: calc(8px + env(safe-area-inset-top, 0px));
