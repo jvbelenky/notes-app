@@ -1,18 +1,22 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { textOf } from '../model/rich';
 	import type { Note } from '../model/types';
 	import PlainEditor from './PlainEditor.svelte';
 	import RichEditor from './RichEditor.svelte';
 
-	/** `compact`: the triage card's in-place editor, which also takes the caret at the end. */
-	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
+	/**
+	 * `compact`: the triage card's in-place editor, which also takes the caret at the end.
+	 * `top`: shown at the top of an editable note, under any toolbar.
+	 */
+	let { note, compact = false, top }: { note: Note; compact?: boolean; top?: Snippet } = $props();
 </script>
 
 {#if note.type === 'plain'}
-	<PlainEditor {note} {compact} />
+	<PlainEditor {note} {compact} {top} />
 {:else if note.type === 'rich'}
 	{#key note.id}
-		<RichEditor {note} {compact} />
+		<RichEditor {note} {compact} {top} />
 	{/key}
 {:else}
 	<div class="readonly" class:compact>{textOf(note)}</div>

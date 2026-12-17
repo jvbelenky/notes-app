@@ -15,6 +15,8 @@
 	import type { ChipPhase } from '../gestures/pointer';
 	import { isPhone, newNote } from './noteActions';
 	import ConflictBanner from './ConflictBanner.svelte';
+	import { getEditor } from './editorHandle';
+	import FindBar, { type FindState } from './FindBar.svelte';
 	import HistoryPanel from './HistoryPanel.svelte';
 	import NoteBar from './NoteBar.svelte';
 	import NoteEditor from './NoteEditor.svelte';
@@ -191,8 +193,41 @@
 		return () => window.removeEventListener('notes:closepops', close);
 	});
 
+	// find and replace belongs to the note it was opened on; the query is kept for next time
+	let findFor = $state<string | null>(null);
+	let find = $state<FindState>({
+		q: '',
+		r: '',
+		matchCase: false,
+		wholeWord: false,
+		replace: false,
+		focus: 0
+	});
+	$effect(() => {
+		if (findFor && findFor !== current?.id) findFor = null;
+	});
+	$effect(() => {
+		const open = (e: Event) => {
+			const { replace } = (e as CustomEvent<{ replace: boolean }>).detail;
+			if (!current) return;
+			find.replace = (findFor === current.id && find.replace) || replace;
+			find.focus++;
+			findFor = current.id;
+		};
+		window.addEventListener('notes:find', open);
+		return () => window.removeEventListener('notes:find', open);
+	});
+	function closeFind() {
+		findFor = null;
+		getEditor()?.focus();
+	}
+
 	const toggleSettings = () => (settingsOpen = !settingsOpen);
 </script>
+
+{#snippet findBar()}
+	<FindBar bind:find onclose={closeFind} />
+{/snippet}
 
 {#if ready}
 	<div
@@ -274,7 +309,7 @@
 					<NoteBar note={current} onoutline={openOutline} />
 					{#if current.conflict}<ConflictBanner note={current} />{/if}
 					<div class="pane">
-						<NoteEditor note={current} />
+						<NoteEditor note={current} top={findFor === current.id ? findBar : undefined} />
 						{#if historyOpen && history}
 							{#key history.noteId}
 								<HistoryPanel
@@ -391,9 +426,6 @@
 		flex: 1;
 		min-height: 0;
 		display: flex;
-	}
-	.pane > :global(textarea) {
-		min-width: 0;
 	}
 	.m-gear {
 		display: none;

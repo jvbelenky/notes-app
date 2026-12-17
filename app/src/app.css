@@ -103,3 +103,11 @@
 .tag.arch {
 	--c: var(--t-orange);
 }
+mark[data-find-hit] {
+	color: inherit;
+	background: color-mix(in srgb, var(--t-yellow) 38%, transparent);
+	border-radius: 2px;
+}
+mark[data-find-cur] {
+	background: color-mix(in srgb, var(--t-orange) 62%, transparent);
+}

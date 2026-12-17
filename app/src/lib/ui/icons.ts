@@ -14,6 +14,7 @@ export const ICON = {
 		'<path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1"/>'
 	),
 	plus: svg('<path d="M12 5v14"/><path d="M5 12h14"/>'),
+	search: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
 	x: svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
 	plain: svg('<path d="M17 6H3"/><path d="M21 12H3"/><path d="M15 18H3"/>'),
 	rich: svg(

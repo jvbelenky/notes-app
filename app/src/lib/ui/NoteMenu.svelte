@@ -7,6 +7,7 @@
 	import { parseDoc, textOf, toMarkdown } from '../model/rich';
 	import { CLEANUPS, type Cleanup } from '../model/cleanups';
 	import { getEditor } from './editorHandle';
+	import { openFind } from '../keys';
 	import type { Note } from '../model/types';
 
 	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } =
@@ -60,6 +61,11 @@
 		editor?.transform(c);
 	}
 
+	function findAndReplace() {
+		onclose();
+		openFind(true);
+	}
+
 	function history() {
 		onclose();
 		openHistory(note.id);
@@ -93,6 +99,9 @@
 		{#if editor}
 			<button class="opt" role="menuitem" onclick={() => (cleaning = true)}>
 				<span class="ic">{@html ICON.wand}</span>Clean up…
+			</button>
+			<button class="opt" role="menuitem" onclick={findAndReplace}>
+				<span class="ic">{@html ICON.search}</span>Find and replace
 			</button>
 		{/if}
 		<button class="opt" role="menuitem" onclick={copy}

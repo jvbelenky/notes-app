@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import { app } from '../state/app.svelte';
 	import { textOf } from '../model/rich';
@@ -16,7 +16,8 @@
 	import LinkChip from './LinkChip.svelte';
 	import { isPhone } from './noteActions';
 
-	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
+	/** `top`: shown under the toolbar, staying in view as the note scrolls. */
+	let { note, compact = false, top }: { note: Note; compact?: boolean; top?: Snippet } = $props();
 
 	let host: HTMLDivElement;
 	let rich = $state.raw<RichEditor | null>(null);
@@ -63,7 +64,8 @@
 		};
 		if (block !== null) window.addEventListener('keydown', keep);
 		const stopKeeping = () => window.removeEventListener('keydown', keep);
-		void import('../rich/editor').then(({ createRichEditor, transform }) => {
+		void import('../rich/editor').then((m) => {
+			const { createRichEditor, transform } = m;
 			stopKeeping();
 			if (gone) return;
 			last = note.content;
@@ -116,7 +118,12 @@
 					const el = editor.view.nodeDOM(at);
 					if (el instanceof HTMLElement) el.scrollIntoView({ block: 'start' });
 				},
-				transform: (c) => transform(editor, c)
+				transform: (c) => transform(editor, c),
+				find: (q, o) => m.find(editor.view, q, o),
+				findStep: (dir) => m.findStep(editor.view, dir),
+				replaceOne: (r) => m.replaceOne(editor.view, r),
+				replaceAll: (r) => m.replaceAll(editor.view, r),
+				endFind: () => m.endFind(editor.view)
 			};
 			setEditor(handle);
 			if (block !== null) {
@@ -153,7 +160,10 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="rich" class:compact onkeydown={key}>
 	{#if rich}
-		<RichToolbar editor={rich.editor} {tick} bind:linking />
+		<div class="head">
+			<RichToolbar editor={rich.editor} {tick} bind:linking />
+			{@render top?.()}
+		</div>
 	{:else}
 		<div class="loading">{textOf(note)}</div>
 	{/if}
@@ -174,6 +184,16 @@
 		font-family: var(--font-note);
 		font-size: var(--note-size);
 		line-height: 1.55;
+	}
+	.head {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		flex: none;
+		background: var(--bg);
+	}
+	.compact .head {
+		background: none;
 	}
 	.host {
 		flex: 1;
@@ -280,6 +300,9 @@
 		.host :global([data-editor] [data-code] > button) {
 			opacity: 1;
 		}
+	}
+	.host :global([data-editor] [data-find-cur]) {
+		scroll-margin: 120px 0 40px;
 	}
 	.host :global([data-editor] :is(h1, h2, h3)) {
 		scroll-margin-top: 56px;

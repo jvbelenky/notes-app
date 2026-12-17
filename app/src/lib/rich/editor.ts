@@ -12,6 +12,9 @@ import { imageFiles, storeImages } from '../images/store';
 import { openUrl } from '../links';
 import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes';
 import { NoteImage } from './image';
+import { findPlugin } from './find';
+
+export { endFind, find, findStep, replaceAll, replaceOne } from './find';
 
 export type RichEditor = { editor: Editor; setContent(json: string): void; destroy(): void };
 
@@ -145,6 +148,11 @@ const TaskToggle = Extension.create({
 			}
 		};
 	}
+});
+
+const Find = Extension.create({
+	name: 'find',
+	addProseMirrorPlugins: () => [findPlugin()]
 });
 
 /** Mod-z with nothing left to undo asks `undoPast`, which returns whether it did something. */
@@ -445,6 +453,7 @@ export function createRichEditor(
 		extensions: [
 			...extensions,
 			TaskToggle,
+			Find,
 			UndoPast.configure({ undoPast: opts.undoPast ?? (() => false) }),
 			CodeBlockCopy.configure({ copied: opts.onCopied ?? (() => {}) })
 		],

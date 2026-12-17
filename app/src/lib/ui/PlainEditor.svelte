@@ -1,10 +1,18 @@
 <script lang="ts">
+	import { tick, type Snippet } from 'svelte';
 	import { app } from '../state/app.svelte';
 	import type { Note } from '../model/types';
 	import { convertContent, promotesAt } from '../model/convert';
 	import { imageNode, parseDoc } from '../model/rich';
 	import { imageFiles, storeImages } from '../images/store';
 	import { looksLikeCode } from '../model/code';
+	import {
+		findMatches,
+		firstFrom,
+		replaceAllText,
+		type FindOptions,
+		type Match
+	} from '../model/find';
 	import { continueList, toggleCheck, type Edit } from '../model/lists';
 	import { openUrl, urlAt } from '../links';
 	import { isPhone } from './noteActions';
@@ -17,12 +25,87 @@
 		type EditorHandle
 	} from './editorHandle';
 
-	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
+	/** `top`: shown above the text. */
+	let { note, compact = false, top }: { note: Note; compact?: boolean; top?: Snippet } = $props();
 
 	const code = $derived(note.type === 'plain' && looksLikeCode(note.content));
 	let chip = $state<{ id: string; url: string; x: number; y: number } | null>(null);
 
+	// find: the matches are drawn on a copy of the text behind the (transparent) textarea
+	let query = $state<{ q: string; o: FindOptions } | null>(null);
+	// where the current match is (or the first after it, once the text has changed)
+	let curAt = $state<number | null>(null);
+	const hits = $derived(query ? findMatches(note.content, query.q, query.o) : []);
+	const cur = $derived(curAt === null ? -1 : firstFrom(hits, curAt));
+	const parts = $derived.by(() => {
+		const out: { text: string; hit?: number }[] = [];
+		let at = 0;
+		hits.forEach((h, i) => {
+			out.push(
+				{ text: note.content.slice(at, h.from) },
+				{ text: note.content.slice(h.from, h.to), hit: i }
+			);
+			at = h.to;
+		});
+		// a last empty line is a line in a textarea, but not in a div
+		out.push({ text: note.content.slice(at) + ' ' });
+		return out;
+	});
+	let area: HTMLTextAreaElement | undefined;
+	let backdrop = $state<HTMLDivElement>();
+	let box = $state({ top: 0, left: 0, width: 0, height: 0 });
+
+	function measure() {
+		if (!area) return;
+		const { offsetTop: top, offsetLeft: left, clientWidth: width, clientHeight: height } = area;
+		box = { top, left, width, height };
+	}
+
+	function syncScroll() {
+		if (!area || !backdrop) return;
+		backdrop.scrollTop = area.scrollTop;
+		backdrop.scrollLeft = area.scrollLeft;
+	}
+
+	$effect(() => {
+		if (!backdrop) return;
+		backdrop.replaceChildren(
+			...parts.map((p) => {
+				if (p.hit === undefined) return document.createTextNode(p.text);
+				const m = document.createElement('mark');
+				m.dataset.findHit = '';
+				if (p.hit === cur) m.dataset.findCur = '';
+				m.textContent = p.text;
+				return m;
+			})
+		);
+		syncScroll();
+	});
+
+	/** Selects match `i` and scrolls the textarea to it, leaving the focus where it is. */
+	function select(i: number) {
+		const h: Match | undefined = hits[i];
+		if (!area || !h) return;
+		curAt = h.from;
+		area.setSelectionRange(h.from, h.to);
+		void tick().then(() => {
+			const m = backdrop?.querySelector<HTMLElement>('[data-find-cur]');
+			if (!area || !m) return;
+			const { scrollTop, clientHeight } = area;
+			if (m.offsetTop >= scrollTop && m.offsetTop + m.offsetHeight <= scrollTop + clientHeight)
+				return;
+			area.scrollTop = m.offsetTop - clientHeight / 3;
+			syncScroll();
+		});
+	}
+
 	function register(el: HTMLTextAreaElement, noteId: string) {
+		area = el;
+		query = null;
+		curAt = null;
+		measure();
+		const resized = new ResizeObserver(measure);
+		resized.observe(el);
 		const handle: EditorHandle = {
 			noteId,
 			kind: 'plain',
@@ -37,6 +120,37 @@
 				const insert = fn(text);
 				if (insert !== text) apply(el, { from, to, insert });
 				else el.focus();
+			},
+			find: (q, o) => {
+				query = { q, o };
+				curAt = null;
+				const found = findMatches(el.value, q, o);
+				const i = firstFrom(found, el.selectionStart);
+				if (i >= 0) select(i);
+				return found.length > 0;
+			},
+			findStep: (dir) => {
+				const n = hits.length;
+				if (n) select(cur < 0 ? (dir > 0 ? 0 : n - 1) : (cur + dir + n) % n);
+			},
+			replaceOne: (r) => {
+				const h = hits[cur];
+				if (!h) return;
+				apply(el, { from: h.from, to: h.to, insert: r });
+				curAt = h.from + r.length;
+				select(cur);
+			},
+			replaceAll: (r) => {
+				if (!query || !hits.length) return;
+				const from = hits[0].from;
+				const to = hits[hits.length - 1].to;
+				const { q, o } = query;
+				apply(el, { from, to, insert: replaceAllText(el.value.slice(from, to), q, r, o) });
+				curAt = null;
+			},
+			endFind: () => {
+				query = null;
+				curAt = null;
 			}
 		};
 		setEditor(handle);
@@ -53,6 +167,8 @@
 		}
 		return {
 			destroy: () => {
+				resized.disconnect();
+				if (area === el) area = undefined;
 				if (getEditor() === handle) setEditor(null);
 			}
 		};
@@ -137,42 +253,96 @@
 </script>
 
 {#key note.id}
-	<textarea
-		data-editor
-		class:compact
-		class:code
-		aria-label="Note"
-		spellcheck="true"
-		value={note.content}
-		readonly={note.type !== 'plain'}
-		use:register={note.id}
-		oninput={input}
-		onpaste={paste}
-		onclick={click}
-		onkeydown={keydown}
-	></textarea>
+	<div class="plain" class:compact>
+		{@render top?.()}
+		<div class="field">
+			{#if hits.length}
+				<div
+					class="text backdrop"
+					class:compact
+					class:code
+					aria-hidden="true"
+					bind:this={backdrop}
+					style:top="{box.top}px"
+					style:left="{box.left}px"
+					style:width="{box.width}px"
+					style:height="{box.height}px"
+				></div>
+			{/if}
+			<textarea
+				data-editor
+				class="text"
+				class:compact
+				class:code
+				aria-label="Note"
+				spellcheck="true"
+				value={note.content}
+				readonly={note.type !== 'plain'}
+				use:register={note.id}
+				oninput={input}
+				onpaste={paste}
+				onclick={click}
+				onkeydown={keydown}
+				onscroll={syncScroll}
+			></textarea>
+		</div>
+	</div>
 	{#if chip && chip.id === note.id}
 		<LinkChip url={chip.url} x={chip.x} y={chip.y} onclose={() => (chip = null)} />
 	{/if}
 {/key}
 
 <style>
-	textarea {
+	.plain,
+	.field {
 		flex: 1;
+		min-width: 0;
 		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.field {
+		position: relative;
+	}
+	/* the textarea and the copy behind it lay the text out alike */
+	.text {
+		margin: 0;
 		border: 0;
-		outline: none;
-		resize: none;
-		background: transparent;
 		padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px 16px;
 		font-family: var(--font-note);
 		font-size: var(--note-size);
+		font-weight: normal;
+		font-style: normal;
 		line-height: 1.55;
+		letter-spacing: normal;
+		word-spacing: normal;
+		text-indent: 0;
+		text-transform: none;
+		text-align: start;
+		tab-size: 8;
+		white-space: pre-wrap;
+		overflow-wrap: break-word;
+	}
+	textarea {
+		position: relative;
+		z-index: 1;
+		flex: 1;
+		min-height: 0;
+		outline: none;
+		resize: none;
+		background: transparent;
+	}
+	.backdrop {
+		position: absolute;
+		box-sizing: border-box;
+		overflow: hidden;
+		color: transparent;
+		pointer-events: none;
 	}
 	.code {
 		font-family: var(--font-mono);
 	}
-	.compact {
+	.text.compact {
 		font-size: var(--note-size, 15px);
 		line-height: 1.5;
 		color: var(--fg);
@@ -180,7 +350,7 @@
 		padding: 0;
 	}
 	@media (max-width: 700px) {
-		.compact {
+		.text.compact {
 			font-size: 17px;
 		}
 	}

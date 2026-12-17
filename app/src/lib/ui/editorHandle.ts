@@ -1,4 +1,5 @@
 import type { Cleanup } from '../model/cleanups';
+import type { FindOptions } from '../model/find';
 
 /** What the rest of the app can ask of whichever note editor is open. */
 export interface EditorHandle {
@@ -10,6 +11,15 @@ export interface EditorHandle {
 	scrollToHeading(index: number): void;
 	/** Runs a cleanup on the selection, or the whole note when nothing is selected, as one undo step. */
 	transform(c: Pick<Cleanup, 'id' | 'fn'>): void;
+	/** Highlights every match and selects the first at or after the caret; false when none. */
+	find(q: string, o: FindOptions): boolean;
+	/** Selects the next (1) or previous (-1) match, wrapping around. */
+	findStep(dir: 1 | -1): void;
+	/** Replaces the selected match and selects the next one. */
+	replaceOne(r: string): void;
+	/** Replaces every match, as one undo step. */
+	replaceAll(r: string): void;
+	endFind(): void;
 }
 
 let current: EditorHandle | null = null;

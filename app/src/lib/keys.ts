@@ -1,4 +1,5 @@
 import type { AppState } from './state/app.svelte';
+import { getEditor } from './ui/editorHandle';
 import { isPhone, newNote, noteOnScreen, stepOn, toggleArchive } from './ui/noteActions';
 
 type Layer = (e: KeyboardEvent) => boolean;
@@ -12,6 +13,11 @@ export function pushKeyLayer(handler: Layer): () => void {
 		const i = layers.lastIndexOf(handler);
 		if (i >= 0) layers.splice(i, 1);
 	};
+}
+
+/** Opens find (and replace) on the open note. */
+export function openFind(replace: boolean): void {
+	window.dispatchEvent(new CustomEvent('notes:find', { detail: { replace } }));
 }
 
 function inTextField(t: EventTarget | null): boolean {
@@ -40,6 +46,10 @@ export function installShortcuts(app: AppState): () => void {
 			else if (!id || !noteOnScreen(app.ui.screen, isPhone())) return;
 			else if (k === 'e') run(() => toggleArchive(app, id));
 			else if (k === 'd') run(() => stepOn(app, id));
+		} else if (mod && !e.altKey && !e.shiftKey && (k === 'f' || k === 'h')) {
+			// the browser's own find, except in an open plain or rich note
+			if (!id || !noteOnScreen(app.ui.screen, isPhone()) || getEditor()?.noteId !== id) return;
+			run(() => openFind(k === 'h'));
 		} else if (mod && !e.altKey && ['z', 'y'].includes(k) && !inTextField(e.target)) {
 			run(() => (k === 'y' || e.shiftKey ? app.redo() : app.undo()));
 		} else if (e.key === 'F2') {
