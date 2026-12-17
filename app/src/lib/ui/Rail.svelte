@@ -2,9 +2,16 @@
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
 	import NoteList from './NoteList.svelte';
+	import Outline from './Outline.svelte';
+	import type { Note } from '../model/types';
 	import SyncDot from './SyncDot.svelte';
 
-	let { onsettings }: { onsettings: () => void } = $props();
+	/** `outline`: the note whose headings stand in for the list, until `onoutlineclose`. */
+	let {
+		onsettings,
+		outline = null,
+		onoutlineclose
+	}: { onsettings: () => void; outline?: Note | null; onoutlineclose: () => void } = $props();
 
 	const MIN = 180;
 	const MAX = 560;
@@ -56,7 +63,11 @@
 			<SyncDot only="phone" />
 		</div>
 	</div>
-	<NoteList />
+	<!-- kept while the outline shows, so search and scroll are there on the way back -->
+	<div class="notes" class:hidden={!!outline}><NoteList /></div>
+	{#if outline}
+		<Outline note={outline} onclose={onoutlineclose} />
+	{/if}
 	<div
 		class="split"
 		class:active={dragging}
@@ -93,6 +104,12 @@
 		font-size: 15px;
 	}
 	.top {
+		display: none;
+	}
+	.notes {
+		display: contents;
+	}
+	.notes.hidden {
 		display: none;
 	}
 	.split {

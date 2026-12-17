@@ -169,6 +169,8 @@ pub fn run() {
                 show_main(app);
             }
         }))
+        // Ctrl+click on a link opens it in the default browser.
+        .plugin(tauri_plugin_opener::init())
         // Each updater step (`log::info!`) and failure (`log::warn!`) lands in a file in the app's log directory.
         .plugin(
             tauri_plugin_log::Builder::new()

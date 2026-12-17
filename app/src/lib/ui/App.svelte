@@ -40,6 +40,8 @@
 		moveChip(x: number, y: number): void;
 		drop(x: number, y: number): boolean;
 	}>();
+	// the open note's headings in place of the list (not kept across launches)
+	let outline = $state(false);
 	let tagEditor = $state<{ newTag?(): void; tidy?(): void }>();
 	const phone = new MediaQuery('max-width: 700px');
 
@@ -132,6 +134,19 @@
 	const current = $derived(
 		app.notes.find((n) => n.id === app.ui.currentId && placeOf(n) !== 'gone')
 	);
+	// the outline belongs to the note it was opened on
+	let outlineFor: string | undefined;
+	$effect(() => {
+		const id = current?.id;
+		if (id !== outlineFor) outline = false;
+	});
+	function openOutline() {
+		outlineFor = current?.id;
+		outline = true;
+		if (app.ui.railHidden) app.setUi('railHidden', false);
+		if (isPhone()) app.setUi('screen', 'list');
+	}
+
 	// History belongs to the open note: it closes when another opens
 	const historyOpen = $derived(
 		!!history &&
@@ -187,7 +202,11 @@
 		class:full={app.ui.screen === 'triage' || app.ui.screen === 'tags'}
 		style:--rail-w="{app.ui.railWidth}px"
 	>
-		<Rail onsettings={toggleSettings} />
+		<Rail
+			onsettings={toggleSettings}
+			outline={outline && app.ui.screen !== 'triage' && app.ui.screen !== 'tags' ? current : null}
+			onoutlineclose={() => (outline = false)}
+		/>
 		<main class="main" data-main>
 			{#if app.ui.screen === 'triage' || app.ui.screen === 'tags'}
 				<div class="bar">
@@ -252,7 +271,7 @@
 			{/if}
 			{#if app.ui.screen === 'list' || app.ui.screen === 'note'}
 				{#if current}
-					<NoteBar note={current} />
+					<NoteBar note={current} onoutline={openOutline} />
 					{#if current.conflict}<ConflictBanner note={current} />{/if}
 					<div class="pane">
 						<NoteEditor note={current} />

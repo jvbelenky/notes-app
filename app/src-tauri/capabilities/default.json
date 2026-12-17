@@ -1,13 +1,17 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
-	"description": "The main window: core, start at login, window state.",
+	"description": "The main window: core, start at login, window state, opening web and mail links.",
 	"windows": ["main"],
 	"permissions": [
 		"core:default",
 		"autostart:allow-enable",
 		"autostart:allow-disable",
 		"autostart:allow-is-enabled",
-		"window-state:default"
+		"window-state:default",
+		{
+			"identifier": "opener:allow-open-url",
+			"allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }]
+		}
 	]
 }

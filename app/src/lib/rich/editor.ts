@@ -4,14 +4,50 @@ import { Editor, Extension, getSchema, type Extensions, type JSONContent } from 
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import type { Mark, Node as PMDoc } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
-import type { EditorView } from '@tiptap/pm/view';
+import { Plugin, TextSelection } from '@tiptap/pm/state';
+import type { EditorView, NodeViewConstructor } from '@tiptap/pm/view';
 import { docJson, imageNode, type PMNode } from '../model/rich';
 import { imageFiles, storeImages } from '../images/store';
+import { openUrl } from '../links';
 import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes';
 import { NoteImage } from './image';
 
 export type RichEditor = { editor: Editor; setContent(json: string): void; destroy(): void };
+
+/** A code block with a Copy button that puts its text on the clipboard. */
+const codeBlockView: NodeViewConstructor = (node) => {
+	let shown = node;
+	const dom = document.createElement('div');
+	dom.setAttribute('data-code', '');
+	const copy = document.createElement('button');
+	copy.type = 'button';
+	copy.contentEditable = 'false';
+	copy.textContent = 'Copy';
+	copy.addEventListener('mousedown', (e) => e.preventDefault());
+	copy.addEventListener('click', () => {
+		void navigator.clipboard.writeText(shown.textContent).catch(() => {});
+	});
+	const pre = document.createElement('pre');
+	const code = document.createElement('code');
+	pre.append(code);
+	dom.append(copy, pre);
+	return {
+		dom,
+		contentDOM: code,
+		update: (n) => {
+			if (n.type !== shown.type) return false;
+			shown = n;
+			return true;
+		},
+		stopEvent: (e) => copy.contains(e.target as Node),
+		ignoreMutation: (m) => !code.contains(m.target)
+	};
+};
+
+const CodeBlockCopy = Extension.create({
+	name: 'codeBlockCopy',
+	addProseMirrorPlugins: () => [new Plugin({ props: { nodeViews: { codeBlock: codeBlockView } } })]
+});
 
 const extensions: Extensions = [
 	StarterKit.configure({
@@ -28,7 +64,8 @@ const extensions: Extensions = [
 	Footnote,
 	TaskList,
 	TaskItem.configure({ nested: true }),
-	NoteImage
+	NoteImage,
+	CodeBlockCopy
 ];
 const schema = getSchema(extensions);
 
@@ -98,6 +135,8 @@ export function createRichEditor(
 		undoPast?: () => boolean;
 		/** A pasted or dropped image could not be stored. */
 		onNotSaved?: () => void;
+		/** A link was clicked without Ctrl (Ctrl+click opens it). */
+		onLink?: (url: string, at: DOMRect) => void;
 	}
 ): RichEditor {
 	// what was loaded, as the editor holds it: back to that doc (all typing undone) saves the
@@ -110,6 +149,17 @@ export function createRichEditor(
 		editable: opts.editable,
 		editorProps: {
 			handleTextInput: typeOver,
+			handleClick: (view, _pos, event) => {
+				const a = (event.target as Element | null)?.closest?.('a[href]');
+				const url = a && view.dom.contains(a) ? a.getAttribute('href') : null;
+				if (!a || !url) return false;
+				if (!event.ctrlKey && !event.metaKey) {
+					opts.onLink?.(url, a.getBoundingClientRect());
+					return false;
+				}
+				void openUrl(url);
+				return true;
+			},
 			handlePaste: (_view, event) => {
 				const files = imageFiles(event.clipboardData);
 				if (!files.length) return false;

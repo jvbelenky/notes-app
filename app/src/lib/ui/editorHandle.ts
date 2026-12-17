@@ -4,6 +4,8 @@ export interface EditorHandle {
 	kind: 'plain' | 'rich';
 	focus(): void;
 	selectionText(): string;
+	/** Scrolls heading `index` (in headingsOf order) into view; plain notes have none. */
+	scrollToHeading(index: number): void;
 }
 
 let current: EditorHandle | null = null;

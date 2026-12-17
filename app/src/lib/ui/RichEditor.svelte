@@ -13,6 +13,8 @@
 		type EditorHandle
 	} from './editorHandle';
 	import RichToolbar from './RichToolbar.svelte';
+	import LinkChip from './LinkChip.svelte';
+	import { isPhone } from './noteActions';
 
 	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
 
@@ -20,6 +22,7 @@
 	let rich = $state.raw<RichEditor | null>(null);
 	let tick = $state(0);
 	let linking = $state(false);
+	let chip = $state<{ url: string; x: number; y: number } | null>(null);
 	// the content this editor last showed or wrote: anything else came from elsewhere
 	let last = '';
 	let handle: EditorHandle | null = null;
@@ -70,11 +73,15 @@
 					content: last,
 					editable: true,
 					onChange: (json) => {
+						chip = null;
 						last = json;
 						app.editContent(id, { content: json });
 					},
 					onTransaction: () => tick++,
 					onNotSaved: () => (app.toast = { text: 'Not saved' }),
+					onLink: (url, at) => {
+						if (isPhone()) chip = { url, x: at.left + at.width / 2, y: at.bottom };
+					},
 					undoPast: () => {
 						// the plain note comes back with the caret on this block's line
 						const block = r.editor.state.selection.$head.index(0);
@@ -96,6 +103,17 @@
 				selectionText: () => {
 					const { from, to } = editor.state.selection;
 					return editor.state.doc.textBetween(from, to, '\n');
+				},
+				scrollToHeading: (index) => {
+					let at = -1;
+					let n = 0;
+					editor.state.doc.descendants((d, pos) => {
+						if (at >= 0) return false;
+						if (d.type.name === 'heading' && n++ === index) at = pos;
+					});
+					if (at < 0) return;
+					const el = editor.view.nodeDOM(at);
+					if (el instanceof HTMLElement) el.scrollIntoView({ block: 'start' });
 				}
 			};
 			setEditor(handle);
@@ -139,6 +157,9 @@
 	{/if}
 	<div class="host" class:hidden={!rich} bind:this={host}></div>
 </div>
+{#if chip}
+	<LinkChip {...chip} onclose={() => (chip = null)} />
+{/if}
 
 <style>
 	.rich {
@@ -228,6 +249,38 @@
 		padding: 10px 12px;
 		margin: 0.4em 0;
 		white-space: pre-wrap;
+	}
+	.host :global([data-editor] [data-code]) {
+		position: relative;
+	}
+	.host :global([data-editor] [data-code] > button) {
+		position: absolute;
+		top: 6px;
+		right: 6px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--panel);
+		padding: 2px 8px;
+		font-family: var(--font-ui);
+		font-size: 12px;
+		color: var(--muted);
+		opacity: 0;
+		transition: opacity 0.12s;
+	}
+	.host :global([data-editor] [data-code]:hover > button),
+	.host :global([data-editor] [data-code] > button:focus-visible) {
+		opacity: 1;
+	}
+	.host :global([data-editor] [data-code] > button:hover) {
+		color: var(--fg);
+	}
+	@media (hover: none) {
+		.host :global([data-editor] [data-code] > button) {
+			opacity: 1;
+		}
+	}
+	.host :global([data-editor] :is(h1, h2, h3)) {
+		scroll-margin-top: 56px;
 	}
 	.host :global([data-editor] pre code) {
 		background: none;

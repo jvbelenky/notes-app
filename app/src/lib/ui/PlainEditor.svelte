@@ -4,6 +4,10 @@
 	import { convertContent, promotesAt } from '../model/convert';
 	import { imageNode, parseDoc } from '../model/rich';
 	import { imageFiles, storeImages } from '../images/store';
+	import { looksLikeCode } from '../model/code';
+	import { openUrl, urlAt } from '../links';
+	import { isPhone } from './noteActions';
+	import LinkChip from './LinkChip.svelte';
 	import {
 		getEditor,
 		setEditor,
@@ -14,12 +18,16 @@
 
 	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
 
+	const code = $derived(note.type === 'plain' && looksLikeCode(note.content));
+	let chip = $state<{ id: string; url: string; x: number; y: number } | null>(null);
+
 	function register(el: HTMLTextAreaElement, noteId: string) {
 		const handle: EditorHandle = {
 			noteId,
 			kind: 'plain',
 			focus: () => el.focus(),
-			selectionText: () => el.value.slice(el.selectionStart, el.selectionEnd)
+			selectionText: () => el.value.slice(el.selectionStart, el.selectionEnd),
+			scrollToHeading: () => {}
 		};
 		setEditor(handle);
 		const line = takePendingCaret(noteId);
@@ -41,6 +49,7 @@
 	}
 
 	function input(e: Event & { currentTarget: HTMLTextAreaElement }) {
+		chip = null;
 		if (note.type !== 'plain') return;
 		const el = e.currentTarget;
 		app.editContent(note.id, { content: el.value });
@@ -52,6 +61,18 @@
 		if (line === null) return;
 		setPendingCaret(note.id, line);
 		app.convert(note.id, 'rich');
+	}
+
+	/** Ctrl+click follows the link under the caret; on the phone, a tap on one offers to. */
+	function click(e: MouseEvent & { currentTarget: HTMLTextAreaElement }) {
+		const el = e.currentTarget;
+		if (el.selectionStart !== el.selectionEnd) return;
+		const url = urlAt(el.value, el.selectionStart);
+		if (!url) return;
+		if (e.ctrlKey || e.metaKey) {
+			e.preventDefault();
+			void openUrl(url);
+		} else if (isPhone()) chip = { id: note.id, url, x: e.clientX, y: e.clientY };
 	}
 
 	/** A pasted image makes the note rich, with the image after the caret's line. */
@@ -80,6 +101,7 @@
 	<textarea
 		data-editor
 		class:compact
+		class:code
 		aria-label="Note"
 		spellcheck="true"
 		value={note.content}
@@ -87,7 +109,11 @@
 		use:register={note.id}
 		oninput={input}
 		onpaste={paste}
+		onclick={click}
 	></textarea>
+	{#if chip && chip.id === note.id}
+		<LinkChip url={chip.url} x={chip.x} y={chip.y} onclose={() => (chip = null)} />
+	{/if}
 {/key}
 
 <style>
@@ -102,6 +128,9 @@
 		font-family: var(--font-note);
 		font-size: var(--note-size);
 		line-height: 1.55;
+	}
+	.code {
+		font-family: var(--font-mono);
 	}
 	.compact {
 		font-size: var(--note-size, 15px);

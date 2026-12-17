@@ -14,7 +14,7 @@
 
 	import type { Note, NoteType } from '../model/types';
 
-	let { note }: { note: Note } = $props();
+	let { note, onoutline }: { note: Note; onoutline: () => void } = $props();
 
 	let open = $state<'tags' | 'note' | null>(null);
 	let tagBtn = $state<HTMLElement>();
@@ -32,6 +32,8 @@
 	const pills = $derived(
 		note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => t !== undefined)
 	);
+	// what the stored doc says; the Outline reads the headings themselves when it opens
+	const hasHeadings = $derived(note.type === 'rich' && note.content.includes('"type":"heading"'));
 	const toggle = (m: 'tags' | 'note') => (open = open === m ? null : m);
 
 	// a downgrade that drops something waits for the banner's Convert
@@ -61,6 +63,15 @@
 			{@html ICON.chevR}
 		</button>
 	{/if}
+	<button
+		class="icon-btn"
+		aria-label="Outline"
+		title="Outline"
+		disabled={!hasHeadings}
+		onclick={onoutline}
+	>
+		{@html ICON.outline}
+	</button>
 	{#key note.id}
 		<input
 			class="title"
