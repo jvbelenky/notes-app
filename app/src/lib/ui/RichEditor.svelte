@@ -129,9 +129,9 @@
 					if (el instanceof HTMLElement) el.scrollIntoView({ block: 'start' });
 				},
 				transform: (c) => transform(editor, c),
-				find: (q, o, onCount) => {
+				find: (q, o, onCount, select) => {
 					counted = onCount ?? null;
-					return m.find(editor.view, q, o);
+					return m.find(editor.view, q, o, select);
 				},
 				findStep: (dir) => m.findStep(editor.view, dir),
 				replaceOne: (r) => m.replaceOne(editor.view, r),

@@ -71,9 +71,9 @@ export function findPlugin(): Plugin {
 	});
 }
 
-/** Sets the find state on `tr`, selecting the current match. */
-function show(view: EditorView, tr: Transaction, s: FindState) {
-	const h = s.hits[s.cur];
+/** Sets the find state on `tr`, selecting the current match unless `select` is false. */
+function show(view: EditorView, tr: Transaction, s: FindState, select = true) {
+	const h = select ? s.hits[s.cur] : undefined;
 	if (h) tr.setSelection(TextSelection.create(tr.doc, h.from, h.to));
 	view.dispatch(tr.setMeta(key, s));
 	if (!h) return;
@@ -81,11 +81,11 @@ function show(view: EditorView, tr: Transaction, s: FindState) {
 	view.dom.querySelector('[data-find-cur]')?.scrollIntoView({ block: 'nearest' });
 }
 
-export function find(view: EditorView, q: string, o: FindOptions): boolean {
+export function find(view: EditorView, q: string, o: FindOptions, select = true): boolean {
 	const { state } = view;
 	const query = { q, o };
 	const hits = matchesIn(state.doc, query);
-	show(view, state.tr, { query, hits, cur: firstFrom(hits, state.selection.from) });
+	show(view, state.tr, { query, hits, cur: firstFrom(hits, state.selection.from) }, select);
 	return hits.length > 0;
 }
 

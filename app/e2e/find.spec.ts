@@ -185,6 +185,44 @@ test.describe('find and replace', () => {
 		await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
 	});
 
+	test('promoting with find open: typing lands in the heading', async ({ page }) => {
+		await openPlain(page, 'hello\nTitle words');
+		await page.keyboard.press('Control+f');
+		await page.keyboard.type('Title');
+		await expect(hits(page)).toHaveCount(1);
+		await plain(page).evaluate((el: HTMLTextAreaElement) => {
+			el.focus();
+			el.setSelectionRange(5, 5);
+		});
+		await page.keyboard.press('Enter');
+		await page.keyboard.type('# ');
+		await expect(rich(page)).toBeFocused();
+		await expect(bar(page)).toBeVisible();
+		await expect(hits(page)).toHaveCount(1);
+		await page.keyboard.type('Head');
+		await expect(rich(page).locator('h1')).toHaveText('Head');
+		await expect(rich(page)).toContainText('Title words');
+		await expect(rich(page)).toBeFocused();
+	});
+
+	test('undoing a promotion with find open leaves the caret alone', async ({ page }) => {
+		await openPlain(page, 'Title words\nhello');
+		await page.keyboard.press('Control+f');
+		await page.keyboard.type('Title');
+		await plain(page).evaluate((el: HTMLTextAreaElement) => {
+			el.focus();
+			el.setSelectionRange(17, 17);
+		});
+		await page.keyboard.press('Enter');
+		await page.keyboard.type('# ');
+		await expect(rich(page)).toBeFocused();
+		await page.keyboard.press('Control+z');
+		await expect(plain(page)).toBeFocused();
+		await expect(plain(page)).toHaveValue('Title words\nhello\n# ');
+		await page.keyboard.type('x');
+		await expect(plain(page)).toHaveValue('Title words\nhello\n# x');
+	});
+
 	test('a replace never turns the note rich', async ({ page }) => {
 		await openPlain(page, '#x');
 		await page.keyboard.press('Control+h');

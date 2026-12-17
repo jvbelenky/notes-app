@@ -8,10 +8,14 @@
 		/** Bumped to put the focus back in the field. */
 		focus: number;
 	};
+
+	// the last focus request served: a bar mounted again (the note's editor changed) leaves the
+	// focus and the selection where they are
+	let served = -1;
 </script>
 
 <script lang="ts">
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { pushKeyLayer } from '../keys';
 	import { getEditor } from './editorHandle';
 	import { ICON } from './icons';
@@ -26,11 +30,15 @@
 
 	const opts = () => ({ matchCase: find.matchCase, wholeWord: find.wholeWord });
 
+	// opened, not just mounted again: the first search selects too
+	let select = untrack(() => find.focus) !== served;
+
 	function search() {
 		count = null;
 		const editor = getEditor();
 		if (!editor) return;
-		const any = editor.find(find.q, opts(), (n) => (count = n));
+		const any = editor.find(find.q, opts(), (n) => (count = n), select);
+		select = true;
 		count ??= any ? 1 : 0;
 	}
 
@@ -41,7 +49,8 @@
 	});
 
 	$effect(() => {
-		void find.focus;
+		if (find.focus === served) return;
+		served = find.focus;
 		field.focus();
 		field.select();
 	});

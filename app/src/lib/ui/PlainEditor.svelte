@@ -157,13 +157,14 @@
 				if (insert !== text) apply(el, { from, to, insert });
 				else el.focus();
 			},
-			find: (q, o, onCount) => {
+			find: (q, o, onCount, sel = true) => {
 				query = { q, o };
 				curAt = null;
 				counted = onCount ?? null;
 				const found = findMatches(el.value, q, o);
 				const i = firstFrom(found, el.selectionStart);
-				if (i >= 0) select(i);
+				if (i >= 0 && sel) select(i);
+				else if (i >= 0) curAt = found[i].from;
 				return found.length > 0;
 			},
 			findStep: (dir) => {
