@@ -143,6 +143,28 @@ test.describe('tag canvas (desktop)', () => {
 		await expect(tops(page)).toHaveCount(3);
 	});
 
+	test('a press on a swatch keeps the focus in the name, as Safari does', async ({ page }) => {
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		const at = await mid(insp(page).getByRole('button', { name: 'red' }));
+		await page.mouse.move(at.x, at.y);
+		await page.mouse.down();
+		await expect(nameField(page)).toBeFocused();
+		await expect(tops(page)).toHaveCount(4);
+		await page.mouse.up();
+		await expect(tops(page)).toHaveCount(4);
+	});
+
+	test('a new tag has no Take out, so none is left unnamed', async ({ page }) => {
+		await t(page, 'illuminate').dblclick({ position: { x: 5, y: 5 } });
+		await crumbs(page).waitFor();
+		const before = await cv(page).locator('[data-t]').count();
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		await expect(nameField(page)).toBeVisible();
+		await expect(insp(page).getByRole('button', { name: 'Take out' })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(cv(page).locator('[data-t]')).toHaveCount(before);
+	});
+
 	test('there is no + Group on the desktop', async ({ page }) => {
 		await expect(bar(page).getByRole('button', { name: '+ Group' })).toHaveCount(0);
 	});

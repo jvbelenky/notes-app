@@ -172,10 +172,10 @@
 
 	/** Leaves the name being typed, if any, as a click elsewhere does. */
 	function settleName() {
-		if (editing && nameEl) finish(editing, nameEl.value, true);
+		if (editing) finish(editing, nameEl?.value ?? '', true);
 	}
 
-	/** The name field lost focus: to a control in the tag's own panel it is still being named. */
+	/** The name field lost focus: to a control in the tag's own panel (by Tab) it is still being named. */
 	function nameBlur(e: FocusEvent & { currentTarget: HTMLInputElement }, id: string) {
 		const to = e.relatedTarget as Element | null;
 		if (to?.closest('[data-insp]')) return;
@@ -586,7 +586,7 @@
 		ids={picked}
 		canvas={cv}
 		{tick}
-		inside={lv !== null}
+		inside={lv !== null && !editing}
 		onrename={rename}
 		ongroup={group}
 		ontakeout={takeOut}

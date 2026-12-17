@@ -55,7 +55,19 @@
 	});
 </script>
 
-<div class="insp" data-insp bind:this={el} style:left="{pos.left}px" style:top="{pos.top}px">
+<!-- a press on the panel keeps the focus where it is (Safari gives a clicked button none), so a
+	name being typed is not left; the native colour input needs its own press -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+	class="insp"
+	data-insp
+	onmousedown={(e) => {
+		if (!(e.target as HTMLElement).closest('input')) e.preventDefault();
+	}}
+	bind:this={el}
+	style:left="{pos.left}px"
+	style:top="{pos.top}px"
+>
 	{#if one}
 		<div class="swrow">
 			{#each PALETTE as c (c)}
