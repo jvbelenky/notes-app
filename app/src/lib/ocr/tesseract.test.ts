@@ -60,4 +60,29 @@ describe('tesseract', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(terminate).toHaveBeenCalled();
 	});
+
+	it('a read that hangs fails, and the next read starts afresh', async () => {
+		vi.useFakeTimers();
+		const hung = { recognize: vi.fn(() => new Promise(() => {})), terminate };
+		createWorker.mockResolvedValueOnce(hung);
+		createWorker.mockResolvedValueOnce({ recognize, terminate });
+		terminate.mockClear();
+		const { recognize: read } = await import('./tesseract');
+		const caught = expect(read(bytes)).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(60_000);
+		await caught;
+		expect(terminate).toHaveBeenCalled();
+		expect(await read(bytes)).toBe('hi');
+		expect(createWorker).toHaveBeenCalledTimes(2);
+	});
+
+	it('a failed read starts afresh next time', async () => {
+		const bad = { recognize: vi.fn(async () => Promise.reject('bad image')), terminate };
+		createWorker.mockResolvedValueOnce(bad);
+		createWorker.mockResolvedValueOnce({ recognize, terminate });
+		const { recognize: read } = await import('./tesseract');
+		await expect(read(bytes)).rejects.toBe('bad image');
+		expect(await read(bytes)).toBe('hi');
+		expect(createWorker).toHaveBeenCalledTimes(2);
+	});
 });

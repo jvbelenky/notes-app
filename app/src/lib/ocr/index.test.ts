@@ -15,7 +15,10 @@ describe('ocrImage', () => {
 		invoke.mockReset();
 		recognize.mockReset();
 	});
-	afterEach(() => vi.unstubAllGlobals());
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.useRealTimers();
+	});
 
 	it('desktop uses the command', async () => {
 		vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
@@ -39,5 +42,14 @@ describe('ocrImage', () => {
 		vi.stubGlobal('window', {});
 		recognize.mockResolvedValue('\n  first line  \r\nsecond\n\n');
 		expect(await ocrImage(bytes)).toBe('first line\nsecond');
+	});
+
+	it('a desktop read that hangs fails', async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+		invoke.mockReturnValue(new Promise(() => {}));
+		const caught = expect(ocrImage(bytes)).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(60_000);
+		await caught;
 	});
 });

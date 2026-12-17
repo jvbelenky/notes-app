@@ -1,8 +1,11 @@
 // Tesseract in the browser, from this site's /ocr/ (scripts/ocr-assets.mjs): no CDN.
 import { createWorker, type Worker } from 'tesseract.js';
+import { within } from './within';
 
 /** Longest a start may take (it downloads the language data the first time). */
 const START_MS = 60_000;
+/** Longest one image's read may take. */
+const READ_MS = 60_000;
 
 let worker: Promise<Worker> | null = null;
 
@@ -25,8 +28,7 @@ function ready(): Promise<Worker> {
 		workerBlobURL: false,
 		errorHandler: (e: unknown) => fail(e)
 	});
-	const timer = setTimeout(() => fail(new Error('OCR did not start')), START_MS);
-	const w = Promise.race([made, failed]).finally(() => clearTimeout(timer));
+	const w = within(Promise.race([made, failed]), START_MS, 'OCR did not start');
 	worker = w;
 	w.catch(() => {
 		if (worker === w) worker = null;
@@ -37,7 +39,15 @@ function ready(): Promise<Worker> {
 }
 
 export async function recognize(bytes: ArrayBuffer): Promise<string> {
-	const w = await ready();
-	const { data } = await w.recognize(new Blob([bytes]));
-	return data.text;
+	const using = ready();
+	const w = await using;
+	try {
+		const { data } = await within(w.recognize(new Blob([bytes])), READ_MS, 'OCR took too long');
+		return data.text;
+	} catch (e) {
+		// a worker that failed or hung may be wedged: the next read starts a fresh one
+		if (worker === using) worker = null;
+		w.terminate().catch(() => {});
+		throw e;
+	}
 }
