@@ -1,7 +1,14 @@
 import { self as sw } from '$app/service-worker';
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
-import { cacheName, isAppRequest, precacheList, staleCaches } from '../lib/pwa/cache';
+import {
+	OCR_CACHE,
+	cacheName,
+	isAppRequest,
+	isOcrFile,
+	precacheList,
+	staleCaches
+} from '../lib/pwa/cache';
 
 const CACHE = cacheName(version);
 
@@ -29,7 +36,21 @@ sw.addEventListener('activate', (event) => {
 
 sw.addEventListener('fetch', (event) => {
 	const { request } = event;
-	if (!isAppRequest(new URL(request.url), sw.location.origin, request.method)) return;
+	const url = new URL(request.url);
+	if (!isAppRequest(url, sw.location.origin, request.method)) return;
+	if (isOcrFile(url)) {
+		event.respondWith(
+			(async () => {
+				const cache = await caches.open(OCR_CACHE);
+				const hit = await cache.match(request);
+				if (hit) return hit;
+				const res = await fetch(request);
+				if (res.ok) await cache.put(request, res.clone());
+				return res;
+			})()
+		);
+		return;
+	}
 	event.respondWith(
 		(async () => {
 			const cache = await caches.open(CACHE);

@@ -2,9 +2,17 @@
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
 	import { popover } from './popover';
-	import { counts, leaveCurrent, openHistory, snoozeAt, snoozePresets } from './noteActions';
+	import {
+		copyText,
+		counts,
+		leaveCurrent,
+		openHistory,
+		readImages,
+		snoozeAt,
+		snoozePresets
+	} from './noteActions';
 	import { placeOf } from '../model/lifecycle';
-	import { parseDoc, textOf, toMarkdown } from '../model/rich';
+	import { imagesOf, parseDoc, textOf, toMarkdown } from '../model/rich';
 	import { CLEANUPS, type Cleanup } from '../model/cleanups';
 	import { getEditor } from './editorHandle';
 	import { openFind } from '../keys';
@@ -21,6 +29,7 @@
 	const editor = $derived(opened?.noteId === note.id ? opened : null);
 	const counted = $derived(editor?.selectionText() || textOf(note));
 	const place = $derived(placeOf(note));
+	const images = $derived(note.type === 'rich' ? imagesOf(parseDoc(note.content)) : []);
 	const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 	const presets = snoozePresets(Date.now());
 	const tomorrow = new Date(presets[0].at - new Date().getTimezoneOffset() * 60_000)
@@ -41,14 +50,14 @@
 
 	const exported = () => (note.type === 'rich' ? toMarkdown(parseDoc(note.content)) : note.content);
 
-	async function copy() {
+	function copy() {
 		onclose();
-		try {
-			await navigator.clipboard.writeText(exported());
-			app.toast = { text: 'Copied' };
-		} catch {
-			app.toast = { text: 'Could not copy' };
-		}
+		void copyText(app, exported());
+	}
+
+	function copyImagesText() {
+		onclose();
+		void readImages(app, images, (text) => copyText(app, text));
 	}
 
 	function share() {
@@ -107,6 +116,11 @@
 		<button class="opt" role="menuitem" onclick={copy}
 			><span class="ic">{@html ICON.copy}</span>Copy all</button
 		>
+		{#if images.length}
+			<button class="opt" role="menuitem" onclick={copyImagesText}
+				><span class="ic">{@html ICON.image}</span>Copy text from images</button
+			>
+		{/if}
 		<button class="opt" role="menuitem" onclick={history}
 			><span class="ic">{@html ICON.history}</span>History</button
 		>

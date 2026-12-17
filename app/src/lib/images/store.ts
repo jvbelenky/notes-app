@@ -62,6 +62,11 @@ export async function imageUrl(id: string): Promise<string | null> {
 	return url;
 }
 
+/** The image's bytes, or null when it is not on this device (yet). */
+export async function imageBytes(id: string): Promise<ArrayBuffer | null> {
+	return (await repo?.getImage(id))?.bytes ?? null;
+}
+
 /** Calls `fn` with each image id that lands on this device from elsewhere. */
 export function onImageArrived(fn: (id: string) => void): () => void {
 	arrived.add(fn);

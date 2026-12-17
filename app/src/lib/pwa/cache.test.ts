@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cacheName, isAppRequest, precacheList, staleCaches } from './cache';
+import { OCR_CACHE, cacheName, isAppRequest, isOcrFile, precacheList, staleCaches } from './cache';
 
 const ORIGIN = 'https://swipe-notes.pages.dev';
 
@@ -35,5 +35,21 @@ describe('service worker cache helpers', () => {
 			expect.arrayContaining(['/_app/a.js', '/manifest.webmanifest', '/icon.png', '/'])
 		);
 		expect(new Set(list).size).toBe(list.length);
+	});
+
+	it('ocr files are not precached', () => {
+		const list = precacheList(
+			['/_app/a.js'],
+			['/ocr/worker.min.js', 'ocr/eng.traineddata', '/icon.png']
+		);
+		expect(list.some((p) => p.startsWith('/ocr/'))).toBe(false);
+		expect(list).toContain('/icon.png');
+		expect(isOcrFile(new URL(`${ORIGIN}/ocr/eng.traineddata`))).toBe(true);
+		expect(isOcrFile(new URL(`${ORIGIN}/_app/ocr.js`))).toBe(false);
+	});
+
+	it('ocr cache survives activation', () => {
+		expect(OCR_CACHE).toBe('ocr-tesseract-7');
+		expect(staleCaches(['notes-a', OCR_CACHE, 'notes-b'], 'notes-b')).toEqual(['notes-a']);
 	});
 });

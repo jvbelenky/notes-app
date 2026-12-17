@@ -14,7 +14,7 @@
 	} from './editorHandle';
 	import RichToolbar from './RichToolbar.svelte';
 	import LinkChip from './LinkChip.svelte';
-	import { isPhone } from './noteActions';
+	import { copyText, isPhone, readImages } from './noteActions';
 
 	/** `top`: shown under the toolbar, staying in view as the note scrolls. */
 	let { note, compact = false, top }: { note: Note; compact?: boolean; top?: Snippet } = $props();
@@ -91,6 +91,10 @@
 					onLink: (url, at) => {
 						if (isPhone()) chip = { url, x: at.left + at.width / 2, y: at.bottom };
 					},
+					onImageText: (imageId, action) =>
+						void readImages(app, [imageId], (text) =>
+							action === 'copy' ? copyText(app, text) : handle?.insertBelowImage(imageId, text)
+						),
 					undoPast: () => {
 						// the plain note comes back with the caret on this block's line
 						const block = r.editor.state.selection.$head.index(0);
@@ -135,7 +139,8 @@
 				endFind: () => {
 					counted = null;
 					m.endFind(editor.view);
-				}
+				},
+				insertBelowImage: (imageId, text) => m.insertBelowImage(editor, imageId, text)
 			};
 			setEditor(handle);
 			if (block !== null) {
@@ -359,6 +364,7 @@
 		color: var(--soft);
 	}
 	.host :global([data-editor] [data-image]) {
+		position: relative;
 		width: fit-content;
 		max-width: 100%;
 		margin: 0.4em 0;
@@ -372,6 +378,70 @@
 		max-width: 100%;
 		height: auto;
 		border-radius: inherit;
+	}
+	/* from the left: over a small image it spills into the note, not the list */
+	.host :global([data-editor] [data-image-text]) {
+		position: absolute;
+		top: 6px;
+		left: 6px;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
+		font-family: var(--font-ui);
+		font-size: 12px;
+		opacity: 0;
+		transition: opacity 0.12s;
+	}
+	.host :global([data-editor] [data-image-text] button) {
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--panel);
+		padding: 2px 8px;
+		color: var(--muted);
+		font: inherit;
+	}
+	.host :global([data-editor] [data-image-text] button:hover) {
+		color: var(--fg);
+	}
+	.host :global([data-editor] [data-image-text] > div) {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 2px;
+		padding: 4px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		background: var(--panel);
+		box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+	}
+	.host :global([data-editor] [data-image-text] > div[hidden]) {
+		display: none;
+	}
+	.host :global([data-editor] [data-image-text] > div > button) {
+		border: 0;
+		text-align: left;
+		white-space: nowrap;
+		color: var(--fg);
+	}
+	.host :global([data-editor] [data-image-text] > div > button:hover) {
+		background: var(--hover);
+	}
+	.host :global([data-editor] [data-image]:hover > [data-image-text]),
+	.host :global([data-editor] [data-image-text]:focus-within),
+	.host :global([data-editor] [data-image-text][data-open]) {
+		opacity: 1;
+	}
+	@media (hover: none) {
+		/* on the phone, once the image is tapped */
+		.host :global([data-editor] [data-image-text]) {
+			visibility: hidden;
+		}
+		.host :global([data-editor] [data-image].ProseMirror-selectednode > [data-image-text]),
+		.host :global([data-editor] [data-image-text][data-open]) {
+			opacity: 1;
+			visibility: visible;
+		}
 	}
 	.host :global([data-editor] [data-image-missing]) {
 		width: min(100%, 320px);

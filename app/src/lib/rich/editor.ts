@@ -11,7 +11,7 @@ import type { Cleanup } from '../model/cleanups';
 import { imageFiles, storeImages } from '../images/store';
 import { openUrl } from '../links';
 import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes';
-import { NoteImage } from './image';
+import { NoteImage, type ImageTextAction } from './image';
 import { findPlugin } from './find';
 
 export { endFind, find, findCount, findStep, replaceAll, replaceOne } from './find';
@@ -124,6 +124,23 @@ export async function insertImages(editor: Editor, files: Blob[]): Promise<boole
 	if (!editor.isDestroyed && ids.length)
 		editor.chain().focus().insertContent(ids.map(imageNode)).run();
 	return saved;
+}
+
+/** Puts `text` right after image `imageId` (its first), a paragraph a line, the caret at its end. */
+export function insertBelowImage(editor: Editor, imageId: string, text: string): void {
+	if (editor.isDestroyed) return;
+	let at = -1;
+	editor.state.doc.descendants((n, pos) => {
+		if (at >= 0) return false;
+		if (n.type.name === 'image' && n.attrs.src === `img:${imageId}`) at = pos + n.nodeSize;
+	});
+	if (at < 0) return;
+	const paragraphs = text
+		.split('\n')
+		.map((line) =>
+			line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' }
+		);
+	editor.chain().insertContentAt(at, paragraphs).focus().scrollIntoView().run();
 }
 
 /** Mod-Enter ticks the task item at the selection; in a paragraph it makes an unticked one. */
@@ -443,6 +460,8 @@ export function createRichEditor(
 		onCopied?: (ok: boolean) => void;
 		/** A link was clicked without Ctrl (Ctrl+click opens it). */
 		onLink?: (url: string, at: DOMRect) => void;
+		/** Something was picked from an image's Text button. */
+		onImageText?: (imageId: string, action: ImageTextAction) => void;
 	}
 ): RichEditor {
 	// what was loaded, as the editor holds it: back to that doc (all typing undone) saves the
@@ -451,7 +470,9 @@ export function createRichEditor(
 	const editor = new Editor({
 		element: el,
 		extensions: [
-			...extensions,
+			...extensions.map((e) =>
+				e === NoteImage ? NoteImage.configure({ onText: opts.onImageText ?? (() => {}) }) : e
+			),
 			TaskToggle,
 			Find,
 			UndoPast.configure({ undoPast: opts.undoPast ?? (() => false) }),

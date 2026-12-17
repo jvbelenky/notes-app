@@ -23,6 +23,8 @@ export interface EditorHandle {
 	/** Replaces every match, as one undo step. */
 	replaceAll(r: string): void;
 	endFind(): void;
+	/** Puts `text` after the block of image `imageId`, a paragraph a line; plain notes have none. */
+	insertBelowImage(imageId: string, text: string): void;
 }
 
 let current: EditorHandle | null = null;

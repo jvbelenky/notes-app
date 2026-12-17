@@ -10,7 +10,7 @@
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
-		"build:deploy": "vite build --mode deploy",
+		"build:deploy": "node scripts/ocr-assets.mjs && vite build --mode deploy",
 		"deploy": "npm run build:deploy && npx --prefix ../server wrangler pages deploy build --project-name swipe-notes --branch main",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
@@ -47,11 +47,13 @@
 		"@tauri-apps/api": "^2.13.0",
 		"@tauri-apps/plugin-autostart": "^2.7.0",
 		"@tauri-apps/plugin-opener": "2.7.3",
+		"@tesseract.js-data/eng": "1.0.0",
 		"@tiptap/core": "3.35.2",
 		"@tiptap/extension-image": "3.35.2",
 		"@tiptap/extension-list": "3.35.2",
 		"@tiptap/pm": "3.35.2",
 		"@tiptap/starter-kit": "3.35.2",
-		"idb": "^8.0.4"
+		"idb": "^8.0.4",
+		"tesseract.js": "7.0.0"
 	}
 }

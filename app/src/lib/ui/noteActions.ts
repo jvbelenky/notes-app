@@ -2,6 +2,7 @@ import type { AppState } from '../state/app.svelte';
 import type { Note } from '../model/types';
 import { listNotes, byEdited } from '../model/search';
 import { placeOf } from '../model/lifecycle';
+import { imageBytes } from '../images/store';
 
 export const isPhone = () => matchMedia('(max-width: 700px)').matches;
 
@@ -117,4 +118,46 @@ export function counts(text: string): string {
 /** Opens a note's History beside it, with `versionId` selected if given. */
 export function openHistory(noteId: string, versionId: string | null = null): void {
 	window.dispatchEvent(new CustomEvent('notes:history', { detail: { noteId, versionId } }));
+}
+
+/**
+ * Reads the text of the images on this device (others are skipped), each image's text apart
+ * by a blank line, and hands it to `use`; the toast says how it went meanwhile and after.
+ */
+export async function readImages(
+	app: AppState,
+	ids: string[],
+	use: (text: string) => void | Promise<void>
+): Promise<void> {
+	app.toast = { text: 'Reading…' };
+	// as the state holds it (a proxy), to tell it from a newer toast
+	const reading = app.toast;
+	const done = (text: string | null) => {
+		// a newer toast (another action) stays
+		if (app.toast === reading) app.toast = text === null ? null : { text };
+	};
+	const texts: string[] = [];
+	try {
+		const { ocrImage } = await import('../ocr');
+		for (const id of ids) {
+			const bytes = await imageBytes(id);
+			const text = bytes && (await ocrImage(bytes));
+			if (text) texts.push(text);
+		}
+	} catch {
+		return done('Could not read');
+	}
+	if (!texts.length) return done('No text found');
+	done(null);
+	await use(texts.join('\n\n'));
+}
+
+/** Puts `text` on the clipboard, saying how it went. */
+export async function copyText(app: AppState, text: string): Promise<void> {
+	try {
+		await navigator.clipboard.writeText(text);
+		app.toast = { text: 'Copied' };
+	} catch {
+		app.toast = { text: 'Could not copy' };
+	}
 }

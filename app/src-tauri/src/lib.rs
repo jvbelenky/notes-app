@@ -1,3 +1,5 @@
+mod ocr;
+
 use std::time::Duration;
 
 use tauri::{
@@ -197,7 +199,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![update_now])
+        .invoke_handler(tauri::generate_handler![update_now, ocr::ocr])
         .setup(|app| {
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&quit_item])?;

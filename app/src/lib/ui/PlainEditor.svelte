@@ -193,7 +193,8 @@
 				query = null;
 				curAt = null;
 				counted = null;
-			}
+			},
+			insertBelowImage: () => {}
 		};
 		setEditor(handle);
 		const line = takePendingCaret(noteId);
