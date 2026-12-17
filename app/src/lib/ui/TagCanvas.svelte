@@ -35,7 +35,7 @@
 	let drag = $state<{ ids: string[]; dx: number; dy: number; over: string | null } | null>(null);
 	let marq = $state<Rect | null>(null);
 	let tick = $state(0);
-	let fresh: string | null = null;
+	let fresh = $state<string | null>(null);
 	let steppedAt = -Infinity;
 	let saved = { x: 0, y: 0 };
 	// where an unplaced top-level tag would like to land
@@ -97,7 +97,7 @@
 
 	function go(next: string | null) {
 		if (next === lv) return;
-		nameEl?.blur();
+		settleName();
 		if (lv === null && cv) saved = { x: cv.scrollLeft, y: cv.scrollTop };
 		level = next;
 		sel = [];
@@ -116,7 +116,7 @@
 
 	/** A new unnamed tag at the level in view, near `at` (canvas px) if given. */
 	function create(at?: Point) {
-		nameEl?.blur();
+		settleName();
 		const inside = lv;
 		const circle = levelCircle();
 		let id = '';
@@ -162,8 +162,24 @@
 	}
 
 	function rename(id: string) {
-		nameEl?.blur();
+		if (editing === id) {
+			nameEl?.focus();
+			return;
+		}
+		settleName();
 		editing = id;
+	}
+
+	/** Leaves the name being typed, if any, as a click elsewhere does. */
+	function settleName() {
+		if (editing && nameEl) finish(editing, nameEl.value, true);
+	}
+
+	/** The name field lost focus: to a control in the tag's own panel it is still being named. */
+	function nameBlur(e: FocusEvent & { currentTarget: HTMLInputElement }, id: string) {
+		const to = e.relatedTarget as Element | null;
+		if (to?.closest('[data-insp]')) return;
+		finish(id, e.currentTarget.value, true);
 	}
 
 	/** Leaving a name: something made a moment ago and cancelled, or left blank, is taken back. */
@@ -244,6 +260,10 @@
 	}
 
 	function remove(ids: string[]) {
+		if (editing && ids.includes(editing)) {
+			editing = null;
+			fresh = null;
+		}
 		app.deleteTags(ids);
 		sel = [];
 	}
@@ -362,7 +382,7 @@
 		if (e.button !== 0) return;
 		const target = e.target as HTMLElement;
 		if (target.closest('input')) return;
-		if (editing) nameEl?.blur();
+		settleName();
 		const id = topUnder(target);
 		const multi = e.shiftKey || e.ctrlKey || e.metaKey;
 		if (id) {
@@ -462,7 +482,7 @@
 			use:focusName
 			oninput={(e) => (e.currentTarget.size = Math.max(6, e.currentTarget.value.length + 1))}
 			onkeydown={(e) => nameKey(e, t.id)}
-			onblur={(e) => finish(t.id, e.currentTarget.value, true)}
+			onblur={(e) => nameBlur(e, t.id)}
 		/>
 	{:else}
 		{t.name || ' '}
@@ -561,7 +581,7 @@
 		{/if}
 	</div>
 </div>
-{#if cv && picked.length && !editing && !busy}
+{#if cv && picked.length && (!editing || editing === fresh) && !busy}
 	<TagInspector
 		ids={picked}
 		canvas={cv}
@@ -571,6 +591,7 @@
 		ongroup={group}
 		ontakeout={takeOut}
 		ondelete={remove}
+		onpick={() => nameEl?.focus()}
 	/>
 {/if}
 

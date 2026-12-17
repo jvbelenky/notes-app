@@ -434,21 +434,24 @@
 	{#if cur}
 		{#key cur.id}
 			<div class="tp-sheet" data-sheet>
-				<input
-					class="tp-name"
-					aria-label="Name"
-					placeholder="Tag name"
-					autocomplete="off"
-					enterkeyhint="done"
-					bind:value={draft}
-					use:focusIfNew={cur.id}
-					onkeydown={(e) => {
-						if (e.key === 'Enter') {
-							e.preventDefault();
-							commit();
-						}
-					}}
-				/>
+				<div class="tp-namerow">
+					<input
+						class="tp-name"
+						aria-label="Name"
+						placeholder="Tag name"
+						autocomplete="off"
+						enterkeyhint="done"
+						bind:value={draft}
+						use:focusIfNew={cur.id}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								commit();
+							}
+						}}
+					/>
+					<button class="tp-ok" aria-label="Done" onclick={commit}>{@html ICON.check}</button>
+				</div>
 				<div class="tp-sw">
 					{#each PALETTE as c (c)}
 						<button
@@ -639,7 +642,31 @@
 			opacity: 0;
 		}
 	}
+	.tp-namerow {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+	}
+	.tp-ok {
+		flex: none;
+		width: 44px;
+		height: 44px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: var(--accent);
+		color: var(--accent-fg);
+	}
+	.tp-ok :global(svg.i) {
+		width: 20px;
+		height: 20px;
+	}
 	.tp-name {
+		flex: 1;
+		min-width: 0;
 		font-size: 18px;
 		font-weight: 600;
 		padding: 11px 13px;

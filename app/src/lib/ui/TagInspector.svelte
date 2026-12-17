@@ -10,7 +10,8 @@
 		onrename,
 		ongroup,
 		ontakeout,
-		ondelete
+		ondelete,
+		onpick
 	}: {
 		ids: string[];
 		canvas: HTMLElement;
@@ -21,6 +22,8 @@
 		ongroup: (ids: string[]) => void;
 		ontakeout: (ids: string[]) => void;
 		ondelete: (ids: string[]) => void;
+		/** A colour was chosen: the name field being typed in takes the focus back. */
+		onpick: () => void;
 	} = $props();
 
 	let el = $state<HTMLDivElement>();
@@ -60,7 +63,10 @@
 					style:--c="var(--t-{c})"
 					aria-label={c}
 					aria-pressed={one.color === c}
-					onclick={() => app.recolorTag(one.id, c)}
+					onclick={() => {
+						app.recolorTag(one.id, c);
+						onpick();
+					}}
 				></button>
 			{/each}
 			<label class="custom" class:on={one.color.startsWith('#')} title="Custom">
@@ -68,7 +74,10 @@
 					type="color"
 					aria-label="Custom color"
 					value={hex}
-					onchange={(e) => app.recolorTag(one.id, e.currentTarget.value)}
+					onchange={(e) => {
+						app.recolorTag(one.id, e.currentTarget.value);
+						onpick();
+					}}
 				/>
 			</label>
 		</div>

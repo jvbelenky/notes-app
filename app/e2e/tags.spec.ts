@@ -120,6 +120,29 @@ test.describe('tag canvas (desktop)', () => {
 		await expectNoOverlaps(page);
 	});
 
+	test('a new tag can be coloured before it is named', async ({ page }) => {
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		await insp(page).getByRole('button', { name: 'red' }).click();
+		await expect(tops(page)).toHaveCount(4);
+		await expect(nameField(page)).toBeFocused();
+		await page.keyboard.type('reading');
+		await page.keyboard.press('Enter');
+		const b = cv(page).locator('[data-t]', { hasText: 'reading' });
+		await expect(b).toBeVisible();
+		await expect(tops(page)).toHaveCount(4);
+		expect(await b.evaluate((e) => e.getAttribute('style'))).toContain('--t-red');
+	});
+
+	test('a new tag left unnamed after colouring is taken back on a canvas click', async ({
+		page
+	}) => {
+		await bar(page).getByRole('button', { name: '+ Tag' }).click();
+		await insp(page).getByRole('button', { name: 'red' }).click();
+		await expect(tops(page)).toHaveCount(4);
+		await cv(page).click({ position: { x: 5, y: 5 } });
+		await expect(tops(page)).toHaveCount(3);
+	});
+
 	test('there is no + Group on the desktop', async ({ page }) => {
 		await expect(bar(page).getByRole('button', { name: '+ Group' })).toHaveCount(0);
 	});
@@ -567,7 +590,7 @@ test.describe('tag editor (phone)', () => {
 		await expect(bub(page, 'lab')).toHaveAttribute('style', /--t-red/);
 		const name = sheet(page).getByRole('textbox', { name: 'Name' });
 		await name.fill('bench');
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).locator('.tp-done').tap();
 		await expect(sheet(page)).toHaveCount(0);
 		await expect(bub(page, 'lab')).toHaveText('bench');
 	});
@@ -579,7 +602,7 @@ test.describe('tag editor (phone)', () => {
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('illuminate');
 		await expect(chips).toHaveText(['Top', 'guv-calcs', 'lab']);
 		await expect(pressed).toHaveText('Top');
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).locator('.tp-done').tap();
 
 		await longPress(page, label('sub'), 700);
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('sub');
@@ -606,7 +629,7 @@ test.describe('tag editor (phone)', () => {
 		await bub(page, 'deep').tap();
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('deep');
 		await expect(crumbs(page).locator('.here')).toHaveText('sub');
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).locator('.tp-done').tap();
 		await crumbs(page).getByRole('button', { name: 'All tags' }).tap();
 		await expect(crumbs(page)).toHaveCount(0);
 		await expect(bub(page, 'guv-calcs')).toBeVisible();
@@ -625,7 +648,7 @@ test.describe('tag editor (phone)', () => {
 		await longPress(page, label('illuminate'), 700);
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('illuminate');
 		await expect(crumbs(page)).toHaveCount(0);
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).locator('.tp-done').tap();
 		await longPress(page, label('lab'), 700);
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('lab');
 	});
@@ -679,7 +702,7 @@ test.describe('tag editor (phone)', () => {
 		await page.locator(label('sub')).tap();
 		await plus(page).tap();
 		await sheet(page).getByRole('textbox', { name: 'Name' }).fill('fresh');
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).locator('.tp-done').tap();
 		const here = await box(level(page));
 		const c = centre(here);
 		const R = here.width / 2;
@@ -772,7 +795,7 @@ test.describe('tag editor (phone)', () => {
 		const name = sheet(page).getByRole('textbox', { name: 'Name' });
 		await expect(name).toBeFocused();
 		await name.fill('fresh');
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).locator('.tp-done').tap();
 		await expect(
 			cloud(page).locator('[data-t][data-in="illuminate"]', { hasText: 'fresh' })
 		).toBeVisible();
@@ -782,12 +805,20 @@ test.describe('tag editor (phone)', () => {
 		).toBeVisible();
 	});
 
+	test('Done beside the name saves a new tag', async ({ page }) => {
+		await plus(page).tap();
+		await page.keyboard.type('reading');
+		await sheet(page).locator('.tp-namerow').getByRole('button', { name: 'Done' }).tap();
+		await expect(sheet(page)).toHaveCount(0);
+		await expect(cloud(page).locator('[data-t]', { hasText: 'reading' })).toBeVisible();
+	});
+
 	test('+ Tag left unnamed disappears on Done', async ({ page }) => {
 		const count = await cloud(page).locator('[data-t]').count();
 		await plus(page).tap();
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toBeFocused();
 		await expect(cloud(page).locator('[data-t]')).toHaveCount(count + 1);
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).locator('.tp-done').tap();
 		await expect(sheet(page)).toHaveCount(0);
 		await expect(cloud(page).locator('[data-t]')).toHaveCount(count);
 	});
@@ -797,7 +828,7 @@ test.describe('tag editor (phone)', () => {
 		await plus(page).tap();
 		await sheet(page).getByRole('button', { name: 'red' }).tap();
 		await expect(page.locator('.toast')).toBeVisible();
-		await sheet(page).getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).locator('.tp-done').tap();
 		await expect(cloud(page).locator('[data-t]')).toHaveCount(count);
 		await expect(page.locator('.toast')).toHaveCount(0);
 		await expect(page.locator('.bar').getByRole('button', { name: 'Undo' })).toBeDisabled();
