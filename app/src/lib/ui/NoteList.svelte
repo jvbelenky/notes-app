@@ -2,7 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
 	import NoteRow from './NoteRow.svelte';
-	import NowBox from './NowBox.svelte';
+	import { clock } from './clock.svelte';
 	import ProjectBlob from './ProjectBlob.svelte';
 	import TagZone from './TagZone.svelte';
 	import SelectBar from './SelectBar.svelte';
@@ -12,7 +12,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { installListDrag, type ZonePlace } from '../gestures/pointer';
 	import { byEdited, listNotes, search } from '../model/search';
-	import { isDue } from '../model/lifecycle';
+	import { isDue, splitLater } from '../model/lifecycle';
 
 	import { ancestors, childrenOf, walk, within } from '../model/tree';
 	import TagPill from './TagPill.svelte';
@@ -63,15 +63,10 @@
 	let renamingId = $state<string | null>(null);
 	let renamingTag = $state<string | null>(null);
 	let freshTag: string | null = null;
-	let tick = $state(Date.now());
 	let root: HTMLElement;
 	let zone = $state<ZonePlace | false>(false);
 	let zoneHot = $state(false);
 
-	$effect(() => {
-		const id = setInterval(() => (tick = Date.now()), 60_000);
-		return () => clearInterval(id);
-	});
 	$effect(() => {
 		if (filterTag && !app.tags.some((t) => t.id === filterTag)) filterTag = null;
 	});
@@ -88,11 +83,9 @@
 	const tagIds = $derived(tagFilter ? [...within(app.tags, tagFilter)] : undefined);
 	const pool = $derived(listNotes(app.notes, { place }));
 	const found = $derived(search(app.notes, app.tags, query));
-	const showNow = $derived(view === 'notes' && !filtering);
-	const nowNotes = $derived(showNow ? pool.filter((n) => n.triage === 'now').sort(byEdited) : []);
 	// rechecked on the minute tick and whenever a note changes (a restored note is due at once)
 	const due = $derived.by(() => {
-		const now = Math.max(tick, Date.now());
+		const now = Math.max(clock.now, Date.now());
 		return view === 'notes' && !filtering && app.notes.some((n) => isDue(n, now));
 	});
 
@@ -102,9 +95,14 @@
 			const ids = new Set((archive ? found.archived : found.live).map((n) => n.id));
 			list = list.filter((n) => ids.has(n.id));
 		}
-		if (showNow) list = list.filter((n) => n.triage !== 'now');
 		return list.sort(byEdited);
 	});
+	// unfiltered Recent in Notes sinks snoozes that return later than a week into a Later group
+	const split = $derived(
+		view === 'notes' && !filtering && flat
+			? splitLater(shown, Math.max(clock.now, Date.now()))
+			: { main: shown, later: [] as Note[] }
+	);
 	const archiveHits = $derived(
 		view === 'notes' && query.trim()
 			? listNotes(app.notes, { place: 'archived', tagIds })
@@ -146,7 +144,7 @@
 	};
 	$effect(() => {
 		const rows = flat ? shown : shown.filter(inOpenBlob);
-		const listed = new Set([...rows, ...nowNotes, ...archiveHits].map((n) => n.id));
+		const listed = new Set([...rows, ...archiveHits].map((n) => n.id));
 		untrack(() => noteSelection.keep(listed));
 	});
 	// select mode is the phone's: the desktop has no Done to leave it by
@@ -214,10 +212,11 @@
 	);
 </script>
 
-{#snippet row(n: Note, hit = false)}
+{#snippet row(n: Note, hit = false, later = false)}
 	<NoteRow
 		note={n}
 		{hit}
+		{later}
 		renaming={renamingId === n.id}
 		onrename={() => onrename(n.id)}
 		onrenamed={(t) => onrenamed(n.id, t)}
@@ -334,16 +333,16 @@
 			<span class="go">{@html ICON.chevR}</span>
 		</button>
 	{/if}
-	{#if showNow}
-		<NowBox notes={nowNotes} {renamingId} {onrename} {onrenamed} />
-	{/if}
 	{#if flat}
-		{#if nowNotes.length && shown.length}<div class="sec">Recent</div>{/if}
-		{#each shown as n (n.id)}{@render row(n)}{/each}
+		{#each split.main as n (n.id)}{@render row(n)}{/each}
+		{#if split.later.length}
+			<div class="sec">Later</div>
+			{#each split.later as n (n.id)}{@render row(n, false, true)}{/each}
+		{/if}
 		{#if archiveHits.length}
 			<div class="sec">In the Archive</div>
 			{#each archiveHits as n (n.id)}{@render row(n, true)}{/each}
-		{:else if !shown.length && !nowNotes.length}
+		{:else if !shown.length}
 			<div class="empty">{empty}</div>
 		{/if}
 	{:else}

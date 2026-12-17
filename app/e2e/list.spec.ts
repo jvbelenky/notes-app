@@ -24,6 +24,9 @@ const note = (id: string, over: Seed = {}): Seed => ({
 	...over
 });
 
+/** A note that is not snoozed (the default `note` is snoozed for 30 days). */
+const fresh = (id: string, over: Seed = {}): Seed => note(id, { triage: 'new', ...over });
+
 const tag = (id: string, over: Seed = {}): Seed => ({
 	id,
 	name: id,
@@ -105,19 +108,86 @@ test.describe('note list', () => {
 		await expect(row(page, 'loose')).toBeVisible();
 	});
 
-	test('Now box sits above everything, shows the bolt, and does not repeat its notes', async ({
+	test('there is no Now box; a snoozed note fades in last-edit order with when it is back', async ({
 		page
 	}) => {
-		await seed(page, [note('urgent', { triage: 'now' }), note('plain', { editedAt: T - 5000 })]);
-		const box = rail(page).locator('.now-box');
-		await expect(box).toContainText(/now/i);
-		await expect(box.locator('svg')).not.toHaveCount(0);
-		await expect(rail(page).locator('[data-now]')).toHaveCount(1);
-		await expect(row(page, 'urgent')).toHaveCount(1);
-		expect((await box.boundingBox())!.y).toBeLessThan((await row(page, 'plain').boundingBox())!.y);
+		await seed(page, [
+			fresh('top', { editedAt: T - 1000 }),
+			note('snz', { editedAt: T - 2000, triageDue: T + DAY + 3_600_000 }),
+			fresh('low', { editedAt: T - 3000 })
+		]);
+		await expect(rail(page).locator('.now-box')).toHaveCount(0);
+		await expect(rail(page).getByText('Now', { exact: true })).toHaveCount(0);
+		await expect.poll(() => ids(page)).toEqual(['top', 'snz', 'low']);
+		await expect(row(page, 'snz')).toHaveAttribute('data-snoozed', '');
+		await expect(row(page, 'snz')).not.toHaveAttribute('data-later');
+		await expect(row(page, 'snz').locator('.m')).toContainText('back tomorrow');
+		await expect(row(page, 'snz').locator('.m svg')).not.toHaveCount(0);
+		await expect(row(page, 'snz').locator('.s')).toHaveCSS('opacity', '0.5');
+		await expect(row(page, 'top')).not.toHaveAttribute('data-snoozed');
+		await page.getByRole('button', { name: 'Compact rows' }).click();
+		await expect(row(page, 'snz').locator('.s .back')).toBeVisible();
+		await expect(row(page, 'snz').locator('.s .back')).toHaveText('back tomorrow');
+	});
+
+	test('snoozes more than a week out sit under Later, soonest first, fainter', async ({ page }) => {
+		await seed(page, [
+			note('far2', { editedAt: T - 100, triageDue: T + 20 * DAY }),
+			note('far1', { editedAt: T - 200, triageDue: T + 10 * DAY }),
+			fresh('a', { editedAt: T - 5000 }),
+			note('week', { editedAt: T - 6000, triageDue: T + 3 * DAY })
+		]);
+		await expect.poll(() => ids(page)).toEqual(['a', 'week', 'far1', 'far2']);
+		const later = rail(page).locator('.sec', { hasText: 'Later' });
+		await expect(later).toHaveText('Later');
+		expect((await later.boundingBox())!.y).toBeGreaterThan(
+			(await row(page, 'week').boundingBox())!.y
+		);
+		expect((await later.boundingBox())!.y).toBeLessThan((await row(page, 'far1').boundingBox())!.y);
+		await expect(row(page, 'far1')).toHaveAttribute('data-later', '');
+		await expect(row(page, 'far1').locator('.s')).toHaveCSS('opacity', '0.45');
+		await expect(row(page, 'week')).not.toHaveAttribute('data-later');
 		await page.getByRole('button', { name: 'Projects', exact: true }).click();
-		await expect(rail(page).locator('[data-now]')).toHaveCount(1);
-		await expect(row(page, 'urgent')).toHaveCount(1);
+		await expect(rail(page).locator('.sec', { hasText: 'Later' })).toHaveCount(0);
+	});
+
+	test('search shows snoozed matches faded in place', async ({ page }) => {
+		await seed(page, [
+			fresh('x1', { content: 'lamp one', editedAt: T - 3000 }),
+			note('x2', { content: 'lamp two', editedAt: T - 2000, triageDue: T + 20 * DAY }),
+			fresh('x3', { content: 'lamp three', editedAt: T - 1000 })
+		]);
+		await page.getByRole('searchbox', { name: 'Search notes' }).fill('lamp');
+		await expect.poll(() => ids(page)).toEqual(['x3', 'x2', 'x1']);
+		await expect(row(page, 'x2')).toHaveAttribute('data-snoozed', '');
+		await expect(row(page, 'x2')).not.toHaveAttribute('data-later');
+		await expect(rail(page).locator('.sec', { hasText: 'Later' })).toHaveCount(0);
+	});
+
+	test('a kept note is not faded or grouped', async ({ page }) => {
+		await seed(page, [
+			note('k', { triage: 'now', triageDue: T + DAY, editedAt: T - 2000 }),
+			fresh('o', { editedAt: T - 1000 })
+		]);
+		await expect.poll(() => ids(page)).toEqual(['o', 'k']);
+		await expect(row(page, 'k')).not.toHaveAttribute('data-snoozed');
+		await expect(row(page, 'k').locator('.s')).toHaveCSS('opacity', '1');
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		await rail(page).locator('[data-stream]').click();
+		await expect(row(page, 'k')).toBeVisible();
+	});
+
+	test('a kept note comes back the next morning', async ({ page }) => {
+		const evening = new Date(2026, 11, 17, 20, 0).getTime();
+		const morning = new Date(2026, 11, 18, 9, 0).getTime();
+		await page.clock.install({ time: evening });
+		await seed(page, [
+			note('k', { triage: 'now', triageDue: morning, editedAt: evening - 3 * DAY })
+		]);
+		const dot = tabs(page).getByRole('button', { name: 'Triage' }).locator('.dot');
+		await expect(dot).toHaveCount(0);
+		await page.clock.runFor(14 * 3_600_000);
+		await expect(dot).toBeVisible();
 	});
 
 	test('the banner shows only while a note is due, and opens Triage', async ({ page }) => {
@@ -324,14 +394,6 @@ test.describe('note list', () => {
 test.describe('list follow-ups', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
-	test('Now buttons show only on hover', async ({ page }) => {
-		await seed(page, [note('urgent', { triage: 'now' })]);
-		await expect(row(page, 'urgent').getByRole('button', { name: 'Done' })).toBeHidden();
-		await row(page, 'urgent').hover();
-		await expect(row(page, 'urgent').getByRole('button', { name: 'Done' })).toBeVisible();
-		await expect(row(page, 'urgent').getByRole('button', { name: 'Snooze' })).toBeVisible();
-	});
-
 	test('filtering by an umbrella lists notes of tags deep inside it', async ({ page }) => {
 		await seed(
 			page,
@@ -419,15 +481,6 @@ test.describe('list follow-ups', () => {
 
 test.describe('phone list', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
-
-	test('Now rows show no buttons on the phone', async ({ page }) => {
-		await seed(page, [note('urgent', { triage: 'now' })]);
-		await expect(row(page, 'urgent')).toBeVisible();
-		const acts = row(page, 'urgent').locator('.nacts .act');
-		await expect(acts).toHaveCount(2);
-		await expect(acts.first()).toBeHidden();
-		await expect(acts.last()).toBeHidden();
-	});
 
 	test('a tapped search result opens while the tag chips show', async ({ page }) => {
 		await seed(page, [note('lamp', { content: 'lamp layout' })], [tag('work'), tag('home')]);

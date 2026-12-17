@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { clock } from './clock.svelte';
 	import { app } from '../state/app.svelte';
 	import { isDue } from '../model/lifecycle';
 	import { ICON } from './icons';
@@ -19,12 +20,7 @@
 	const toNotes = $derived(ui.view !== 'notes');
 	const phone = new MediaQuery('max-width: 700px');
 
-	let tick = $state(Date.now());
-	$effect(() => {
-		const id = setInterval(() => (tick = Date.now()), 60_000);
-		return () => clearInterval(id);
-	});
-	const due = $derived(app.notes.some((n) => isDue(n, Math.max(tick, Date.now()))));
+	const due = $derived(app.notes.some((n) => isDue(n, Math.max(clock.now, Date.now()))));
 
 	function archive() {
 		if (toNotes && !matchMedia('(max-width: 700px)').matches) go('list', 'notes');

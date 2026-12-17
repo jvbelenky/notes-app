@@ -8,9 +8,9 @@
 	import LossBanner from './LossBanner.svelte';
 	import { convertContent } from '../model/convert';
 	import type { Loss } from '../model/rich';
-	import { goneText, inText } from './noteActions';
+	import { goneText } from './noteActions';
 	import { formatDate } from '../model/date';
-	import { goneInDays, placeOf } from '../model/lifecycle';
+	import { backLabel, goneInDays, placeOf, snoozedUntil } from '../model/lifecycle';
 
 	import type { Note, NoteType } from '../model/types';
 
@@ -24,9 +24,8 @@
 	const meta = $derived.by(() => {
 		let m = formatDate(note.editedAt, app.ui.dateFormat);
 		if (place !== 'live') return m;
-		if (note.triage === 'now') m += ' · in Now';
-		else if (note.triage === 'on' && note.triageDue > Date.now())
-			m += ` · snoozed, back ${inText(note.triageDue - Date.now())}`;
+		const back = snoozedUntil(note, Date.now());
+		if (back !== null) m += ` · back ${backLabel(back, Date.now())}`;
 		return m;
 	});
 	const pills = $derived(

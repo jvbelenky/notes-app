@@ -65,31 +65,29 @@ test.describe('row swipes, phone', () => {
 		await expect(toast(page)).toContainText('Archived');
 		await undo(page);
 		await expect(row(page, 'a')).toBeVisible();
-		await expect(row(page, 'a')).not.toHaveAttribute('data-now');
 
 		await swipe(page, 'a', 170);
-		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
+		await expect(row(page, 'a')).toBeVisible();
 		await expect(toast(page)).toContainText('Kept');
 		await undo(page);
-		await expect(row(page, 'a')).not.toHaveAttribute('data-now');
 		await expect(row(page, 'a')).toBeVisible();
 	});
 
 	test('Kept row: left archives, right keeps again; Undo puts it back', async ({ page }) => {
 		await seed(page, [note('a', { triage: 'now' })]);
-		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
+		await expect(row(page, 'a')).toBeVisible();
 		await expect(row(page, 'a').getByRole('button')).toHaveCount(0);
 
 		await swipe(page, 'a', -170);
 		await expect(row(page, 'a')).toHaveCount(0);
 		await expect(toast(page)).toContainText('Archived');
 		await undo(page);
-		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
+		await expect(row(page, 'a')).toBeVisible();
 
 		await swipe(page, 'a', 170);
 		await expect(toast(page)).toContainText('Kept');
 		await undo(page);
-		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
+		await expect(row(page, 'a')).toBeVisible();
 	});
 
 	test('Archive row: left trashes, right brings it back live and due now; Undo puts it back', async ({
@@ -113,7 +111,6 @@ test.describe('row swipes, phone', () => {
 		await expect(row(page, 'a')).toHaveCount(0);
 		await tabs(page).getByRole('button', { name: 'Notes', exact: true }).click();
 		await expect(row(page, 'a')).toBeVisible();
-		await expect(row(page, 'a')).not.toHaveAttribute('data-now');
 		await expect(banner(page)).toBeVisible();
 	});
 
@@ -141,7 +138,6 @@ test.describe('row swipes, phone', () => {
 		await swipe(page, 'a', 60);
 		await page.waitForTimeout(400);
 		await expect(row(page, 'a')).toBeVisible();
-		await expect(row(page, 'a')).not.toHaveAttribute('data-now');
 		await expect(row(page, 'a')).not.toHaveClass(/swiping/);
 		await expect(toast(page)).toHaveCount(0);
 		await expect(page.locator('[data-main]')).toBeHidden();

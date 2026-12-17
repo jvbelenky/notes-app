@@ -65,9 +65,7 @@
 	const tagged = (n: Note) => n.tags.some((id) => app.tags.some((t) => t.id === id));
 	const own = $derived(
 		notes
-			.filter(
-				(n) => (stream ? !tagged(n) : n.tags.includes(tag.id)) && (archive || n.triage !== 'now')
-			)
+			.filter((n) => (stream ? !tagged(n) : n.tags.includes(tag.id)))
 			.sort(archive ? byEdited : byOrder)
 	);
 

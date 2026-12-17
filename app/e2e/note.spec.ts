@@ -33,10 +33,12 @@ test.describe('desktop note pane', () => {
 		await page.getByRole('menuitem', { name: 'Snooze until…' }).click();
 		await expect(page.getByRole('menuitem', { name: /This weekend/ })).toBeVisible();
 		await page.getByRole('menuitem', { name: /Next week/ }).click();
-		await expect(meta).toContainText('· snoozed, back in');
+		await expect(meta).toContainText('· back ');
 	});
 
-	test('meta shows "· in Now" for a note in Now', async ({ page }) => {
+	test('meta shows "· back tomorrow" for a snoozed note, nothing extra for a kept one', async ({
+		page
+	}) => {
 		await page.goto('/');
 		await expect(editor(page)).toBeVisible();
 		await page.evaluate(
@@ -58,8 +60,8 @@ test.describe('desktop note pane', () => {
 							order: 1,
 							archived: false,
 							trashedAt: null,
-							triage: 'now',
-							triageDue: 0,
+							triage: 'on',
+							triageDue: Date.now() + 26 * 3_600_000,
 							snoozeStep: 0,
 							deleted: false,
 							fieldTimes: {}
@@ -69,7 +71,7 @@ test.describe('desktop note pane', () => {
 				})
 		);
 		await page.reload();
-		await expect(page.locator('[data-meta]')).toContainText('· in Now');
+		await expect(page.locator('[data-meta]')).toContainText('· back tomorrow');
 	});
 
 	test('tag menu: Stream first, tags tint the row, new tags take the next color', async ({

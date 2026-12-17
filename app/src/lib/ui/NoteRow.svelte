@@ -5,7 +5,8 @@
 	import { ICON } from './icons';
 	import { goneText, leaveCurrent, openNote, toggleArchive } from './noteActions';
 	import { formatDate } from '../model/date';
-	import { goneInDays, placeOf } from '../model/lifecycle';
+	import { backLabel, goneInDays, placeOf, snoozedUntil } from '../model/lifecycle';
+	import { clock } from './clock.svelte';
 	import { snippet } from '../model/search';
 
 	import { mouseDraggable } from '../gestures/pointer';
@@ -15,7 +16,7 @@
 	let {
 		note,
 		inBlob = false,
-		now = false,
+		later = false,
 		hit = false,
 		renaming = false,
 		onrename,
@@ -23,7 +24,7 @@
 	}: {
 		note: Note;
 		inBlob?: boolean;
-		now?: boolean;
+		later?: boolean;
 		hit?: boolean;
 		renaming?: boolean;
 		onrename: () => void;
@@ -31,6 +32,11 @@
 	} = $props();
 
 	const place = $derived(placeOf(note));
+	const back = $derived.by(() => {
+		const now = Math.max(clock.now, Date.now());
+		const at = snoozedUntil(note, now);
+		return at === null ? null : backLabel(at, now);
+	});
 	const gone = $derived(goneInDays(note, Date.now()));
 	const first = $derived(inBlob ? undefined : app.tags.find((t) => t.id === note.tags[0]));
 	const stripes = $derived(first ? [...ancestors(app.tags, first.id), first] : []);
@@ -61,20 +67,11 @@
 
 	const selected = $derived(noteSelection.has(note.id));
 
-	/**
-	 * The list's rows as shown, top to bottom, each note once. A Now row that also shows
-	 * further down stands aside for that one.
-	 */
+	/** The list's rows as shown, top to bottom. */
 	function shownOrder(el: HTMLElement): string[] {
-		const rows = [...(el.closest('.list') ?? el).querySelectorAll<HTMLElement>('.item[data-id]')];
-		const elsewhere = new Set(rows.filter((x) => !('now' in x.dataset)).map((x) => x.dataset.id!));
-		return [
-			...new Set(
-				rows
-					.filter((x) => !('now' in x.dataset) || !elsewhere.has(x.dataset.id!))
-					.map((x) => x.dataset.id!)
-			)
-		];
+		return [...(el.closest('.list') ?? el).querySelectorAll<HTMLElement>('.item[data-id]')].map(
+			(x) => x.dataset.id!
+		);
 	}
 
 	function click(e: MouseEvent) {
@@ -113,13 +110,13 @@
 	class="item"
 	class:tinted={!!first}
 	class:in-blob={inBlob}
-	class:now-row={now}
 	class:arch-hit={hit}
 	class:selected
 	role="button"
 	tabindex="0"
 	data-id={note.id}
-	data-now={now ? '' : null}
+	data-snoozed={back !== null ? '' : null}
+	data-later={later ? '' : null}
 	draggable={!renaming && place !== 'trashed' && mouseDraggable()}
 	aria-current={note.id === app.ui.currentId}
 	aria-selected={selected}
@@ -128,7 +125,7 @@
 	onclick={click}
 	onmousedown={(e) => e.shiftKey && e.preventDefault()}
 	onkeydown={key}
-	ondblclick={(e) => !(e.target as HTMLElement).closest('input, .acts, .nacts') && onrename()}
+	ondblclick={(e) => !(e.target as HTMLElement).closest('input, .acts') && onrename()}
 >
 	{#if stripes.length}
 		<span class="edge" aria-hidden="true">
@@ -152,34 +149,17 @@
 	{:else}
 		<div class="s" class:named={!!name}>
 			<span class="t">{name || snippet(note) || 'Empty note'}</span>
+			{#if back}<span class="back cb">{@html ICON.clock}back {back}</span>{/if}
 			{#if kind}<span class="kind-i" title={kind.label}>{@html kind.icon}</span>{/if}
 		</div>
 	{/if}
 	<div class="m">
 		<span>{formatDate(note.editedAt, app.ui.dateFormat)}</span>
 		{#each bubbles as t (t.id)}<TagPill tag={t} />{/each}
+		{#if back}<span class="back">{@html ICON.clock}back {back}</span>{/if}
 		{#if place === 'trashed'}<span class="exp">{goneText(gone)}</span>{/if}
 	</div>
-	{#if now}
-		<span class="nacts">
-			<button
-				class="act"
-				title="Done (archive)"
-				aria-label="Done"
-				onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'done')))}
-			>
-				{@html ICON.check}
-			</button>
-			<button
-				class="act"
-				title="Snooze"
-				aria-label="Snooze"
-				onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'snooze')))}
-			>
-				{@html ICON.clock}
-			</button>
-		</span>
-	{:else if !renaming}
+	{#if !renaming}
 		<span class="acts">
 			<button class="act" title="Rename (F2)" aria-label="Rename" onclick={stop(onrename)}
 				>{@html ICON.pencil}</button
@@ -269,8 +249,7 @@
 	.item:global(.swiping.settle) > .m {
 		transition: transform 0.17s ease-in;
 	}
-	.item:global(.swiping) .acts,
-	.item:global(.swiping) .nacts {
+	.item:global(.swiping) .acts {
 		display: none !important;
 	}
 	.item :global(.sw-lbl) {
@@ -410,8 +389,7 @@
 		padding: 1px 5px;
 		background: var(--bg);
 	}
-	.acts,
-	.nacts {
+	.acts {
 		position: absolute;
 		right: 5px;
 		top: 50%;
@@ -423,12 +401,6 @@
 	}
 	.acts {
 		display: none;
-	}
-	.nacts {
-		display: none;
-	}
-	.now-row:hover .nacts {
-		display: flex;
 	}
 	.item[aria-current='true'] .acts {
 		background: var(--sel);
@@ -442,10 +414,6 @@
 	.item:hover .s,
 	.item:hover .m {
 		padding-right: 78px;
-	}
-	.now-row:hover .s,
-	.now-row:hover .m {
-		padding-right: 60px;
 	}
 	.act {
 		border: 0;
@@ -463,16 +431,35 @@
 		width: 14px;
 		height: 14px;
 	}
-	.now-row {
-		background: var(--bg) !important;
-		margin: 3px 0;
-		box-shadow: inset 3px 0 0 var(--t-orange);
+	.back {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		flex: none;
 	}
-	.now-row .s {
-		font-weight: 650;
+	.back :global(svg.i) {
+		width: 11px;
+		height: 11px;
 	}
-	.now-row[aria-current='true'] {
-		background: color-mix(in srgb, var(--t-orange) 10%, var(--bg)) !important;
+	.cb {
+		display: none;
+		margin-left: auto;
+		font-size: 11px;
+		color: var(--muted);
+	}
+	:global(.compact) .cb {
+		display: inline-flex;
+	}
+	:global(.compact) .m .back {
+		display: none;
+	}
+	.item[data-snoozed] > .s,
+	.item[data-snoozed] > .m {
+		opacity: 0.5;
+	}
+	.item[data-later] > .s,
+	.item[data-later] > .m {
+		opacity: 0.45;
 	}
 	:global(.compact) .item {
 		padding-top: 3px;
@@ -488,34 +475,13 @@
 		.item {
 			user-select: none;
 		}
-		.nacts {
-			display: flex;
-		}
-		.now-row .s,
-		.now-row .m,
-		.now-row:hover .s,
-		.now-row:hover .m {
-			padding-right: 84px;
-		}
-		.nacts .act {
-			padding: 9px;
-		}
-		.nacts .act :global(svg.i) {
-			width: 17px;
-			height: 17px;
-		}
 	}
 	@media (max-width: 700px) {
-		.acts,
-		.nacts {
+		.acts {
 			display: none !important;
 		}
-		.now-row .s,
-		.now-row .m {
-			padding-right: 0 !important;
-		}
-		.item:not(.now-row):hover .s,
-		.item:not(.now-row):hover .m {
+		.item:hover .s,
+		.item:hover .m {
 			padding-right: 0;
 		}
 	}
