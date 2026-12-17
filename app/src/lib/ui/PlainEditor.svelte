@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import type { Note } from '../model/types';
-	import { promotesAt } from '../model/convert';
+	import { convertContent, promotesAt } from '../model/convert';
+	import { imageNode, parseDoc } from '../model/rich';
+	import { addImage, imageFiles } from '../images/store';
 	import {
 		getEditor,
 		setEditor,
@@ -51,6 +53,25 @@
 		setPendingCaret(note.id, line);
 		app.convert(note.id, 'rich');
 	}
+
+	/** A pasted image makes the note rich, with the image after the caret's line. */
+	async function paste(e: ClipboardEvent & { currentTarget: HTMLTextAreaElement }) {
+		if (note.type !== 'plain') return;
+		const files = imageFiles(e.clipboardData);
+		if (!files.length) return;
+		e.preventDefault();
+		const id = note.id;
+		const el = e.currentTarget;
+		const line = el.value.slice(0, el.selectionStart).split('\n').length - 1;
+		const ids: string[] = [];
+		for (const f of files) ids.push(await addImage(f));
+		const n = app.noteSnapshot(id);
+		if (!n || n.type !== 'plain') return;
+		const doc = parseDoc(convertContent(n, 'rich').content);
+		doc.content?.splice(line + 1, 0, ...ids.map(imageNode));
+		setPendingCaret(id, line);
+		app.convert(id, 'rich', { content: JSON.stringify(doc) });
+	}
 </script>
 
 {#key note.id}
@@ -63,6 +84,7 @@
 		readonly={note.type !== 'plain'}
 		use:register={note.id}
 		oninput={input}
+		onpaste={paste}
 	></textarea>
 {/key}
 

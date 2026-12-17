@@ -10,6 +10,7 @@ import {
 	normTag,
 	publicVersion,
 	type Repo,
+	type StoredImage,
 	type StoredVersion
 } from './idb';
 
@@ -20,6 +21,7 @@ export function memoryRepo(): Repo {
 	const ui = new Map<string, unknown>();
 	const outbox = new Map<string, number>();
 	const versions = new Map<string, StoredVersion>();
+	const images = new Map<string, StoredImage>();
 	const byKey = <T>(m: Map<string, T>): T[] =>
 		[...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v);
 	let sync: SyncMeta = defaultSync();
@@ -118,6 +120,26 @@ export function memoryRepo(): Repo {
 		},
 		async deleteVersion(id) {
 			versions.delete(id);
+		},
+		async putImage(img) {
+			images.set(img.id, { ...img });
+		},
+		async getImage(id) {
+			const img = images.get(id);
+			return img && { ...img };
+		},
+		async imageByHash(hash) {
+			const img = byKey(images).find((i) => i.hash === hash);
+			return img && { ...img };
+		},
+		async unuploadedImages() {
+			return byKey(images)
+				.filter((i) => !i.uploaded)
+				.map((i) => ({ ...i }));
+		},
+		async markImageUploaded(id) {
+			const img = images.get(id);
+			if (img) images.set(id, { ...img, uploaded: true });
 		}
 	};
 }

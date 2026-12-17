@@ -262,9 +262,25 @@
 		font-size: 0.9em;
 		color: var(--soft);
 	}
+	.host :global([data-editor] [data-image]) {
+		width: fit-content;
+		max-width: 100%;
+		margin: 0.4em 0;
+		border-radius: 6px;
+	}
+	.host :global([data-editor] [data-image].ProseMirror-selectednode) {
+		outline: 2px solid var(--accent);
+	}
 	.host :global([data-editor] img) {
+		display: block;
 		max-width: 100%;
 		height: auto;
+		border-radius: inherit;
+	}
+	.host :global([data-editor] [data-image-missing]) {
+		width: min(100%, 320px);
+		aspect-ratio: 4 / 3;
+		background: var(--hover);
 	}
 	@media (max-width: 700px) {
 		.compact {

@@ -55,6 +55,9 @@ function walk(n: PMNode, visit: (n: PMNode) => void): void {
 	kids(n).forEach((c) => walk(c, visit));
 }
 
+/** The node that shows image `id` (see images/store). */
+export const imageNode = (id: string): PMNode => ({ type: 'image', attrs: { src: `img:${id}` } });
+
 export function imagesOf(d: PMNode): string[] {
 	const ids: string[] = [];
 	walk(d, (n) => {

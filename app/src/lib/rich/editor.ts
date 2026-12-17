@@ -1,13 +1,15 @@
-// The only module that imports TipTap: components load it with `await import`, so a plain
-// note never fetches the editor.
+// The only way into TipTap (with the rich/ modules it uses): components load it with
+// `await import`, so a plain note never fetches the editor.
 import { Editor, Extension, getSchema, type Extensions, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
-import Image from '@tiptap/extension-image';
 import type { Mark, Node as PMDoc } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import { docJson, type PMNode } from '../model/rich';
+import { docJson, imageNode, type PMNode } from '../model/rich';
+import { addImage, imageFiles } from '../images/store';
 import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes';
+import { NoteImage } from './image';
 
 export type RichEditor = { editor: Editor; setContent(json: string): void; destroy(): void };
 
@@ -26,7 +28,7 @@ const extensions: Extensions = [
 	Footnote,
 	TaskList,
 	TaskItem.configure({ nested: true }),
-	Image
+	NoteImage
 ];
 const schema = getSchema(extensions);
 
@@ -64,6 +66,14 @@ function typeOver(view: EditorView, from: number, to: number, text: string): boo
 	return true;
 }
 
+/** Stores the images and puts them in at the selection, in order. */
+export async function insertImages(editor: Editor, files: Blob[]): Promise<void> {
+	const ids: string[] = [];
+	for (const f of files) ids.push(await addImage(f));
+	if (editor.isDestroyed || !ids.length) return;
+	editor.chain().focus().insertContent(ids.map(imageNode)).run();
+}
+
 /** Mod-z with nothing left to undo asks `undoPast`, which returns whether it did something. */
 const UndoPast = Extension.create<{ undoPast: () => boolean }>({
 	name: 'undoPast',
@@ -95,6 +105,24 @@ export function createRichEditor(
 		editable: opts.editable,
 		editorProps: {
 			handleTextInput: typeOver,
+			handlePaste: (_view, event) => {
+				const files = imageFiles(event.clipboardData);
+				if (!files.length) return false;
+				void insertImages(editor, files);
+				return true;
+			},
+			handleDrop: (view, event, _slice, moved) => {
+				const files = moved ? [] : imageFiles(event.dataTransfer);
+				if (!files.length) return false;
+				// they go where they were dropped
+				const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+				if (at) {
+					const sel = TextSelection.near(view.state.doc.resolve(at.pos));
+					view.dispatch(view.state.tr.setSelection(sel));
+				}
+				void insertImages(editor, files);
+				return true;
+			},
 			attributes: {
 				'data-editor': '',
 				role: 'textbox',

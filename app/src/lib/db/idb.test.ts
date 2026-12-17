@@ -77,7 +77,7 @@ describe('idb repo', () => {
 		const reload = vi.fn();
 		vi.stubGlobal('location', { reload });
 		const newer = await Promise.race([
-			openDB(name, 3),
+			openDB(name, 4),
 			new Promise<null>((r) => setTimeout(() => r(null), 500))
 		]);
 		vi.unstubAllGlobals();

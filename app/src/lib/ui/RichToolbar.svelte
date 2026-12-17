@@ -97,6 +97,15 @@
 	let menuOpen = $state(false);
 	let styleBtn = $state<HTMLElement>();
 	let linkBtn = $state<HTMLElement>();
+	let picker = $state<HTMLInputElement>();
+
+	async function pickImages(e: Event & { currentTarget: HTMLInputElement }) {
+		const input = e.currentTarget;
+		const files = [...(input.files ?? [])];
+		input.value = '';
+		const { insertImages } = await import('../rich/editor');
+		await insertImages(editor, files);
+	}
 
 	function menu(el: HTMLElement) {
 		const off = popover(el, styleBtn!, () => (menuOpen = false));
@@ -168,6 +177,16 @@
 			aria-pressed={on.link}
 			onclick={() => (linking = !linking)}>{@html ICON.link}</button
 		>
+		<button class="b" aria-label="Image" onclick={() => picker?.click()}>{@html ICON.image}</button>
+		<input
+			bind:this={picker}
+			type="file"
+			accept="image/*"
+			multiple
+			hidden
+			tabindex="-1"
+			onchange={pickImages}
+		/>
 		<button
 			class="b fn"
 			aria-label="Footnote"

@@ -54,7 +54,18 @@ export interface Repo {
 	unpushedVersions(): Promise<Version[]>;
 	markVersionPushed(id: string): Promise<void>;
 	deleteVersion(id: string): Promise<void>;
+	putImage(img: StoredImage): Promise<void>;
+	getImage(id: string): Promise<StoredImage | undefined>;
+	imageByHash(hash: string): Promise<StoredImage | undefined>;
+	unuploadedImages(): Promise<StoredImage[]>;
+	markImageUploaded(id: string): Promise<void>;
 }
+
+/**
+ * An image on this device. `hash` is the SHA-256 of the bytes as first added, so the same image
+ * added again is found; one fetched from the server has none (''), and is `uploaded` already.
+ */
+export type StoredImage = { id: string; hash: string; bytes: ArrayBuffer; uploaded: boolean };
 
 /** What one sync run learns. */
 export type SyncProgress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed' | 'sent'>;
@@ -111,7 +122,7 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 	const blocked = new Promise<never>((_, reject) => {
 		blockedBy = () => reject(new Error('blocked by an older tab'));
 	});
-	const opening = openDB(name, 2, {
+	const opening = openDB(name, 3, {
 		// an older tab holds the old version open: run from memory rather than wait for it
 		blocked: () => blockedBy?.(),
 		// a newer tab needs this one gone: close and come back as the new version
@@ -125,10 +136,14 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 				d.createObjectStore('tags', { keyPath: 'id' });
 				d.createObjectStore('ui');
 			}
-			d.createObjectStore('outbox');
-			d.createObjectStore('sync');
-			d.createObjectStore('versions', { keyPath: 'id' }).createIndex('noteId', 'noteId');
-			if (oldVersion >= 1) {
+			if (oldVersion < 2) {
+				d.createObjectStore('outbox');
+				d.createObjectStore('sync');
+				d.createObjectStore('versions', { keyPath: 'id' }).createIndex('noteId', 'noteId');
+			}
+			if (oldVersion < 3)
+				d.createObjectStore('images', { keyPath: 'id' }).createIndex('hash', 'hash');
+			if (oldVersion === 1) {
 				// everything that exists locally has never been pushed
 				const at = Date.now();
 				const outbox = tx.objectStore('outbox');
@@ -268,6 +283,20 @@ export async function openRepo(name = 'notes'): Promise<Repo> {
 				if (v) await tx.store.put({ ...v, pushed: true });
 				await tx.done;
 			}),
-		deleteVersion: (id) => guard(() => db.delete('versions', id))
+		deleteVersion: (id) => guard(() => db.delete('versions', id)),
+		putImage: (img) => guard(async () => void (await db.put('images', img))),
+		getImage: (id) => db.get('images', id),
+		imageByHash: (hash) => db.getFromIndex('images', 'hash', hash),
+		async unuploadedImages() {
+			const all: StoredImage[] = await db.getAll('images');
+			return all.filter((i) => !i.uploaded);
+		},
+		markImageUploaded: (id) =>
+			guard(async () => {
+				const tx = db.transaction('images', 'readwrite');
+				const img = await tx.store.get(id);
+				if (img) await tx.store.put({ ...img, uploaded: true });
+				await tx.done;
+			})
 	};
 }
