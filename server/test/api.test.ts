@@ -58,7 +58,7 @@ async function counted(path: string, body: unknown) {
       headers: { Authorization: `Bearer ${A}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     }),
-    { DB: db }
+    { DB: db, IMAGES: env.IMAGES }
   );
   return { res, queries };
 }
@@ -235,5 +235,75 @@ describe('api', () => {
     });
     expect(res.status).toBe(204);
     expect((await listVersions()).map((v) => v.id).sort()).toEqual(['a', 'b']);
+  });
+
+  describe('images', () => {
+    const ID = '0b6f5c1e-3c1a-4c55-9d2e-8f4a1b2c3d4e';
+    const put = (id: string, body: BodyInit, t: string | null = A) =>
+      SELF.fetch(`https://x.test/v1/images/${id}`, {
+        method: 'PUT',
+        headers: t ? { Authorization: `Bearer ${t}` } : {},
+        body
+      });
+
+    it('image round trip', async () => {
+      await claim(A);
+      const bytes = Uint8Array.from({ length: 1000 }, (_, i) => i % 251);
+      expect((await put(ID, bytes)).status).toBe(204);
+      expect((await put(ID, bytes)).status).toBe(204);
+      const res = await call('GET', `/v1/images/${ID}`, A);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Type')).toBe('application/octet-stream');
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+    });
+
+    it('image needs auth', async () => {
+      await claim(A);
+      expect((await put(ID, new Uint8Array(4), null)).status).toBe(401);
+      expect((await put(ID, new Uint8Array(4), B)).status).toBe(401);
+      expect((await call('GET', `/v1/images/${ID}`, null)).status).toBe(401);
+    });
+
+    it('bad id', async () => {
+      await claim(A);
+      for (const id of ['x', 'img:' + ID, ID + '0', '..%2F' + ID, '%E0%A4%A'])
+        expect((await put(id, new Uint8Array(4))).status).toBe(400);
+      expect((await call('GET', '/v1/images/x', A)).status).toBe(400);
+    });
+
+    it('too large', async () => {
+      await claim(A);
+      expect((await put(ID, new Uint8Array(12 * 1024 * 1024 + 1))).status).toBe(413);
+      // no Content-Length: the stream itself is capped
+      const chunk = new Uint8Array(1024 * 1024);
+      let sent = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (sent++ < 13) c.enqueue(chunk);
+          else c.close();
+        }
+      });
+      const req = new Request(`https://x.test/v1/images/${ID}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${A}` },
+        body: stream
+      });
+      expect(req.headers.get('Content-Length')).toBe(null);
+      expect((await worker.fetch(req, env)).status).toBe(413);
+      expect(sent).toBeLessThan(14);
+      const missing = await call('GET', `/v1/images/${ID}`, A);
+      expect(missing.status).toBe(404);
+    });
+
+    it('missing', async () => {
+      await claim(A);
+      expect((await call('GET', `/v1/images/${ID}`, A)).status).toBe(404);
+    });
+
+    it('preflight allows a PUT', async () => {
+      const pre = await call('OPTIONS', `/v1/images/${ID}`, null);
+      expect(pre.headers.get('Access-Control-Allow-Methods')).toContain('PUT');
+    });
   });
 });

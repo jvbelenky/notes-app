@@ -3,13 +3,18 @@ import type { Note, Tag, Version } from '../model/types';
 import { isBlank } from '../model/lifecycle';
 import type { AppState, RemovedTag } from '../state/app.svelte';
 import { Offline, Refused, type PushItem, type Row, type Transport } from './client';
-import { open, seal } from './crypto';
+import { open, openBytes, seal, sealBytes } from './crypto';
+import { imagesOf, parseDoc } from '../model/rich';
+import { imageArrived } from '../images/store';
 import { mergeNote, mergeTag, sameSynced } from './merge';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'refused';
 
 export interface Engine {
-	/** Pushes dirty items and unpushed versions, then pulls until the server has no more. */
+	/**
+	 * Uploads new images, pushes dirty items and unpushed versions, pulls until the server has no
+	 * more, then fetches the images the pulled notes show that are not here.
+	 */
 	run(): Promise<void>;
 	readonly status: SyncStatus | 'off';
 	/**
@@ -107,6 +112,8 @@ export function createEngine({
 	let halted = false;
 	/** Items the server cannot take, as they were then: left here until they change. */
 	const tooLarge = new Set<string>();
+	/** Images a pulled note shows that the server did not have (yet): asked for again each run. */
+	const wantedImages = new Set<string>();
 	const sizeKey = (p: Pending) =>
 		`${keyOf(p.kind, p.id)}@${p.kind === 'note' ? p.value.editedAt : (p.value?.changedAt ?? 0)}`;
 
@@ -321,8 +328,59 @@ export function createEngine({
 		}
 	}
 
-	/** Pulls every page; true if it merged into an item still waiting to be pushed. */
-	async function pull(m: Progress): Promise<boolean> {
+	/** Uploads each image not on the server yet; one that fails is left for the next run. */
+	async function uploadImages(): Promise<void> {
+		for (const img of await repo.unuploadedImages()) {
+			if (halted) return;
+			try {
+				await transport.putImage(img.id, await sealBytes(key, 'image', img.id, img.bytes));
+				await repo.markImageUploaded(img.id);
+			} catch (e) {
+				if (!(e instanceof Offline || e instanceof Refused))
+					console.warn('sync: an image did not upload', e);
+			}
+		}
+	}
+
+	/** Fetches the images `noteIds` show that are not here, and those wanted before. */
+	async function fetchImages(noteIds: Set<string>): Promise<void> {
+		for (const id of noteIds) {
+			const n = app.noteSnapshot(id);
+			if (!n || n.deleted || n.trashedAt !== null || n.type !== 'rich') continue;
+			for (const img of imagesOf(parseDoc(n.content))) wantedImages.add(img);
+		}
+		for (const id of [...wantedImages]) {
+			if (halted) return;
+			try {
+				if (await repo.getImage(id)) {
+					wantedImages.delete(id);
+					continue;
+				}
+				const sealed = await transport.getImage(id);
+				// not uploaded yet: asked for again next run
+				if (!sealed) continue;
+				wantedImages.delete(id);
+				let bytes: ArrayBuffer;
+				try {
+					bytes = await openBytes(key, 'image', id, sealed);
+				} catch {
+					console.warn('sync: skipped an image that does not open');
+					continue;
+				}
+				await repo.putImage({ id, hash: '', bytes, uploaded: true });
+				imageArrived(id);
+			} catch (e) {
+				if (!(e instanceof Offline || e instanceof Refused))
+					console.warn('sync: an image did not arrive', e);
+			}
+		}
+	}
+
+	/**
+	 * Pulls every page; true if it merged into an item still waiting to be pushed. Adds the id of
+	 * every note it merged to `touched`.
+	 */
+	async function pull(m: Progress, touched: Set<string>): Promise<boolean> {
 		let mergedDirty = false;
 		for (;;) {
 			const page = await transport.pull(m.cursor);
@@ -356,6 +414,7 @@ export function createEngine({
 						newId
 					});
 					notes.push(note);
+					touched.add(row.id);
 					if (loser) losers.set(row.id, loser);
 					if (remote && !sameSynced(note, remote)) mark.add(k);
 				} else if (value === null) {
@@ -397,9 +456,13 @@ export function createEngine({
 		try {
 			const { cursor, revs, agreed, sent } = await repo.getSync();
 			const m: Progress = { cursor, revs, agreed, sent };
+			// an image goes up before the note that shows it, so a device that pulls it finds it
+			await uploadImages();
 			await push(m);
-			if (await pull(m)) await push(m);
+			const touched = new Set<string>();
+			if (await pull(m, touched)) await push(m);
 			await pushVersions();
+			await fetchImages(touched);
 			setStatus('idle');
 		} catch (e) {
 			if (e instanceof Stopped) return;

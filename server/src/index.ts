@@ -2,6 +2,7 @@
 
 interface Env {
   DB: D1Database;
+  IMAGES: R2Bucket;
 }
 
 type Kind = 'note' | 'tag';
@@ -34,7 +35,7 @@ interface VersionIn {
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type'
 };
 const DAY = 86_400_000;
@@ -241,11 +242,57 @@ async function dismiss(req: Request, db: D1Database): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
-async function route(req: Request, db: D1Database): Promise<Response> {
+// Images: sealed bytes, by the id a note refers to them with.
+const MAX_IMAGE = 12 * 1024 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IMAGE_PATH = /^\/v1\/images\/([^/]*)$/;
+
+/** The body, refused with 413 once it is over MAX_IMAGE, whatever Content-Length claims. */
+async function cappedBody(req: Request): Promise<Uint8Array> {
+  if (Number(req.headers.get('Content-Length')) > MAX_IMAGE) throw new HttpError(413);
+  const reader = req.body?.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const r = await reader?.read();
+    if (!r || r.done) break;
+    size += r.value.byteLength;
+    if (size > MAX_IMAGE) {
+      await reader!.cancel();
+      throw new HttpError(413);
+    }
+    parts.push(r.value);
+  }
+  if (size === 0) throw bad();
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
+}
+
+async function image(req: Request, id: string, images: R2Bucket): Promise<Response> {
+  if (!UUID.test(id)) throw bad();
+  if (req.method === 'PUT') {
+    await images.put(id, await cappedBody(req));
+    return new Response(null, { status: 204 });
+  }
+  if (req.method !== 'GET') return new Response(null, { status: 404 });
+  const obj = await images.get(id);
+  if (!obj) return new Response(null, { status: 404 });
+  return new Response(obj.body, { headers: { 'Content-Type': 'application/octet-stream' } });
+}
+
+async function route(req: Request, env: Env): Promise<Response> {
+  const db = env.DB;
   const url = new URL(req.url);
   const key = `${req.method} ${url.pathname}`;
   if (key === 'POST /v1/claim') return claim(req, db);
   if (!(await authorized(req, db))) return new Response(null, { status: 401 });
+  const img = IMAGE_PATH.exec(url.pathname);
+  if (img) return image(req, img[1], env.IMAGES);
   switch (key) {
     case 'GET /v1/pull':
       return pull(url, db);
@@ -267,7 +314,7 @@ export default {
     if (req.method === 'OPTIONS') res = new Response(null, { status: 204 });
     else {
       try {
-        res = await route(req, env.DB);
+        res = await route(req, env);
       } catch (e) {
         if (e instanceof HttpError) res = new Response(null, { status: e.status });
         else {

@@ -13,6 +13,9 @@ const DAY = 86_400_000;
 const KEEP_NEWEST = 50;
 /** As the worker: D1 rows top out at 2 MB. */
 const MAX_BLOB = 1_900_000;
+/** As the worker: the largest image body, and the ids it takes. */
+const MAX_IMAGE = 12 * 1024 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type StoredVersion = VersionBlob & { dismissed: boolean };
 
@@ -22,6 +25,8 @@ export interface FakeServer {
 	/** Current rows, by `kind:id`. */
 	readonly items: Map<string, Row>;
 	versionsOf(noteId: string): StoredVersion[];
+	/** Sealed image bytes, by id. */
+	readonly images: Map<string, Uint8Array>;
 	/** Rows returned per pull. */
 	pageSize: number;
 	/** Fail the next push with Offline (a 500) right after committing this many of its items. */
@@ -33,6 +38,7 @@ export interface FakeServer {
 export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 	const items = new Map<string, Row>();
 	const versions = new Map<string, StoredVersion>();
+	const images = new Map<string, Uint8Array>();
 	let auth: string | null = null;
 	let seq = 0;
 
@@ -70,6 +76,7 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 
 	const server: FakeServer = {
 		items,
+		images,
 		pageSize: opts.pageSize ?? 500,
 		failPushAfter: null,
 		maxBlob: MAX_BLOB,
@@ -124,6 +131,18 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 					await authorized();
 					const v = versions.get(id);
 					if (v) v.dismissed = true;
+				},
+				async putImage(id, body) {
+					await authorized();
+					if (!UUID.test(id)) throw new Offline('HTTP 400');
+					if (body.byteLength > MAX_IMAGE) throw new Offline('HTTP 413');
+					images.set(id, body.slice());
+				},
+				async getImage(id) {
+					await authorized();
+					if (!UUID.test(id)) throw new Offline('HTTP 400');
+					const b = images.get(id);
+					return b ? b.slice().buffer : null;
 				}
 			};
 		}

@@ -2,7 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { AppState } from '../state/app.svelte';
 import { memoryRepo } from '../db/memory';
 import { defaultSync, type Repo } from '../db/idb';
-import { open } from './crypto';
+import { open, openBytes, sealBytes } from './crypto';
+import { onImageArrived } from '../images/store';
 import { createEngine, type Engine } from './engine';
 import { fakeServer, type FakeServer } from './fakeServer';
 import { httpTransport, Offline, Refused, type Transport } from './client';
@@ -58,7 +59,9 @@ function flaky(inner: Transport) {
 		push: wrap(inner.push),
 		putVersions: wrap(inner.putVersions),
 		versions: wrap(inner.versions),
-		dismiss: wrap(inner.dismiss)
+		dismiss: wrap(inner.dismiss),
+		putImage: wrap(inner.putImage),
+		getImage: wrap(inner.getImage)
 	};
 	return { transport, ctl };
 }
@@ -718,6 +721,112 @@ describe('sync engine', () => {
 		expect(server.versionsOf('n45')).toEqual([]);
 		expect(await a.repo.unpushedVersions()).toEqual([]);
 		expect(await a.repo.versionsOf('n45')).toHaveLength(1);
+		expect(warn).toHaveBeenCalled();
+	});
+});
+
+describe('image sync', () => {
+	const bytesOf = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 13 + n) % 256);
+
+	/** Stores an image on `d` as a paste would, and a rich note on `d` that shows it. */
+	async function withImage(d: Device, bytes = bytesOf(100)) {
+		const id = crypto.randomUUID();
+		await d.repo.putImage({ id, hash: `h${id}`, bytes: bytes.slice().buffer, uploaded: false });
+		const n = d.app.createNote();
+		const doc = { type: 'doc', content: [{ type: 'image', attrs: { src: `img:${id}` } }] };
+		d.app.editContent(n.id, { type: 'rich', content: JSON.stringify(doc) });
+		return { id, note: n, bytes };
+	}
+
+	it('uploads before pushing and marks uploaded', async () => {
+		const inner = server.connect(TOKEN);
+		const calls: string[] = [];
+		const transport: Transport = {
+			...inner,
+			putImage: (id, body) => (calls.push('putImage'), inner.putImage(id, body)),
+			push: (items) => (calls.push('push'), inner.push(items))
+		};
+		const a = await device(transport);
+		const { id, bytes } = await withImage(a);
+		await sync(a);
+		expect(calls.slice(0, 2)).toEqual(['putImage', 'push']);
+		expect(await a.repo.unuploadedImages()).toEqual([]);
+		expect((await a.repo.getImage(id))?.uploaded).toBe(true);
+		const sealed = server.images.get(id)!;
+		expect(new Uint8Array(await openBytes(key, 'image', id, sealed.slice().buffer))).toEqual(bytes);
+		// uploaded once: the next run sends nothing
+		await sync(a);
+		expect(calls.filter((c) => c === 'putImage')).toHaveLength(1);
+	});
+
+	it('upload failure retries next run', async () => {
+		const inner = server.connect(TOKEN);
+		let failures = 1;
+		const transport: Transport = {
+			...inner,
+			async putImage(id, body) {
+				if (failures-- > 0) throw new Offline('Offline');
+				return inner.putImage(id, body);
+			}
+		};
+		const a = await device(transport);
+		const { id, note } = await withImage(a);
+		await sync(a);
+		expect((await a.repo.unuploadedImages()).map((i) => i.id)).toEqual([id]);
+		// the push went ahead all the same
+		expect(server.items.has(`note:${note.id}`)).toBe(true);
+		expect(a.app.sync.status).toBe('idle');
+		await sync(a);
+		expect(await a.repo.unuploadedImages()).toEqual([]);
+		expect(server.images.has(id)).toBe(true);
+	});
+
+	it('pull fetches missing images', async () => {
+		const a = await device();
+		const b = await device();
+		const { id, bytes } = await withImage(a);
+		await sync(a);
+		const arrived: string[] = [];
+		const off = onImageArrived((x) => arrived.push(x));
+		await sync(b);
+		off();
+		const got = await b.repo.getImage(id);
+		expect(new Uint8Array(got!.bytes)).toEqual(bytes);
+		expect(got!.uploaded).toBe(true);
+		expect(arrived).toEqual([id]);
+		expect(await b.repo.unuploadedImages()).toEqual([]);
+	});
+
+	it('an image not on the server yet is fetched on a later run', async () => {
+		const failing = flaky(server.connect(TOKEN));
+		const a = await device(failing.transport);
+		const b = await device();
+		const { id, bytes } = await withImage(a);
+		// A's upload fails but its push goes in: B sees the note before the image
+		const realPut = failing.transport.putImage;
+		failing.transport.putImage = async () => {
+			throw new Offline('Offline');
+		};
+		await sync(a, b);
+		expect(await b.repo.getImage(id)).toBeUndefined();
+		failing.transport.putImage = realPut;
+		await sync(a, b);
+		expect(new Uint8Array((await b.repo.getImage(id))!.bytes)).toEqual(bytes);
+	});
+
+	it('undecryptable image is skipped', async () => {
+		const a = await device();
+		const b = await device();
+		const bad = await withImage(a);
+		const good = await withImage(a, bytesOf(50));
+		await sync(a);
+		// sealed for another id: it does not open as this one
+		server.images.set(bad.id, await sealBytes(key, 'image', good.id, bytesOf(10).buffer));
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		await sync(b);
+		expect(b.app.sync.status).toBe('idle');
+		expect(await b.repo.getImage(bad.id)).toBeUndefined();
+		expect(new Uint8Array((await b.repo.getImage(good.id))!.bytes)).toEqual(good.bytes);
 		expect(warn).toHaveBeenCalled();
 	});
 });

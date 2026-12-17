@@ -9,5 +9,11 @@
       "database_id": "73bbcce0-b823-49c1-8e18-0397c4fe1da0",
       "migrations_dir": "migrations"
     }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "IMAGES",
+      "bucket_name": "notes-images"
+    }
   ]
 }

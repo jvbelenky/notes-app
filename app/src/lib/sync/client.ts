@@ -66,28 +66,43 @@ export interface Transport {
 	putVersions(vs: VersionBlob[]): Promise<void>;
 	versions(noteId: string): Promise<(VersionBlob & { dismissed: boolean })[]>;
 	dismiss(id: string): Promise<void>;
+	/** Stores an image's sealed bytes under its id; storing it again is harmless. */
+	putImage(id: string, body: Uint8Array): Promise<void>;
+	/** An image's sealed bytes, or null when the server has none. */
+	getImage(id: string): Promise<ArrayBuffer | null>;
 }
 
 export function httpTransport(baseUrl: string, token: string): Transport {
 	const base = baseUrl.replace(/\/+$/, '');
 
-	async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
+	/** Sends a request; a 404 is answered null when `missingOk`, any other failure throws. */
+	async function send(
+		method: 'GET' | 'POST' | 'PUT',
+		path: string,
+		type: string | null,
+		body: BodyInit | undefined,
+		missingOk = false
+	): Promise<Response | null> {
 		const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-		if (body !== undefined) headers['Content-Type'] = 'application/json';
+		if (type) headers['Content-Type'] = type;
 		let res: Response;
 		try {
-			res = await fetch(base + path, {
-				method,
-				headers,
-				body: body === undefined ? undefined : JSON.stringify(body)
-			});
+			res = await fetch(base + path, { method, headers, body });
 		} catch (cause) {
 			throw new Offline('Offline', { cause });
 		}
 		if (res.status === 401) throw new Refused();
+		if (missingOk && res.status === 404) return null;
 		if (!res.ok) throw new Offline(`HTTP ${res.status}`);
 		return res;
 	}
+
+	async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
+		const json = body === undefined ? undefined : JSON.stringify(body);
+		return (await send(method, path, json === undefined ? null : 'application/json', json))!;
+	}
+
+	const imagePath = (id: string) => `/v1/images/${encodeURIComponent(id)}`;
 
 	async function json<T>(res: Response): Promise<T> {
 		try {
@@ -117,6 +132,18 @@ export function httpTransport(baseUrl: string, token: string): Transport {
 		},
 		async dismiss(id) {
 			await call('POST', '/v1/versions/dismiss', { id });
+		},
+		async putImage(id, body) {
+			await send('PUT', imagePath(id), 'application/octet-stream', body as BodyInit);
+		},
+		async getImage(id) {
+			const res = await send('GET', imagePath(id), null, undefined, true);
+			if (!res) return null;
+			try {
+				return await res.arrayBuffer();
+			} catch (cause) {
+				throw new Offline('Bad response', { cause });
+			}
 		}
 	};
 }

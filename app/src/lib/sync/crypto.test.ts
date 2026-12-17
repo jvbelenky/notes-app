@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { deriveKeys, open, seal } from './crypto';
+import { deriveKeys, open, openBytes, seal, sealBytes } from './crypto';
 
 type Keys = Awaited<ReturnType<typeof deriveKeys>>;
 
@@ -50,5 +50,30 @@ describe('sync crypto', () => {
 		const blob = await seal(a1.key, 'note', 'a', 'v');
 		await expect(open(a1.key, 'note', 'b', blob)).rejects.toThrow();
 		await expect(open(a1.key, 'tag', 'a', blob)).rejects.toThrow();
+	});
+
+	describe('image bytes', () => {
+		const bytes = Uint8Array.from({ length: 300 }, (_, i) => (i * 7) % 256);
+
+		it('sealBytes/openBytes round trip', async () => {
+			const sealed = await sealBytes(a1.key, 'image', 'i1', bytes.buffer);
+			expect(sealed.length).toBe(12 + bytes.length + 16);
+			const back = await openBytes(a2.key, 'image', 'i1', sealed.slice().buffer);
+			expect(new Uint8Array(back)).toEqual(bytes);
+		});
+
+		it('wrong id fails to open', async () => {
+			const sealed = await sealBytes(a1.key, 'image', 'i1', bytes.buffer);
+			await expect(openBytes(a1.key, 'image', 'i2', sealed.slice().buffer)).rejects.toThrow();
+			await expect(openBytes(a1.key, 'note', 'i1', sealed.slice().buffer)).rejects.toThrow();
+			await expect(openBytes(b.key, 'image', 'i1', sealed.slice().buffer)).rejects.toThrow();
+		});
+
+		it('fresh nonce', async () => {
+			const x = await sealBytes(a1.key, 'image', 'i1', bytes.buffer);
+			const y = await sealBytes(a1.key, 'image', 'i1', bytes.buffer);
+			expect(x.slice(0, 12)).not.toEqual(y.slice(0, 12));
+			expect(x).not.toEqual(y);
+		});
 	});
 });
