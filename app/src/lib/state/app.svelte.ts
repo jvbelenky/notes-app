@@ -465,6 +465,63 @@ export class AppState {
 		this.organise(text, () => this.patch(id, patch));
 	}
 
+	// ── several notes at once: each call is one step of history ──
+
+	/** Archives the live notes among `ids`, or restores the archived ones. */
+	answerMany(ids: string[], a: 'letGo' | 'restore'): void {
+		const from = a === 'letGo' ? 'live' : 'archived';
+		const notes = this.many(ids).filter((n) => life.placeOf(n) === from);
+		if (notes.length === 0) return;
+		const now = this.now();
+		this.organise(a === 'letGo' ? 'Archived' : 'Restored', () => {
+			for (const n of notes)
+				this.patch(n.id, a === 'letGo' ? life.answerLetGo(n) : life.restore(n, now));
+		});
+	}
+
+	/** Adds the tag to every note, or takes it off all when each already carries it itself. */
+	tagMany(ids: string[], tagId: string): void {
+		const notes = this.many(ids);
+		if (notes.length === 0 || !this.tags.some((t) => t.id === tagId)) return;
+		const off = notes.every((n) => n.tags.includes(tagId));
+		this.organise(off ? 'Untagged' : 'Tagged', () => {
+			for (const n of notes) {
+				if (off) this.patch(n.id, { tags: n.tags.filter((t) => t !== tagId) });
+				else if (!n.tags.includes(tagId)) this.patch(n.id, { tags: [...n.tags, tagId] });
+			}
+		});
+	}
+
+	/** Takes every tag off the notes, back to the Stream. */
+	untagMany(ids: string[]): void {
+		const notes = this.many(ids).filter((n) => n.tags.length > 0);
+		if (notes.length === 0) return;
+		this.organise('Moved to Stream', () => {
+			for (const n of notes) this.patch(n.id, { tags: [] });
+		});
+	}
+
+	/** Puts the notes between two neighbours, spread evenly, keeping their order among themselves. */
+	reorderMany(ids: string[], above: string | null, below: string | null): void {
+		const notes = this.many(ids).sort((a, b) => b.order - a.order);
+		if (notes.length === 0) return;
+		const at = (x: string | null) => (x === null ? null : (this.note(x)?.order ?? null));
+		const hi = at(above);
+		const lo = at(below);
+		const k = notes.length;
+		const orders: number[] = new Array(k);
+		if (hi !== null && lo !== null) {
+			for (let i = 0; i < k; i++) orders[i] = hi + ((lo - hi) * (i + 1)) / (k + 1);
+		} else if (hi !== null) {
+			let prev = hi;
+			for (let i = 0; i < k; i++) prev = orders[i] = orderBetween(prev, null);
+		} else {
+			let next = lo;
+			for (let i = k - 1; i >= 0; i--) next = orders[i] = orderBetween(null, next);
+		}
+		this.organise('Moved', () => notes.forEach((n, i) => this.patch(n.id, { order: orders[i] })));
+	}
+
 	snoozeUntil(id: string, at: number): void {
 		const n = this.note(id);
 		if (!n) return;
@@ -667,6 +724,11 @@ export class AppState {
 
 	private note(id: string): Note | undefined {
 		return this.notes.find((n) => n.id === id);
+	}
+
+	/** The notes with these ids, each once, in the order given. */
+	private many(ids: string[]): Note[] {
+		return [...new Set(ids)].flatMap((id) => this.note(id) ?? []);
 	}
 
 	private snap(): Snapshot {

@@ -1,9 +1,15 @@
 import { pushKeyLayer } from '../keys';
 
-/** Positions a menu under its button and closes it on Esc, outside press, or Ctrl+N. */
+/**
+ * Positions a menu under its button (over it, when there is no room below) and closes it on
+ * Esc, outside press, or Ctrl+N.
+ */
 export function popover(menu: HTMLElement, anchor: HTMLElement, onclose: () => void): () => void {
 	const r = anchor.getBoundingClientRect();
-	menu.style.top = r.bottom + 6 + 'px';
+	const below =
+		r.bottom + 6 + menu.offsetHeight <= innerHeight - 8 || r.top < innerHeight - r.bottom;
+	if (!below) menu.style.maxHeight = r.top - 14 + 'px';
+	menu.style.top = (below ? r.bottom + 6 : r.top - 6 - menu.offsetHeight) + 'px';
 	menu.style.left =
 		Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + 'px';
 	const off = pushKeyLayer((e) => {

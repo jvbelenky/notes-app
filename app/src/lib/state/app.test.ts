@@ -734,3 +734,100 @@ describe('conversion', () => {
 		expect(app.undoConversion(n.id)).toBe(false);
 	});
 });
+
+describe('several notes at once', () => {
+	async function three() {
+		const app = await setup();
+		const ids: string[] = [];
+		for (const c of ['a', 'b', 'c']) {
+			const n = app.createNote();
+			app.editContent(n.id, { content: c });
+			ids.push(n.id);
+		}
+		return { app, ids };
+	}
+	const byId = (app: AppState, id: string) => app.notes.find((n) => n.id === id)!;
+
+	it('answerMany archives all, one undo restores all', async () => {
+		const { app, ids } = await three();
+		app.answerMany(ids, 'letGo');
+		expect(ids.every((id) => byId(app, id).archived)).toBe(true);
+		expect(app.toast?.text).toBe('Archived');
+		app.toast!.undo!();
+		expect(ids.every((id) => !byId(app, id).archived)).toBe(true);
+		expect(app.canUndo).toBe(false);
+		app.answerMany(ids, 'letGo');
+		app.answerMany(ids, 'restore');
+		expect(app.toast?.text).toBe('Restored');
+		expect(ids.every((id) => !byId(app, id).archived)).toBe(true);
+	});
+
+	it('tagMany adds then removes', async () => {
+		const { app, ids } = await three();
+		const x = app.addTag({ name: 'x' });
+		app.toggleTag(ids[0], x.id);
+		app.tagMany(ids, x.id);
+		expect(ids.map((id) => byId(app, id).tags)).toEqual([[x.id], [x.id], [x.id]]);
+		expect(app.toast?.text).toBe('Tagged');
+		app.tagMany(ids, x.id);
+		expect(ids.map((id) => byId(app, id).tags)).toEqual([[], [], []]);
+		expect(app.toast?.text).toBe('Untagged');
+		app.undo();
+		expect(ids.map((id) => byId(app, id).tags)).toEqual([[x.id], [x.id], [x.id]]);
+		app.undo();
+		expect(byId(app, ids[0]).tags).toEqual([x.id]);
+		expect(byId(app, ids[1]).tags).toEqual([]);
+	});
+
+	it('tagMany on a parent counts only notes carrying it', async () => {
+		const { app, ids } = await three();
+		const a = app.addTag({ name: 'a' });
+		const b = app.addTag({ name: 'b', parent: a.id });
+		for (const id of ids) app.toggleTag(id, b.id);
+		app.tagMany(ids, a.id);
+		expect(ids.map((id) => byId(app, id).tags)).toEqual([
+			[b.id, a.id],
+			[b.id, a.id],
+			[b.id, a.id]
+		]);
+		expect(app.toast?.text).toBe('Tagged');
+	});
+
+	it('untagMany moves all to the Stream in one step', async () => {
+		const { app, ids } = await three();
+		const x = app.addTag({ name: 'x' });
+		app.tagMany(ids, x.id);
+		app.untagMany(ids);
+		expect(ids.every((id) => byId(app, id).tags.length === 0)).toBe(true);
+		expect(app.toast?.text).toBe('Moved to Stream');
+		app.undo();
+		expect(ids.every((id) => byId(app, id).tags[0] === x.id)).toBe(true);
+	});
+
+	it('reorderMany keeps relative order between neighbours', async () => {
+		const { app, ids } = await three();
+		const d = app.createNote();
+		app.editContent(d.id, { content: 'd' });
+		const e = app.createNote();
+		app.editContent(e.id, { content: 'e' });
+		const [a, b, c] = ids;
+		const set = (id: string, o: number) => (byId(app, id).order = o);
+		set(a, 50);
+		set(d.id, 40);
+		set(b, 30);
+		set(e.id, 20);
+		set(c, 10);
+		// a and c go between d and b; a stays above c
+		app.reorderMany([c, a], d.id, b);
+		expect(byId(app, a).order).toBeCloseTo(40 - 10 / 3);
+		expect(byId(app, c).order).toBeCloseTo(40 - 20 / 3);
+		expect(app.toast?.text).toBe('Moved');
+		app.undo();
+		expect([byId(app, a).order, byId(app, c).order]).toEqual([50, 10]);
+		// to the top, and to the bottom
+		app.reorderMany([c, a], null, d.id);
+		expect([byId(app, a).order, byId(app, c).order]).toEqual([42, 41]);
+		app.reorderMany([c, a], e.id, null);
+		expect([byId(app, a).order, byId(app, c).order]).toEqual([19, 18]);
+	});
+});

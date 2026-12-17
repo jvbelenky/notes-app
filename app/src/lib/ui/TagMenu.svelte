@@ -9,14 +9,26 @@
 	import { placeOf } from '../model/lifecycle';
 	import type { Note, Tag } from '../model/types';
 
-	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } =
-		$props();
+	/** One note's tags, or (`many`) the tags of several selected notes at once. */
+	let {
+		note,
+		many,
+		anchor,
+		onclose
+	}: { note?: Note; many?: string[]; anchor: HTMLElement; onclose: () => void } = $props();
 
 	let menu: HTMLElement;
 	let name = $state('');
 	let picked = $state<string | null>(null);
 	const color = $derived(picked ?? nextColor(app.tags));
-	const place = $derived(placeOf(note));
+	const place = $derived(note && placeOf(note));
+	const notes = $derived(many ? app.notes.filter((n) => many.includes(n.id)) : note ? [note] : []);
+	/** Every note carries the tag itself. */
+	const carry = (id: string) => notes.length > 0 && notes.every((n) => n.tags.includes(id));
+	const untagged = $derived(notes.every((n) => n.tags.length === 0));
+	const toggle = (id: string) =>
+		many ? app.tagMany(many, id) : note && app.toggleTag(note.id, id);
+	const toStream = () => (many ? app.untagMany(many) : note && app.setTags(note.id, []));
 	const hex = $derived(color.startsWith('#') ? color : '#8a90a0');
 
 	// the tag under the mouse, else the one with keyboard focus: new tags go inside it
@@ -32,20 +44,20 @@
 		const t =
 			app.tags.find((x) => x.name.toLowerCase() === v.toLowerCase()) ??
 			app.addTag({ name: v, color, parent: hot });
-		if (!note.tags.includes(t.id)) app.toggleTag(note.id, t.id);
+		if (!carry(t.id)) toggle(t.id);
 		name = '';
 		picked = null;
 		focus = null;
 	}
 
-	function leave(a: 'letGo' | 'restore' | 'untrash') {
+	function leave(n: Note, a: 'letGo' | 'restore' | 'untrash') {
 		onclose();
-		leaveCurrent(app, note.id, () => app.answer(note.id, a));
+		leaveCurrent(app, n.id, () => app.answer(n.id, a));
 	}
 </script>
 
 {#snippet opt(t: Tag, lvl: number)}
-	{@const on = note.tags.includes(t.id)}
+	{@const on = carry(t.id)}
 	<button
 		class="opt"
 		role="menuitemcheckbox"
@@ -54,7 +66,7 @@
 		onmouseenter={() => (hover = t.id)}
 		onmouseleave={() => (hover = null)}
 		onfocus={() => (focus = t.id)}
-		onclick={() => app.toggleTag(note.id, t.id)}
+		onclick={() => toggle(t.id)}
 	>
 		<span class="check">{on ? '✓' : ''}</span>
 		<TagPill tag={t} />
@@ -70,13 +82,8 @@
 		if (!menu.contains(e.relatedTarget as Node | null)) focus = null;
 	}}
 >
-	<button
-		class="opt"
-		role="menuitemradio"
-		aria-checked={note.tags.length === 0}
-		onclick={() => app.setTags(note.id, [])}
-	>
-		<span class="check">{note.tags.length === 0 ? '✓' : ''}</span>
+	<button class="opt" role="menuitemradio" aria-checked={untagged} onclick={toStream}>
+		<span class="check">{untagged ? '✓' : ''}</span>
 		<span class="tag">Stream</span>
 	</button>
 	<div class="sep"></div>
@@ -126,16 +133,18 @@
 	>
 		<span class="check">{@html ICON.shapes}</span>Edit tags
 	</button>
-	{#if place === 'live'}
-		<button class="opt" role="menuitem" onclick={() => leave('letGo')}>
+	{#if !note}
+		<!-- the select bar has its own Archive -->
+	{:else if place === 'live'}
+		<button class="opt" role="menuitem" onclick={() => leave(note, 'letGo')}>
 			<span class="check">{@html ICON.archive}</span>Move to Archive
 		</button>
 	{:else if place === 'archived'}
-		<button class="opt" role="menuitem" onclick={() => leave('restore')}>
+		<button class="opt" role="menuitem" onclick={() => leave(note, 'restore')}>
 			<span class="check">{@html ICON.restore}</span>Restore from Archive
 		</button>
 	{:else}
-		<button class="opt" role="menuitem" onclick={() => leave('untrash')}>
+		<button class="opt" role="menuitem" onclick={() => leave(note, 'untrash')}>
 			<span class="check">{@html ICON.restore}</span>Back to the Archive
 		</button>
 	{/if}

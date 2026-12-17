@@ -1,11 +1,14 @@
 // The drop rules for dragging in the list, shared by the mouse (HTML drag and drop)
 // and a finger (long-press). Notes: reorder within a blob, file into a project or Stream,
 // drop on Archive, or carry into the Tag zone. Projects: reorder among siblings, or file
-// a project into any other (never into itself or what it holds).
+// a project into any other (never into itself or what it holds). A selected note carries
+// every selected note with it; an unselected one goes alone.
 import { app } from '../state/app.svelte';
 import { canFile, childrenOf, parentOf } from '../model/tree';
 import { placeOf } from '../model/lifecycle';
-import { isPhone, toggleArchive } from '../ui/noteActions';
+import type { Note } from '../model/types';
+import { isPhone, leaveCurrent, toggleArchive } from '../ui/noteActions';
+import { noteSelection } from '../ui/selection.svelte';
 
 /** Where the Tag zone sits: over the list on desktop, or (null) at the top of the screen. */
 export type ZonePlace = { left: number; width: number } | null;
@@ -134,6 +137,37 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 	function dropNote(id: string, tgt: HTMLElement, mode: string) {
 		const n = app.notes.find((x) => x.id === id);
 		if (!n) return;
+		const group = noteSelection.has(id) && noteSelection.ids.size > 1;
+		if (!group) return dropOne(n, tgt, mode);
+		const ids = [...noteSelection.ids];
+		if (mode === 'drop-target') {
+			const a = placeOf(n) === 'archived' ? 'restore' : 'letGo';
+			const cur = app.ui.currentId;
+			if (cur && ids.includes(cur)) leaveCurrent(app, cur, () => app.answerMany(ids, a));
+			else app.answerMany(ids, a);
+			return noteSelection.clear();
+		}
+		if (mode === 'drop-into') {
+			const tid = tgt.dataset.tag;
+			if (!tid) return app.untagMany(ids);
+			// a drop only adds: tagMany takes the tag off when every note already carries it
+			if (!ids.every((x) => app.notes.find((m) => m.id === x)?.tags.includes(tid)))
+				app.tagMany(ids, tid);
+			return expand(tid);
+		}
+		// reordering moves the selected rows in this blob; the rest stay where they are
+		const rows = [
+			...tgt.parentElement!.querySelectorAll<HTMLElement>(':scope > .item[data-id]')
+		].map((x) => x.dataset.id!);
+		const moved = rows.filter((x) => noteSelection.has(x));
+		const sibs = rows.filter((x) => !noteSelection.has(x));
+		if (moved.includes(tgt.dataset.id!)) return;
+		const i = sibs.indexOf(tgt.dataset.id!) + (mode === 'drop-before' ? 0 : 1);
+		app.reorderMany(moved, sibs[i - 1] ?? null, sibs[i] ?? null);
+	}
+
+	function dropOne(n: Note, tgt: HTMLElement, mode: string) {
+		const id = n.id;
 		if (mode === 'drop-target') return toggleArchive(app, id);
 		if (mode === 'drop-into') {
 			const tid = tgt.dataset.tag;

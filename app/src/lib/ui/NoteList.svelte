@@ -5,6 +5,10 @@
 	import NowBox from './NowBox.svelte';
 	import ProjectBlob from './ProjectBlob.svelte';
 	import TagZone from './TagZone.svelte';
+	import SelectBar from './SelectBar.svelte';
+	import { noteSelection } from './selection.svelte';
+	import { pushKeyLayer } from '../keys';
+	import { untrack } from 'svelte';
 	import { installListDrag, type ZonePlace } from '../gestures/pointer';
 	import { byEdited, listNotes, search } from '../model/search';
 	import { isDue } from '../model/lifecycle';
@@ -121,6 +125,30 @@
 					: 'No notes'
 	);
 
+	// a new view or filter starts with nothing selected: what was picked is no longer listed
+	$effect(() => {
+		void [view, app.ui.listView, query.trim(), tagFilter];
+		untrack(() => {
+			noteSelection.clear();
+			noteSelection.mode = false;
+		});
+	});
+	const selecting = $derived(noteSelection.mode || noteSelection.ids.size > 0);
+	$effect(() => {
+		if (!selecting) return;
+		return pushKeyLayer((e) => {
+			const t = e.target as HTMLElement | null;
+			if (
+				e.key !== 'Escape' ||
+				t?.closest?.('input, textarea, select, [contenteditable], [data-editor]')
+			)
+				return false;
+			noteSelection.clear();
+			noteSelection.mode = false;
+			return true;
+		});
+	});
+
 	const onrename = (id: string) => (renamingId = id);
 	function onrenamed(id: string, title: string | null) {
 		renamingId = null;
@@ -207,6 +235,14 @@
 				}}
 				bind:this={searchEl}
 			/>
+			<button
+				class="tool pick"
+				aria-pressed={noteSelection.mode}
+				onclick={() => {
+					noteSelection.mode = !noteSelection.mode;
+					if (!noteSelection.mode) noteSelection.clear();
+				}}>{noteSelection.mode ? 'Done' : 'Select'}</button
+			>
 			{@render hide()}
 		</div>
 		<div class="row">
@@ -331,6 +367,9 @@
 </div>
 {#if zone !== false}
 	<TagZone place={zone} hot={zoneHot} />
+{/if}
+{#if noteSelection.ids.size > 0 && !trash}
+	<SelectBar {archive} />
 {/if}
 
 <style>
@@ -540,9 +579,21 @@
 		padding: 3px 9px;
 		font-size: 12px;
 	}
+	.pick {
+		display: none;
+	}
 	@media (max-width: 700px) {
 		.ctl {
 			padding-top: 0;
+		}
+		.pick {
+			display: inline-flex;
+			padding: 5px 10px;
+			font-size: 13px;
+		}
+		.pick[aria-pressed='true'] {
+			background: var(--accent);
+			color: var(--accent-fg);
 		}
 		.trash-head {
 			padding-top: 4px;

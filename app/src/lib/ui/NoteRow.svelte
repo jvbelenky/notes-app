@@ -9,6 +9,7 @@
 	import { snippet } from '../model/search';
 
 	import { mouseDraggable } from '../gestures/pointer';
+	import { noteSelection } from './selection.svelte';
 	import type { Note } from '../model/types';
 
 	let {
@@ -58,28 +59,58 @@
 		onrenamed(save ? el.value.trim() : null);
 	}
 
+	const selected = $derived(noteSelection.has(note.id));
+
+	/** The list's rows as shown, top to bottom, each note once. */
+	const shownOrder = (el: HTMLElement) => [
+		...new Set(
+			[...(el.closest('.list') ?? el).querySelectorAll<HTMLElement>('.item[data-id]')].map(
+				(x) => x.dataset.id!
+			)
+		)
+	];
+
+	function click(e: MouseEvent) {
+		if (renaming) return;
+		const pick = place !== 'trashed';
+		if (pick && (e.ctrlKey || e.metaKey)) noteSelection.toggle(note.id);
+		else if (pick && e.shiftKey)
+			noteSelection.range(shownOrder(e.currentTarget as HTMLElement), note.id);
+		else if (pick && noteSelection.mode) noteSelection.toggle(note.id);
+		else open();
+	}
+	function open() {
+		noteSelection.clear();
+		openNote(app, note.id);
+	}
+
 	const stop = (f: () => void) => (e: Event) => {
 		e.stopPropagation();
 		f();
 	};
 </script>
 
+<!-- aria-selected marks a picked row; the row stays a button, which opens the note -->
+<!-- svelte-ignore a11y_role_supports_aria_props -->
 <div
 	class="item"
 	class:tinted={!!first}
 	class:in-blob={inBlob}
 	class:now-row={now}
 	class:arch-hit={hit}
+	class:selected
 	role="button"
 	tabindex="0"
 	data-id={note.id}
 	data-now={now ? '' : null}
 	draggable={!renaming && place !== 'trashed' && mouseDraggable()}
 	aria-current={note.id === app.ui.currentId}
+	aria-selected={selected}
 	style:--c={first ? shownColor(app.tags, first.id) : null}
 	style:--edge="{stripes.length * 4}px"
-	onclick={() => !renaming && openNote(app, note.id)}
-	onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && openNote(app, note.id)}
+	onclick={click}
+	onmousedown={(e) => e.shiftKey && e.preventDefault()}
+	onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && open()}
 	ondblclick={(e) => !(e.target as HTMLElement).closest('input, .acts, .nacts') && onrename()}
 >
 	{#if stripes.length}
@@ -272,6 +303,12 @@
 	.item.tinted[aria-current='true'],
 	.in-blob[aria-current='true'] {
 		background: color-mix(in srgb, var(--c) 30%, transparent);
+	}
+	.item.selected,
+	.item.selected:hover,
+	.item.selected[aria-current='true'] {
+		background: color-mix(in srgb, var(--accent) 20%, transparent);
+		box-shadow: inset 0 0 0 1.5px var(--accent);
 	}
 	.s {
 		display: flex;
