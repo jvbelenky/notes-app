@@ -101,7 +101,10 @@
 					},
 					onImageText: (imageId, action) =>
 						void readImages(app, [imageId], (text) =>
-							action === 'copy' ? copyText(app, text) : handle?.insertBelowImage(imageId, text)
+							// the note was left while reading: the text is not lost
+							action === 'copy' || !handle
+								? copyText(app, text)
+								: handle.insertBelowImage(imageId, text)
 						),
 					undoPast: () => {
 						// the plain note comes back with the caret on this block's line

@@ -130,14 +130,15 @@ export const FootnoteRef = Node.create({
 			insertFootnote:
 				() =>
 				({ state, tr, dispatch }) => {
-					const { $from } = state.selection;
-					for (let d = $from.depth; d > 0; d--)
-						if ($from.node(d).type.name === 'footnotes') return false;
+					// after the selection, which stays
+					const { $to } = state.selection;
+					for (let d = $to.depth; d > 0; d--)
+						if ($to.node(d).type.name === 'footnotes') return false;
 					const type = state.schema.nodes.footnoteRef;
-					if (!$from.parent.canReplaceWith($from.index(), $from.index(), type)) return false;
+					if (!$to.parent.canReplaceWith($to.index(), $to.index(), type)) return false;
 					if (!dispatch) return true;
 					const id = crypto.randomUUID();
-					tr.replaceSelectionWith(type.create({ id }));
+					tr.insert($to.pos, type.create({ id }));
 					rebuild(tr);
 					const at = entryEnd(tr.doc, id);
 					if (at !== null) tr.setSelection(TextSelection.create(tr.doc, at));

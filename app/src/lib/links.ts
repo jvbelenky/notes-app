@@ -12,6 +12,13 @@ export function safeUrl(s: string): string | null {
 	}
 }
 
+/** What a link typed in is stored as: a web address without a scheme gets https, a mail address mailto. */
+export function linkHref(s: string): string {
+	const href = s.trim();
+	if (!href || /^[a-z][a-z0-9+-]*:/i.test(href)) return href;
+	return /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(href) ? `mailto:${href}` : `https://${href}`;
+}
+
 const URL_RUN = /https?:\/\/\S+/g;
 const TRAILING = /[.,;:!?)\]}'"]+$/;
 

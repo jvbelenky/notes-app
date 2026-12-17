@@ -14,7 +14,7 @@
 	import { byEdited, listNotes, search } from '../model/search';
 	import { isDue } from '../model/lifecycle';
 
-	import { childrenOf, walk, within } from '../model/tree';
+	import { ancestors, childrenOf, walk, within } from '../model/tree';
 	import TagPill from './TagPill.svelte';
 	import type { Note, Tag } from '../model/types';
 
@@ -135,8 +135,18 @@
 		});
 	});
 	// a note that leaves the list (archived, untagged out of the filter, gone by sync) leaves the selection
+	// and so does one in a project closed over it
+	const inOpenBlob = (n: Note): boolean => {
+		const open = app.ui.expanded;
+		const tags = n.tags.filter((id) => app.tags.some((t) => t.id === id));
+		if (!tags.length) return open.includes(STREAM.id);
+		return tags.some(
+			(id) => open.includes(id) && ancestors(app.tags, id).every((t) => open.includes(t.id))
+		);
+	};
 	$effect(() => {
-		const listed = new Set([...shown, ...nowNotes, ...archiveHits].map((n) => n.id));
+		const rows = flat ? shown : shown.filter(inOpenBlob);
+		const listed = new Set([...rows, ...nowNotes, ...archiveHits].map((n) => n.id));
 		untrack(() => noteSelection.keep(listed));
 	});
 	// select mode is the phone's: the desktop has no Done to leave it by

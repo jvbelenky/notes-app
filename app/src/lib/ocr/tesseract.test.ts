@@ -85,4 +85,38 @@ describe('tesseract', () => {
 		expect(await read(bytes)).toBe('hi');
 		expect(createWorker).toHaveBeenCalledTimes(2);
 	});
+
+	it('a JPEG is read upright, as its EXIF turns it; anything else as it is', async () => {
+		createWorker.mockResolvedValue({ recognize, terminate });
+		const png = new Blob(['upright']);
+		const close = vi.fn();
+		const bitmap = vi.fn(async () => ({ width: 3, height: 2, close }));
+		const drawImage = vi.fn();
+		vi.stubGlobal('createImageBitmap', bitmap);
+		vi.stubGlobal(
+			'OffscreenCanvas',
+			class {
+				constructor(
+					public width: number,
+					public height: number
+				) {}
+				getContext = () => ({ drawImage });
+				convertToBlob = async () => png;
+			}
+		);
+		try {
+			const { recognize: read } = await import('./tesseract');
+			const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0]).buffer;
+			expect(await read(jpeg)).toBe('hi');
+			expect(bitmap).toHaveBeenCalledWith(expect.any(Blob), { imageOrientation: 'from-image' });
+			expect(recognize).toHaveBeenLastCalledWith(png);
+			expect(close).toHaveBeenCalled();
+			bitmap.mockClear();
+			await read(bytes);
+			expect(bitmap).not.toHaveBeenCalled();
+			expect(recognize).not.toHaveBeenLastCalledWith(png);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });

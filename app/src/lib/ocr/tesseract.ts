@@ -38,11 +38,35 @@ function ready(): Promise<Worker> {
 	return w;
 }
 
+/**
+ * The image to read: a JPEG drawn upright as its EXIF turns it (Tesseract ignores EXIF, and a
+ * photo is kept byte for byte), as PNG; anything else as it is.
+ */
+async function upright(bytes: ArrayBuffer): Promise<Blob> {
+	const blob = new Blob([bytes]);
+	const head = new Uint8Array(bytes, 0, Math.min(3, bytes.byteLength));
+	if (head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) return blob;
+	if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') return blob;
+	try {
+		const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+		try {
+			const c = new OffscreenCanvas(bitmap.width, bitmap.height);
+			c.getContext('2d')?.drawImage(bitmap, 0, 0);
+			return await c.convertToBlob({ type: 'image/png' });
+		} finally {
+			bitmap.close();
+		}
+	} catch {
+		return blob;
+	}
+}
+
 export async function recognize(bytes: ArrayBuffer): Promise<string> {
 	const using = ready();
 	const w = await using;
 	try {
-		const { data } = await within(w.recognize(new Blob([bytes])), READ_MS, 'OCR took too long');
+		const image = await upright(bytes);
+		const { data } = await within(w.recognize(image), READ_MS, 'OCR took too long');
 		return data.text;
 	} catch (e) {
 		// a worker that failed or hung may be wedged: the next read starts a fresh one

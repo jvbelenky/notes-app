@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openUrl, safeUrl, urlAt } from './links';
+import { linkHref, openUrl, safeUrl, urlAt } from './links';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({
 	openUrl: () => Promise.reject(new Error('no browser'))
@@ -36,5 +36,18 @@ describe('openUrl', () => {
 	it('never rejects, even when the desktop opener fails', async () => {
 		vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
 		await expect(openUrl('https://a.b/c')).resolves.toBeUndefined();
+	});
+});
+
+describe('linkHref', () => {
+	it('a web address without a scheme becomes https, a mail address mailto', () => {
+		expect(linkHref('example.com')).toBe('https://example.com');
+		expect(linkHref(' example.com/a?b ')).toBe('https://example.com/a?b');
+		expect(linkHref('a@b.c')).toBe('mailto:a@b.c');
+		expect(linkHref('http://x.y')).toBe('http://x.y');
+		expect(linkHref('mailto:a@b.c')).toBe('mailto:a@b.c');
+		expect(linkHref('javascript:alert(1)')).toBe('javascript:alert(1)');
+		expect(linkHref('  ')).toBe('');
+		expect(safeUrl(linkHref('example.com'))).toBe('https://example.com/');
 	});
 });

@@ -55,8 +55,9 @@ const browserIO: ImageIO = {
 		const bitmap = await createImageBitmap(file, {
 			resizeWidth: w,
 			resizeHeight: h,
-			resizeQuality: 'high'
-		}).catch(() => createImageBitmap(file));
+			resizeQuality: 'high',
+			imageOrientation: 'from-image'
+		}).catch(() => createImageBitmap(file, { imageOrientation: 'from-image' }));
 		try {
 			if (typeof OffscreenCanvas === 'function') {
 				const c = new OffscreenCanvas(w, h);

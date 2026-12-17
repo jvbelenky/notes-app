@@ -107,6 +107,13 @@ test.describe('rich notes', () => {
 		await expect(editor(page).locator('h2')).toHaveText('start');
 		await button(page, 'Redo').click();
 		await expect(link).toHaveText('start');
+
+		// typed without a scheme: a web address
+		await page.keyboard.press('Control+a');
+		await page.keyboard.press('Control+k');
+		await field.fill('example.com');
+		await field.press('Enter');
+		await expect(editor(page).locator('a[href="https://example.com"]')).toHaveText('start');
 	});
 
 	test('whiteboard opens read-only', async ({ page }) => {

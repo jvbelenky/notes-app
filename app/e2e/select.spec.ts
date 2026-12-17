@@ -241,6 +241,20 @@ test.describe('only what is shown stays selected, desktop', () => {
 		expect(await selected(page)).toEqual([]);
 	});
 
+	test('closing a project lets go of the picks inside it', async ({ page }) => {
+		await seed(page, [note('a', { tags: ['work'] }), note('b')], [tag('work')]);
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		await stream(page).click();
+		await header(page, 'work').click();
+		await pick(page, 'a', 'b');
+		expect(await selected(page)).toEqual(['a', 'b']);
+		await header(page, 'work').click();
+		await expect(row(page, 'a')).toHaveCount(0);
+		await header(page, 'work').click();
+		await expect(row(page, 'a')).toHaveCount(1);
+		expect(await selected(page)).toEqual(['b']);
+	});
+
 	test('a picked row archived by its own button is no longer picked', async ({ page }) => {
 		await seed(page, five());
 		await pick(page, 'a', 'b');

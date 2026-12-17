@@ -111,6 +111,27 @@ test.describe('ocr', () => {
 		await expect(img).toHaveCount(1);
 	});
 
+	test('Insert below after leaving the note copies the text instead', async ({ page }, info) => {
+		test.skip(info.project.name !== 'desktop');
+		await seed(page, [note('r'), note('o', { order: 2, content: doc(para('other')) })]);
+		await open(page, 'r');
+		await rich(page).click();
+		await pastePng(page, 200);
+		await page.evaluate(() => {
+			(window as any).__ocrStub = () =>
+				new Promise<string>((r) => ((window as any).__ocrDone = () => r('late text')));
+		});
+		await textAction(page, rich(page).locator('img'), false);
+		await button(page, 'Insert below').click();
+		await expect(status(page)).toHaveText('Reading…');
+		await page.waitForFunction(() => '__ocrDone' in window);
+		await page.locator('[data-rail] [data-id="o"]').click();
+		await expect(rich(page)).toContainText('other');
+		await page.evaluate(() => (window as any).__ocrDone());
+		await expect(status(page)).toHaveText('Copied');
+		expect(await clipboard(page)).toBe('late text');
+	});
+
 	test('⋯ copies the text of every image', async ({ page }, info) => {
 		test.skip(info.project.name !== 'desktop');
 		await seed(page, [note('r')]);

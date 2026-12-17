@@ -64,6 +64,15 @@ test.describe('cleanups', () => {
 		await expect(plain(page)).toHaveValue('b\na\nb');
 	});
 
+	test('plain: a cleanup never turns the note rich', async ({ page }) => {
+		await seed(page, [note('n', { content: '#` `x' })]);
+		await row(page, 'n').click();
+		await selectPlain(page, 1, 4);
+		await cleanUp(page, 'Strip formatting');
+		await expect(plain(page)).toHaveValue('# x');
+		await expect(rich(page)).toHaveCount(0);
+	});
+
 	test('plain: lowercase acts on the selection only', async ({ page }) => {
 		await seed(page, [note('n', { content: 'x y\nHELLO' })]);
 		await row(page, 'n').click();

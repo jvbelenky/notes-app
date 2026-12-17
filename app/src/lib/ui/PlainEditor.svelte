@@ -125,7 +125,7 @@
 		schedule();
 	}
 
-	/** A replace, as one undo step. */
+	/** A replace or a cleanup, as one undo step. */
 	function replace(el: HTMLTextAreaElement, e: Edit) {
 		replacing = true;
 		try {
@@ -154,7 +154,8 @@
 				const to = all ? el.value.length : el.selectionEnd;
 				const text = el.value.slice(from, to);
 				const insert = fn(text);
-				if (insert !== text) apply(el, { from, to, insert });
+				// a cleanup is not typing either
+				if (insert !== text) replace(el, { from, to, insert });
 				else el.focus();
 			},
 			find: (q, o, onCount, sel = true) => {

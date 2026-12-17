@@ -4,6 +4,7 @@
 	import { ICON } from './icons';
 	import { app } from '../state/app.svelte';
 	import LinkPop from './LinkPop.svelte';
+	import { linkHref } from '../links';
 
 	let {
 		editor,
@@ -123,11 +124,15 @@
 
 	function applyLink(url: string) {
 		linking = false;
-		const href = url.trim();
+		const href = linkHref(url);
 		if (!href) chain().extendMarkRange('link').unsetLink().run();
 		else if (editor.state.selection.empty && !editor.isActive('link'))
 			chain()
-				.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] })
+				.insertContent({
+					type: 'text',
+					text: url.trim(),
+					marks: [{ type: 'link', attrs: { href } }]
+				})
 				.run();
 		else chain().extendMarkRange('link').setLink({ href }).run();
 	}

@@ -101,6 +101,17 @@ test.describe('footnotes', () => {
 		await expect(items(page)).toHaveText(['note Z', 'note A', 'note B']);
 	});
 
+	test('a footnote goes after the selection, which stays', async ({ page }) => {
+		await open(page, doc(p(t('keep this'))));
+		await editor(page).click();
+		await page.keyboard.press('End');
+		await page.keyboard.press('Shift+Home');
+		await insert(page);
+		await page.keyboard.type('note A');
+		await expect(editor(page).locator('> p').first()).toHaveText('keep this1');
+		await expect(items(page)).toHaveText(['note A']);
+	});
+
 	test('deleting a marker removes its entry', async ({ page }) => {
 		await open(
 			page,
