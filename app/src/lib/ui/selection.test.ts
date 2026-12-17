@@ -40,4 +40,18 @@ describe('Selection', () => {
 		expect(s.anchor).toBe(null);
 		expect(s.mode).toBe(true);
 	});
+
+	it('keep drops what is no longer listed, and the anchor with it', () => {
+		const s = new Selection();
+		s.toggle('a');
+		s.toggle('b');
+		s.keep(new Set(['a', 'c']));
+		expect([...s.ids]).toEqual(['a']);
+		expect(s.anchor).toBe(null);
+		s.toggle('c');
+		const ids = s.ids;
+		s.keep(new Set(['a', 'c']));
+		expect(s.ids).toBe(ids);
+		expect(s.anchor).toBe('c');
+	});
 });

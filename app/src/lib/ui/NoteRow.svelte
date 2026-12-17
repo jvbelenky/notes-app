@@ -61,14 +61,21 @@
 
 	const selected = $derived(noteSelection.has(note.id));
 
-	/** The list's rows as shown, top to bottom, each note once. */
-	const shownOrder = (el: HTMLElement) => [
-		...new Set(
-			[...(el.closest('.list') ?? el).querySelectorAll<HTMLElement>('.item[data-id]')].map(
-				(x) => x.dataset.id!
+	/**
+	 * The list's rows as shown, top to bottom, each note once. A Now row that also shows
+	 * further down stands aside for that one.
+	 */
+	function shownOrder(el: HTMLElement): string[] {
+		const rows = [...(el.closest('.list') ?? el).querySelectorAll<HTMLElement>('.item[data-id]')];
+		const elsewhere = new Set(rows.filter((x) => !('now' in x.dataset)).map((x) => x.dataset.id!));
+		return [
+			...new Set(
+				rows
+					.filter((x) => !('now' in x.dataset) || !elsewhere.has(x.dataset.id!))
+					.map((x) => x.dataset.id!)
 			)
-		)
-	];
+		];
+	}
 
 	function click(e: MouseEvent) {
 		if (renaming) return;
@@ -78,6 +85,16 @@
 			noteSelection.range(shownOrder(e.currentTarget as HTMLElement), note.id);
 		else if (pick && noteSelection.mode) noteSelection.toggle(note.id);
 		else open();
+	}
+	/** Enter opens; Space picks the row (Shift+Space, the range up to it). */
+	function key(e: KeyboardEvent) {
+		if (e.target !== e.currentTarget) return;
+		if (e.key === 'Enter') open();
+		else if (e.key === ' ' && place !== 'trashed') {
+			e.preventDefault();
+			if (e.shiftKey) noteSelection.range(shownOrder(e.currentTarget as HTMLElement), note.id);
+			else noteSelection.toggle(note.id);
+		}
 	}
 	function open() {
 		noteSelection.clear();
@@ -110,7 +127,7 @@
 	style:--edge="{stripes.length * 4}px"
 	onclick={click}
 	onmousedown={(e) => e.shiftKey && e.preventDefault()}
-	onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && open()}
+	onkeydown={key}
 	ondblclick={(e) => !(e.target as HTMLElement).closest('input, .acts, .nacts') && onrename()}
 >
 	{#if stripes.length}

@@ -7,7 +7,7 @@ import { app } from '../state/app.svelte';
 import { canFile, childrenOf, parentOf } from '../model/tree';
 import { placeOf } from '../model/lifecycle';
 import type { Note } from '../model/types';
-import { isPhone, leaveCurrent, toggleArchive } from '../ui/noteActions';
+import { isPhone, toggleArchive } from '../ui/noteActions';
 import { noteSelection } from '../ui/selection.svelte';
 
 /** Where the Tag zone sits: over the list on desktop, or (null) at the top of the screen. */
@@ -50,6 +50,9 @@ export function taggable(id: string): boolean {
 	return !!n && placeOf(n) !== 'trashed';
 }
 
+/** A selected note dragged while others are selected too: it carries them all. */
+const inGroup = (id: string) => noteSelection.has(id) && noteSelection.ids.size > 1;
+
 const EDGE = 40;
 const DROPS = ['drop-before', 'drop-after', 'drop-into', 'drop-target'];
 
@@ -81,6 +84,8 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 			if (it === d.el || it.dataset.now !== undefined) return false;
 			const blob = it.parentElement;
 			if (blob === d.el.parentElement && blobHead(blob)) {
+				// a group moves around the rows it leaves behind, never next to one of its own
+				if (inGroup(d.id) && noteSelection.has(it.dataset.id!)) return false;
 				it.classList.add(half(it, y));
 				return true;
 			}
@@ -122,7 +127,8 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 		if (!drag || !(target instanceof Element)) return false;
 		const tab = target.closest('[data-archive-tab]');
 		if (tab) {
-			if (drag.kind !== 'note') return false;
+			// a group's Archive is the select bar's, which covers the tab
+			if (drag.kind !== 'note' || inGroup(drag.id)) return false;
 			tab.classList.add('drop-target');
 			return true;
 		}
@@ -137,16 +143,8 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 	function dropNote(id: string, tgt: HTMLElement, mode: string) {
 		const n = app.notes.find((x) => x.id === id);
 		if (!n) return;
-		const group = noteSelection.has(id) && noteSelection.ids.size > 1;
-		if (!group) return dropOne(n, tgt, mode);
+		if (!inGroup(id)) return dropOne(n, tgt, mode);
 		const ids = [...noteSelection.ids];
-		if (mode === 'drop-target') {
-			const a = placeOf(n) === 'archived' ? 'restore' : 'letGo';
-			const cur = app.ui.currentId;
-			if (cur && ids.includes(cur)) leaveCurrent(app, cur, () => app.answerMany(ids, a));
-			else app.answerMany(ids, a);
-			return noteSelection.clear();
-		}
 		if (mode === 'drop-into') {
 			const tid = tgt.dataset.tag;
 			if (!tid) return app.untagMany(ids);
@@ -161,7 +159,6 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 		].map((x) => x.dataset.id!);
 		const moved = rows.filter((x) => noteSelection.has(x));
 		const sibs = rows.filter((x) => !noteSelection.has(x));
-		if (moved.includes(tgt.dataset.id!)) return;
 		const i = sibs.indexOf(tgt.dataset.id!) + (mode === 'drop-before' ? 0 : 1);
 		app.reorderMany(moved, sibs[i - 1] ?? null, sibs[i] ?? null);
 	}
@@ -206,9 +203,9 @@ export function createDrops(list: HTMLElement, host: ListDragHost) {
 		begin(d: Dragged): void {
 			drag = d;
 		},
-		/** A dragged note brings the Tag zone, unless it is in the Trash. */
+		/** A dragged note brings the Tag zone, unless it is in the Trash or carries a group. */
 		showZone(): void {
-			if (drag?.kind === 'note' && taggable(drag.id)) host.zone(zonePlace());
+			if (drag?.kind === 'note' && taggable(drag.id) && !inGroup(drag.id)) host.zone(zonePlace());
 		},
 		mark,
 		clear,

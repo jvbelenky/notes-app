@@ -34,6 +34,13 @@ export class Selection {
 		this.anchor = null;
 	}
 
+	/** Keeps only the ids in `listed`: a note that left the list is no longer selected. */
+	keep(listed: Set<string>): void {
+		if ([...this.ids].some((id) => !listed.has(id)))
+			this.ids = new Set([...this.ids].filter((id) => listed.has(id)));
+		if (this.anchor !== null && !listed.has(this.anchor)) this.anchor = null;
+	}
+
 	has(id: string): boolean {
 		return this.ids.has(id);
 	}

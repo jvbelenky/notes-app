@@ -9,6 +9,7 @@
 	import { noteSelection } from './selection.svelte';
 	import { pushKeyLayer } from '../keys';
 	import { untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { installListDrag, type ZonePlace } from '../gestures/pointer';
 	import { byEdited, listNotes, search } from '../model/search';
 	import { isDue } from '../model/lifecycle';
@@ -125,13 +126,23 @@
 					: 'No notes'
 	);
 
-	// a new view or filter starts with nothing selected: what was picked is no longer listed
+	// a new screen, view or filter starts with nothing selected
 	$effect(() => {
-		void [view, app.ui.listView, query.trim(), tagFilter];
+		void [app.ui.screen, view, app.ui.listView, query.trim(), tagFilter];
 		untrack(() => {
 			noteSelection.clear();
 			noteSelection.mode = false;
 		});
+	});
+	// a note that leaves the list (archived, untagged out of the filter, gone by sync) leaves the selection
+	$effect(() => {
+		const listed = new Set([...shown, ...nowNotes, ...archiveHits].map((n) => n.id));
+		untrack(() => noteSelection.keep(listed));
+	});
+	// select mode is the phone's: the desktop has no Done to leave it by
+	const phone = new MediaQuery('max-width: 700px');
+	$effect(() => {
+		if (!phone.current) untrack(() => (noteSelection.mode = false));
 	});
 	const selecting = $derived(noteSelection.mode || noteSelection.ids.size > 0);
 	$effect(() => {

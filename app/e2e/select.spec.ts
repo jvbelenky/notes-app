@@ -75,13 +75,14 @@ async function mid(l: Locator) {
 	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
-async function mouseDrag(page: Page, from: Locator, to: Locator) {
+async function mouseDrag(page: Page, from: Locator, to: Locator, fy = 0.5) {
 	const a = await mid(from);
 	await page.mouse.move(a.x, a.y);
 	await page.mouse.down();
 	await page.mouse.move(a.x + 4, a.y + 4, { steps: 2 });
 	await page.waitForTimeout(50);
-	const b = await mid(to);
+	const bb = (await to.boundingBox())!;
+	const b = { x: bb.x + bb.width / 2, y: bb.y + bb.height * fy };
 	await page.mouse.move(b.x, b.y, { steps: 12 });
 	await page.waitForTimeout(50);
 	await page.mouse.move(b.x, b.y + 1);
@@ -221,6 +222,119 @@ test.describe('select several notes, desktop', () => {
 	});
 });
 
+test.describe('only what is shown stays selected, desktop', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('under a filter, Move to Stream takes the notes out of the list and the picks with them', async ({
+		page
+	}) => {
+		await seed(page, [note('a', { tags: ['lab'] }), note('b', { tags: ['lab'] })], [tag('lab')]);
+		await page.getByRole('searchbox', { name: 'Search notes' }).focus();
+		await rail(page).locator('.chip', { hasText: 'lab' }).click();
+		await pick(page, 'a', 'b');
+		await bar(page).getByRole('button', { name: 'Move to Stream' }).click();
+		await expect(row(page, 'a')).toHaveCount(0);
+		await expect(bar(page)).toHaveCount(0);
+		// back in the full list, nothing is still picked
+		await rail(page).getByRole('button', { name: 'Clear filter' }).click();
+		await expect(row(page, 'a')).toHaveCount(1);
+		expect(await selected(page)).toEqual([]);
+	});
+
+	test('a picked row archived by its own button is no longer picked', async ({ page }) => {
+		await seed(page, five());
+		await pick(page, 'a', 'b');
+		await row(page, 'a').hover();
+		await row(page, 'a').getByRole('button', { name: 'Archive' }).click();
+		await expect(row(page, 'a')).toHaveCount(0);
+		// brought back, it comes back unpicked
+		await toast(page).getByRole('button', { name: 'Undo' }).click();
+		await expect(row(page, 'a')).toHaveCount(1);
+		expect(await selected(page)).toEqual(['b']);
+	});
+
+	test('dragging a group brings no Tag zone', async ({ page }) => {
+		await seed(page, five());
+		await pick(page, 'a', 'b');
+		const a = await mid(row(page, 'a'));
+		await page.mouse.move(a.x, a.y);
+		await page.mouse.down();
+		await page.mouse.move(a.x + 4, a.y + 10, { steps: 3 });
+		await page.waitForTimeout(150);
+		await expect(page.locator('[data-tagzone]')).toHaveCount(0);
+		await page.mouse.up();
+		// a lone row still brings it
+		await page.keyboard.press('Escape');
+		const c = await mid(row(page, 'c'));
+		await page.mouse.move(c.x, c.y);
+		await page.mouse.down();
+		await page.mouse.move(c.x + 4, c.y + 10, { steps: 3 });
+		await expect(page.locator('[data-tagzone]')).toBeVisible();
+		await page.mouse.up();
+	});
+
+	test('leaving the list for another screen clears the picks', async ({ page }) => {
+		await seed(page, five(), [tag('lab')]);
+		await pick(page, 'a', 'b');
+		await bar(page).getByRole('button', { name: 'Tag' }).click();
+		await page.getByRole('menuitem', { name: 'Edit tags' }).click();
+		await expect(bar(page)).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(row(page, 'a')).toBeVisible();
+		expect(await selected(page)).toEqual([]);
+	});
+
+	test('Space picks the focused row, Shift+Space picks the range, Enter opens', async ({
+		page
+	}) => {
+		await seed(page, five());
+		await row(page, 'b').focus();
+		await page.keyboard.press(' ');
+		expect(await selected(page)).toEqual(['b']);
+		await row(page, 'd').focus();
+		await page.keyboard.press('Shift+ ');
+		expect(await selected(page)).toEqual(['b', 'c', 'd']);
+		await page.keyboard.press(' ');
+		expect(await selected(page)).toEqual(['b', 'c']);
+		await row(page, 'e').focus();
+		await page.keyboard.press('Enter');
+		await expect(row(page, 'e')).toHaveAttribute('aria-current', 'true');
+		expect(await selected(page)).toEqual([]);
+	});
+
+	test('dragging a picked row among the others moves every picked row, keeping their order', async ({
+		page
+	}) => {
+		await seed(
+			page,
+			[
+				note('a', { tags: ['work'], order: 5 }),
+				note('b', { tags: ['work'], order: 4 }),
+				note('c', { tags: ['work'], order: 3 }),
+				note('d', { tags: ['work'], order: 2 }),
+				note('e', { tags: ['work'], order: 1 })
+			],
+			[tag('work')]
+		);
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		await header(page, 'work').click();
+		await pick(page, 'a', 'c');
+		// over another picked row: no place to drop
+		const a = await mid(row(page, 'a'));
+		await page.mouse.move(a.x, a.y);
+		await page.mouse.down();
+		await page.mouse.move(a.x + 4, a.y + 4, { steps: 2 });
+		await page.waitForTimeout(50);
+		const c = await mid(row(page, 'c'));
+		await page.mouse.move(c.x, c.y + 2, { steps: 10 });
+		await expect(row(page, 'c')).not.toHaveClass(/drop-/);
+		await page.mouse.up();
+		await mouseDrag(page, row(page, 'a'), row(page, 'd'), 0.8);
+		await expect.poll(() => inBlob(page, '[data-tag="work"]')).toEqual(['b', 'd', 'a', 'c', 'e']);
+		await expect(toast(page)).toContainText('Moved');
+	});
+});
+
 test.describe('select several notes, phone', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
 
@@ -253,6 +367,16 @@ test.describe('select several notes, phone', () => {
 		await expect(toast(page)).toHaveCount(0);
 		await longPress(page, '[data-rail] [data-id="b"]', 700);
 		await expect(rail(page).getByRole('textbox', { name: 'Note title' })).toHaveCount(0);
+	});
+
+	test('widening to the desktop leaves select mode', async ({ page }) => {
+		await seed(page, five());
+		await page.getByRole('button', { name: 'Select', exact: true }).tap();
+		await row(page, 'a').tap();
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await row(page, 'b').click();
+		await expect(row(page, 'b')).toHaveAttribute('aria-current', 'true');
+		expect(await selected(page)).toEqual([]);
 	});
 
 	test("the bar's Archive works on the phone", async ({ page }) => {
