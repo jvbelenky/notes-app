@@ -1,7 +1,14 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import type { Note } from '../model/types';
-	import { getEditor, setEditor, type EditorHandle } from './editorHandle';
+	import { promotesAt } from '../model/convert';
+	import {
+		getEditor,
+		setEditor,
+		setPendingCaret,
+		takePendingCaret,
+		type EditorHandle
+	} from './editorHandle';
 
 	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
 
@@ -13,7 +20,14 @@
 			selectionText: () => el.value.slice(el.selectionStart, el.selectionEnd)
 		};
 		setEditor(handle);
-		if (compact) {
+		const line = takePendingCaret(noteId);
+		if (line !== null) {
+			// back from a promotion: the caret goes to the end of the line it was on
+			const lines = el.value.split('\n').slice(0, line + 1);
+			const end = lines.join('\n').length;
+			el.focus();
+			el.setSelectionRange(end, end);
+		} else if (compact) {
 			el.focus();
 			el.setSelectionRange(el.value.length, el.value.length);
 		}
@@ -22,6 +36,17 @@
 				if (getEditor() === handle) setEditor(null);
 			}
 		};
+	}
+
+	function input(e: Event & { currentTarget: HTMLTextAreaElement }) {
+		if (note.type !== 'plain') return;
+		const el = e.currentTarget;
+		app.editContent(note.id, { content: el.value });
+		if (!(e instanceof InputEvent)) return;
+		const line = promotesAt(el.value, el.selectionStart, e.inputType, e.data);
+		if (line === null) return;
+		setPendingCaret(note.id, line);
+		app.convert(note.id, 'rich');
 	}
 </script>
 
@@ -34,8 +59,7 @@
 		value={note.content}
 		readonly={note.type !== 'plain'}
 		use:register={note.id}
-		oninput={(e) =>
-			note.type === 'plain' && app.editContent(note.id, { content: e.currentTarget.value })}
+		oninput={input}
 	></textarea>
 {/key}
 

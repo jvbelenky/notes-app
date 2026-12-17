@@ -1,10 +1,10 @@
 // The only module that imports TipTap: components load it with `await import`, so a plain
 // note never fetches the editor.
-import { Editor, getSchema, type Extensions, type JSONContent } from '@tiptap/core';
+import { Editor, Extension, getSchema, type Extensions, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import Image from '@tiptap/extension-image';
-import type { Mark } from '@tiptap/pm/model';
+import type { Mark, Node as PMDoc } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import { docJson, type PMNode } from '../model/rich';
 import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes';
@@ -64,6 +64,16 @@ function typeOver(view: EditorView, from: number, to: number, text: string): boo
 	return true;
 }
 
+/** Mod-z with nothing left to undo asks `undoPast`, which returns whether it did something. */
+const UndoPast = Extension.create<{ undoPast: () => boolean }>({
+	name: 'undoPast',
+	priority: 1000,
+	addOptions: () => ({ undoPast: () => false }),
+	addKeyboardShortcuts() {
+		return { 'Mod-z': () => !this.editor.can().undo() && this.options.undoPast() };
+	}
+});
+
 export function createRichEditor(
 	el: HTMLElement,
 	opts: {
@@ -71,11 +81,16 @@ export function createRichEditor(
 		editable: boolean;
 		onChange: (json: string) => void;
 		onTransaction: () => void;
+		/** Mod-z past the editor's own history (a conversion's undo); true when it acted. */
+		undoPast?: () => boolean;
 	}
 ): RichEditor {
+	// what was loaded, as the editor holds it: back to that doc (all typing undone) saves the
+	// loaded text as it was, so a conversion's Undo still sees what it made
+	let loaded = { doc: null as PMDoc | null, json: opts.content };
 	const editor = new Editor({
 		element: el,
-		extensions,
+		extensions: [...extensions, UndoPast.configure({ undoPast: opts.undoPast ?? (() => false) })],
 		content: docOf(opts.content),
 		editable: opts.editable,
 		editorProps: {
@@ -91,10 +106,18 @@ export function createRichEditor(
 		// only what the person did: a doc fixed up on the side (TrailingNode adding a paragraph after a
 		// last heading, on a mere click) is saved with the next real edit
 		onUpdate: ({ editor, transaction }) => {
-			if (transaction.docChanged) opts.onChange(JSON.stringify(editor.getJSON()));
+			if (!transaction.docChanged) return;
+			const back = loaded.doc?.eq(editor.state.doc);
+			opts.onChange(back ? loaded.json : JSON.stringify(editor.getJSON()));
 		},
 		onTransaction: () => opts.onTransaction()
 	});
+	/** Lets the doc's fix-ups (a trailing paragraph) happen now, outside the undo history. */
+	const settle = (json: string) => {
+		editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
+		loaded = { doc: editor.state.doc, json };
+	};
+	settle(opts.content);
 	return {
 		editor,
 		// a change from elsewhere (sync, another tab, history) is not this editor's to undo
@@ -107,6 +130,7 @@ export function createRichEditor(
 				})
 				.setContent(docOf(json), { emitUpdate: false })
 				.run();
+			settle(json);
 		},
 		destroy: () => editor.destroy()
 	};

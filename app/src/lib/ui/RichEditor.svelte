@@ -5,7 +5,13 @@
 	import { textOf } from '../model/rich';
 	import type { Note } from '../model/types';
 	import type { RichEditor } from '../rich/editor';
-	import { getEditor, setEditor, takePendingCaret, type EditorHandle } from './editorHandle';
+	import {
+		getEditor,
+		setEditor,
+		setPendingCaret,
+		takePendingCaret,
+		type EditorHandle
+	} from './editorHandle';
 	import RichToolbar from './RichToolbar.svelte';
 
 	let { note, compact = false }: { note: Note; compact?: boolean } = $props();
@@ -55,7 +61,15 @@
 						last = json;
 						app.editContent(id, { content: json });
 					},
-					onTransaction: () => tick++
+					onTransaction: () => tick++,
+					undoPast: () => {
+						// the plain note comes back with the caret on this block's line
+						const block = r.editor.state.selection.$head.index(0);
+						setPendingCaret(id, block);
+						if (app.undoConversion(id)) return true;
+						takePendingCaret(id);
+						return false;
+					}
 				});
 			} catch {
 				return; // holds something this build's editor would drop: stays read-only

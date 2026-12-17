@@ -1,6 +1,7 @@
 import type { Repo } from '../db/idb';
 import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
+import { convertContent } from '../model/convert';
 import * as life from '../model/lifecycle';
 import * as tagRules from '../model/tags';
 import * as tree from '../model/tree';
@@ -98,6 +99,8 @@ export class AppState {
 	/** Notes with content edits not yet handed to a write. */
 	private unsaved = new Set<string>();
 	private writes = new Set<Promise<void>>();
+	/** Per note, its last conversion: what it held before and what the conversion made. */
+	private conversions = new Map<string, { before: Before; made: Before; undo: () => void }>();
 	/** Counts writes started, so a reader can tell whether any began while it was reading. */
 	writeSeq = 0;
 
@@ -356,6 +359,50 @@ export class AppState {
 		};
 		this.toast = { text: 'Restored', undo };
 		await saved;
+	}
+
+	/**
+	 * Keeps the current content as a conversion version (unless the note is blank), then edits
+	 * the note to type `to`; the toast's Undo converts it back while nothing has changed since.
+	 */
+	convert(id: string, to: NoteType, opts: { content?: string } = {}): void {
+		const n = this.note(id);
+		if (!n) return;
+		const before: Before = { type: n.type, title: n.title, content: n.content };
+		if (!life.isBlank(n))
+			this.write((r) =>
+				r.putVersion({
+					id: crypto.randomUUID(),
+					noteId: id,
+					createdAt: this.now(),
+					kind: 'conversion',
+					...before,
+					dismissed: false
+				})
+			);
+		const content = opts.content ?? convertContent(n, to).content;
+		const made: Before = { type: to, title: n.title, content };
+		this.editContent(id, { type: to, content });
+		const undo = () => {
+			if (this.conversions.get(id) === record && this.undoConversion(id)) return;
+			if (this.toast?.undo === undo) this.toast = null;
+		};
+		const record = { before, made, undo };
+		this.conversions.set(id, record);
+		this.toast = { text: 'Converted', undo };
+	}
+
+	/** Undoes `id`'s last conversion; false when the note no longer holds what it made. */
+	undoConversion(id: string): boolean {
+		const c = this.conversions.get(id);
+		const n = this.note(id);
+		// typed over since: undoing would lose that typing
+		if (!c || !n || (Object.keys(c.made) as (keyof Before)[]).some((k) => n[k] !== c.made[k]))
+			return false;
+		this.conversions.delete(id);
+		this.editContent(id, c.before);
+		if (this.toast?.undo === c.undo) this.toast = null;
+		return true;
 	}
 
 	/** Puts the other side's copy away: marked dismissed here and on the server. */

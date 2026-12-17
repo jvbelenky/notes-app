@@ -4,11 +4,15 @@
 	import { ICON } from './icons';
 	import TagMenu from './TagMenu.svelte';
 	import NoteMenu from './NoteMenu.svelte';
+	import TypeSwitch from './TypeSwitch.svelte';
+	import LossBanner from './LossBanner.svelte';
+	import { convertContent } from '../model/convert';
+	import type { Loss } from '../model/rich';
 	import { goneText, inText } from './noteActions';
 	import { formatDate } from '../model/date';
 	import { goneInDays, placeOf } from '../model/lifecycle';
 
-	import type { Note } from '../model/types';
+	import type { Note, NoteType } from '../model/types';
 
 	let { note }: { note: Note } = $props();
 
@@ -29,6 +33,18 @@
 		note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => t !== undefined)
 	);
 	const toggle = (m: 'tags' | 'note') => (open = open === m ? null : m);
+
+	// a downgrade that drops something waits for the banner's Convert
+	let asked = $state<{ id: string; to: NoteType; losses: Loss[] } | null>(null);
+	const pending = $derived(asked && asked.id === note.id && asked.to !== note.type ? asked : null);
+
+	function pick(to: NoteType) {
+		asked = null;
+		if (to === note.type) return;
+		const { losses } = convertContent(note, to);
+		if (losses.length) asked = { id: note.id, to, losses };
+		else app.convert(note.id, to);
+	}
 </script>
 
 <div class="bar">
@@ -56,6 +72,9 @@
 		/>
 	{/key}
 	<span class="meta" data-meta>{meta}</span>
+	{#if note.type === 'plain' || note.type === 'rich'}
+		<TypeSwitch type={note.type} onpick={pick} />
+	{/if}
 	<button
 		class="tagbtn"
 		bind:this={tagBtn}
@@ -91,6 +110,16 @@
 		>
 	</button>
 </div>
+{#if pending}
+	<LossBanner
+		losses={pending.losses}
+		onconvert={() => {
+			app.convert(note.id, pending.to);
+			asked = null;
+		}}
+		oncancel={() => (asked = null)}
+	/>
+{/if}
 {#if open === 'tags' && tagBtn}
 	<TagMenu {note} anchor={tagBtn} onclose={() => (open = null)} />
 {:else if open === 'note' && moreBtn}

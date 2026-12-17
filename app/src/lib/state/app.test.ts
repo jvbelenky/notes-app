@@ -657,3 +657,80 @@ describe('AppState', () => {
 		expect((await repo.getNote(n.id))?.content).toBe('typing');
 	});
 });
+
+describe('conversion', () => {
+	it('convert writes a conversion version', async () => {
+		const repo = await freshRepo();
+		const app = await setup(repo);
+		const n = app.createNote();
+		app.editContent(n.id, { content: '# A\nb', title: 'T' });
+		app.convert(n.id, 'rich');
+		await app.flush();
+		expect(app.notes[0].type).toBe('rich');
+		expect(JSON.parse(app.notes[0].content).type).toBe('doc');
+		expect(app.toast?.text).toBe('Converted');
+		const [v] = await repo.versionsOf(n.id);
+		expect(v).toMatchObject({ kind: 'conversion', type: 'plain', title: 'T', content: '# A\nb' });
+	});
+
+	it('a blank note converts without a version', async () => {
+		const repo = await freshRepo();
+		const app = await setup(repo);
+		const n = app.createNote();
+		app.convert(n.id, 'rich');
+		await app.flush();
+		expect(app.notes[0].type).toBe('rich');
+		expect(await repo.versionsOf(n.id)).toEqual([]);
+	});
+
+	it('given content overrides the computed one', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'x' });
+		app.convert(n.id, 'rich', { content: '{"type":"doc"}' });
+		expect(app.notes[0].content).toBe('{"type":"doc"}');
+	});
+
+	it('undo restores exactly', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'hello\n# ', title: 'T' });
+		app.convert(n.id, 'rich');
+		app.toast!.undo!();
+		expect(app.notes[0]).toMatchObject({ type: 'plain', title: 'T', content: 'hello\n# ' });
+	});
+
+	it('undo after typing only closes the toast', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'a' });
+		app.convert(n.id, 'rich');
+		const typed = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] });
+		app.editContent(n.id, { content: typed });
+		app.toast!.undo!();
+		expect(app.toast).toBe(null);
+		expect(app.notes[0]).toMatchObject({ type: 'rich', content: typed });
+	});
+
+	it('undoConversion false once edited', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'a' });
+		expect(app.undoConversion(n.id)).toBe(false);
+		app.convert(n.id, 'rich');
+		app.editContent(n.id, { title: 'renamed' });
+		expect(app.undoConversion(n.id)).toBe(false);
+		expect(app.notes[0].type).toBe('rich');
+	});
+
+	it('undoConversion restores once, and closes its toast', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'a' });
+		app.convert(n.id, 'rich');
+		expect(app.undoConversion(n.id)).toBe(true);
+		expect(app.notes[0]).toMatchObject({ type: 'plain', content: 'a' });
+		expect(app.toast).toBe(null);
+		expect(app.undoConversion(n.id)).toBe(false);
+	});
+});
