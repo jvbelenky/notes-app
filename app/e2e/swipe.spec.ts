@@ -58,7 +58,7 @@ async function toTrash(page: Page) {
 test.describe('row swipes, phone', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
 
-	test('Stream row: left archives, right puts it in Now; Undo puts it back', async ({ page }) => {
+	test('Stream row: left archives, right keeps it; Undo puts it back', async ({ page }) => {
 		await seed(page, [note('a')]);
 		await swipe(page, 'a', -170);
 		await expect(row(page, 'a')).toHaveCount(0);
@@ -69,27 +69,25 @@ test.describe('row swipes, phone', () => {
 
 		await swipe(page, 'a', 170);
 		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
-		await expect(toast(page)).toContainText('In Now');
+		await expect(toast(page)).toContainText('Kept');
 		await undo(page);
 		await expect(row(page, 'a')).not.toHaveAttribute('data-now');
 		await expect(row(page, 'a')).toBeVisible();
 	});
 
-	test('Now row: no buttons; left is Done, right snoozes; Undo puts it back', async ({ page }) => {
+	test('Kept row: left archives, right keeps again; Undo puts it back', async ({ page }) => {
 		await seed(page, [note('a', { triage: 'now' })]);
 		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
 		await expect(row(page, 'a').getByRole('button')).toHaveCount(0);
 
 		await swipe(page, 'a', -170);
 		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(toast(page)).toContainText('Done');
+		await expect(toast(page)).toContainText('Archived');
 		await undo(page);
 		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
 
 		await swipe(page, 'a', 170);
-		await expect(toast(page)).toContainText('Snoozed');
-		await expect(row(page, 'a')).toBeVisible();
-		await expect(row(page, 'a')).not.toHaveAttribute('data-now');
+		await expect(toast(page)).toContainText('Kept');
 		await undo(page);
 		await expect(row(page, 'a')).toHaveAttribute('data-now', '');
 	});

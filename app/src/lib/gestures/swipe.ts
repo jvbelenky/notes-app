@@ -14,9 +14,7 @@ const FLY_MS = 170;
 const ANSWER: Record<RowActionId, Answer> = {
 	archive: 'letGo',
 	back: 'restore',
-	now: 'now',
-	done: 'done',
-	snooze: 'snooze',
+	keep: 'keep',
 	trash: 'trash',
 	untrash: 'untrash',
 	deleteForGood: 'deleteForGood'

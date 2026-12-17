@@ -71,7 +71,7 @@ async function center(page: Page) {
 }
 
 /** The note as saved. */
-async function stored(page: Page, id: string): Promise<{ triageDue: number; snoozeStep: number }> {
+async function stored(page: Page, id: string): Promise<{ triageDue: number }> {
 	return page.evaluate(
 		(id) =>
 			new Promise((resolve, reject) => {
@@ -86,11 +86,13 @@ async function stored(page: Page, id: string): Promise<{ triageDue: number; snoo
 	);
 }
 
-/** Snoozed exactly once from the first rung: back in 3 days. */
+/** Snoozed once with the default length: back tomorrow at 9:00. */
 async function expectSnoozedOnce(page: Page, id: string) {
-	await expect.poll(async () => (await stored(page, id)).snoozeStep).toBe(1);
-	const due = (await stored(page, id)).triageDue;
-	expect(Math.abs(due - (Date.now() + 3 * DAY))).toBeLessThan(60_000);
+	const tomorrow = await page.evaluate(() => {
+		const d = new Date();
+		return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 9).getTime();
+	});
+	await expect.poll(async () => (await stored(page, id)).triageDue).toBe(tomorrow);
 }
 
 async function archivedCount(page: Page) {
@@ -124,18 +126,16 @@ test.describe('triage, desktop', () => {
 		await openTriage(page, dueNotes(['a', 'b', 'c']));
 		const acts = page.locator('.tri-acts button');
 		await expect(acts).toHaveText([
-			/←\s*Snooze\s*3 days/,
+			/←\s*Snooze\s*tomorrow/,
 			/↓\s*Let go/,
 			/Space\s*Skip/,
 			/↑\s*Tag/,
-			/→\s*Now/
+			/→\s*Keep/
 		]);
 		await expect(page.locator('main')).not.toContainText(/swipe|\d+ left|\d+ of/i);
 	});
 
-	test('← snoozes, ↓ lets go, → puts in Now, ↑ opens the bubbles, Space skips', async ({
-		page
-	}) => {
+	test('← snoozes, ↓ lets go, → keeps, ↑ opens the bubbles, Space skips', async ({ page }) => {
 		await openTriage(page, dueNotes(['a', 'b', 'c', 'd']));
 		await expect(front(page)).toHaveAttribute('data-id', 'a');
 		await expect(front(page)).toContainText('new');
@@ -148,14 +148,14 @@ test.describe('triage, desktop', () => {
 		await expect(toast(page)).toHaveCount(0);
 
 		await page.keyboard.press('ArrowLeft');
-		await expect(toast(page)).toContainText('Snoozed · 3 days');
+		await expect(toast(page)).toContainText('Snoozed · tomorrow');
 		await expect(front(page)).toHaveAttribute('data-id', 'b');
 		await expectSnoozedOnce(page, 'a');
 
 		await page.keyboard.press(' ');
 		await expect(front(page)).toHaveAttribute('data-id', 'c');
 		await page.keyboard.press('ArrowRight');
-		await expect(toast(page)).toContainText('In Now');
+		await expect(toast(page)).toContainText('Kept');
 		await expect(front(page)).toHaveAttribute('data-id', 'd');
 		await page.keyboard.press('ArrowDown');
 		await expect(toast(page)).toContainText('Archived');
@@ -222,7 +222,7 @@ test.describe('triage, desktop', () => {
 		await page.mouse.down();
 		await page.mouse.move(c.x - 60, c.y, { steps: 6 });
 		await expect(stamp(page)).toContainText('Snooze');
-		await expect(stamp(page)).toContainText('3 days');
+		await expect(stamp(page)).toContainText('Snooze · tomorrow');
 		await expect(page.locator('.tri-acts button.hot')).toContainText('Snooze');
 		await page.mouse.up();
 		await expect(stamp(page)).not.toContainText('Snooze');
@@ -233,9 +233,9 @@ test.describe('triage, desktop', () => {
 		await page.mouse.move(c.x, c.y);
 		await page.mouse.down();
 		await page.mouse.move(c.x + 140, c.y, { steps: 8 });
-		await expect(stamp(page)).toContainText('Now');
+		await expect(stamp(page)).toContainText('Keep');
 		await page.mouse.up();
-		await expect(toast(page)).toContainText('In Now');
+		await expect(toast(page)).toContainText('Kept');
 		await expect(front(page)).toHaveAttribute('data-id', 'b');
 
 		const c2 = await center(page);
@@ -326,9 +326,9 @@ test.describe('triage, phone', () => {
 	const triageTab = (page: Page) => tabs(page).getByRole('button', { name: 'Triage' });
 
 	test('the answer toast keeps to one line', async ({ page }) => {
-		await openTriage(page, [note('a', { triageDue: T - HOUR, snoozeStep: 2 })]);
+		await openTriage(page, [note('a', { triageDue: T - HOUR })]);
 		await page.keyboard.press('ArrowLeft');
-		await expect(toast(page)).toContainText('Snoozed · 2 weeks');
+		await expect(toast(page)).toContainText('Snoozed · tomorrow');
 		const lines = await toast(page)
 			.locator('span')
 			.first()
@@ -371,7 +371,7 @@ test.describe('triage, phone', () => {
 		const bar = (await tabs(page).boundingBox())!;
 		await page.reload();
 		await front(page).waitFor();
-		for (const name of ['Snooze', 'Let go', 'Tag', 'Now']) {
+		for (const name of ['Snooze', 'Let go', 'Tag', 'Keep']) {
 			await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
 		}
 		await page.getByRole('button', { name: 'Skip' }).tap();

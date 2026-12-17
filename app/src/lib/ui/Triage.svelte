@@ -2,7 +2,7 @@
 	import { SvelteMap } from 'svelte/reactivity';
 	import { app } from '../state/app.svelte';
 	import { pushKeyLayer } from '../keys';
-	import { ladderLabel, stackOrder } from '../model/lifecycle';
+	import { stackOrder } from '../model/lifecycle';
 	import { chip, openTagSpace } from '../gestures/drops';
 	import { FATE, type Dir } from '../gestures/cardDrag';
 	import { ICON } from './icons';
@@ -59,7 +59,7 @@
 		const { id, d } = pending;
 		pending = null;
 		skipped.delete(id);
-		app.answer(id, FATE[d].answer as 'now' | 'snooze' | 'letGo');
+		app.answer(id, FATE[d].answer as 'keep' | 'snooze' | 'letGo');
 		hot = null;
 		busy = false;
 	}
@@ -127,7 +127,7 @@
 		{ a: 'letGo', key: '↓', label: 'Let go', run: () => answer('d'), dir: 'd' },
 		{ a: 'skip', key: 'Space', label: 'Skip', run: skip },
 		{ a: 'tag', key: '↑', label: 'Tag', run: tag, dir: 'u' },
-		{ a: 'now', key: '→', label: 'Now', run: () => answer('r'), dir: 'r' }
+		{ a: 'keep', key: '→', label: 'Keep', run: () => answer('r'), dir: 'r' }
 	];
 </script>
 
@@ -163,7 +163,7 @@
 				>
 					<span class="key">{b.key}</span>
 					<span class="lbl">{b.label}</span>
-					{#if b.a === 'snooze'}<span class="k">{ladderLabel(top)}</span>{/if}
+					{#if b.a === 'snooze'}<span class="k">{app.snoozeName()}</span>{/if}
 				</button>
 			{/each}
 		</div>

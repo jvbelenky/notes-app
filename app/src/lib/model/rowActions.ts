@@ -1,8 +1,7 @@
 import { placeOf } from './lifecycle';
 import type { Note } from './types';
 
-export type RowActionId =
-	'archive' | 'now' | 'done' | 'snooze' | 'trash' | 'back' | 'deleteForGood' | 'untrash';
+export type RowActionId = 'archive' | 'keep' | 'trash' | 'back' | 'deleteForGood' | 'untrash';
 
 export interface RowAction {
 	id: RowActionId;
@@ -13,9 +12,7 @@ export interface RowAction {
 
 const A = {
 	archive: { id: 'archive', label: 'Archive', icon: 'archive', color: 'red' },
-	now: { id: 'now', label: 'Now', icon: 'bolt', color: 'orange' },
-	done: { id: 'done', label: 'Done', icon: 'check', color: 'red' },
-	snooze: { id: 'snooze', label: 'Snooze', icon: 'clock', color: 'purple' },
+	keep: { id: 'keep', label: 'Keep', icon: 'check', color: 'orange' },
 	trash: { id: 'trash', label: 'Trash', icon: 'trash', color: 'red' },
 	back: { id: 'back', label: 'Back', icon: 'restore', color: 'orange' },
 	deleteForGood: {
@@ -39,6 +36,5 @@ export function rowSwipeActions(n: Note): {
 	const place = placeOf(n);
 	if (place === 'archived') return { left: A.trash, right: A.back };
 	if (place === 'trashed') return { left: A.deleteForGood, right: A.untrash };
-	if (n.triage === 'now') return { left: A.done, right: A.snooze };
-	return { left: A.archive, right: A.now };
+	return { left: A.archive, right: A.keep };
 }

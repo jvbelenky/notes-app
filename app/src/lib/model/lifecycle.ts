@@ -99,10 +99,6 @@ export function convertNow(n: Note, now: number): Partial<Note> | null {
 	return { triageDue: morningAfter(now) };
 }
 
-export function snoozeUntil(n: Note, at: number): Partial<Note> {
-	return { triage: 'on', triageDue: at };
-}
-
 export function answerLetGo(n: Note): Partial<Note> {
 	return { archived: true };
 }

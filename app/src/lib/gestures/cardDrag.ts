@@ -18,7 +18,7 @@ export const stampStrength = (dist: number): number =>
 	Math.min(1, Math.max(0, (dist - STAMP_FROM) / (COMMIT_PX - STAMP_FROM)));
 
 export type Fate = {
-	answer: 'snooze' | 'letGo' | 'now' | 'tag';
+	answer: 'snooze' | 'letGo' | 'keep' | 'tag';
 	label: string;
 	color: string;
 	icon: string;
@@ -28,7 +28,7 @@ export const FATE: Record<Dir, Fate> = {
 	l: { answer: 'snooze', label: 'Snooze', color: 'var(--t-purple)', icon: 'clock' },
 	d: { answer: 'letGo', label: 'Let go', color: 'var(--t-red)', icon: 'archive' },
 	u: { answer: 'tag', label: 'Tag', color: 'var(--t-blue)', icon: 'tag' },
-	r: { answer: 'now', label: 'Now', color: 'var(--t-orange)', icon: 'bolt' }
+	r: { answer: 'keep', label: 'Keep', color: 'var(--t-orange)', icon: 'check' }
 };
 
 /** How each answer leaves: now slides off right, snooze off left, let go sinks and fades. */

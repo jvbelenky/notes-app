@@ -7,9 +7,9 @@ const summary = (a: { id: string; label: string; color: string }) => [a.id, a.la
 
 describe('rowSwipeActions', () => {
 	it.each([
-		['new', { triage: 'new' }, ['archive', 'Archive', 'red'], ['now', 'Now', 'orange']],
-		['on', { triage: 'on' }, ['archive', 'Archive', 'red'], ['now', 'Now', 'orange']],
-		['now', { triage: 'now' }, ['done', 'Done', 'red'], ['snooze', 'Snooze', 'purple']],
+		['new', { triage: 'new' }, ['archive', 'Archive', 'red'], ['keep', 'Keep', 'orange']],
+		['on', { triage: 'on' }, ['archive', 'Archive', 'red'], ['keep', 'Keep', 'orange']],
+		['kept', { triage: 'now' }, ['archive', 'Archive', 'red'], ['keep', 'Keep', 'orange']],
 		['archived', { archived: true }, ['trash', 'Trash', 'red'], ['back', 'Back', 'orange']],
 		[
 			'trashed',
@@ -28,8 +28,8 @@ describe('rowSwipeActions', () => {
 			const r = rowSwipeActions(n(o));
 			return [r.left.icon, r.right.icon];
 		};
-		expect(icons()).toEqual(['archive', 'bolt']);
-		expect(icons({ triage: 'now' })).toEqual(['check', 'clock']);
+		expect(icons()).toEqual(['archive', 'check']);
+		expect(icons({ triage: 'now' })).toEqual(['archive', 'check']);
 		expect(icons({ archived: true })).toEqual(['trash', 'restore']);
 		expect(icons({ trashedAt: 5 })).toEqual(['x', 'archive']);
 	});

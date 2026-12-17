@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { shownColor } from '../model/tree';
-	import { ladderLabel } from '../model/lifecycle';
 	import { textOf } from '../model/rich';
 
 	import type { Note } from '../model/types';
@@ -192,7 +191,7 @@
 		{#if fate}
 			<span class="fi">{@html ICON[FATE[fate].icon as keyof typeof ICON]}</span>
 			<span class="fl">{FATE[fate].label}</span>
-			{#if fate === 'l'}<span class="fs">{ladderLabel(note)}</span>{/if}
+			{#if fate === 'l'}<span class="fs">· {app.snoozeName()}</span>{/if}
 		{/if}
 	</div>
 </div>

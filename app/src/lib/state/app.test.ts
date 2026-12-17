@@ -4,7 +4,8 @@ import { AppState } from './app.svelte';
 import { openRepo, type Repo } from '../db/idb';
 import { bootApp } from '../db/boot';
 import { newNote } from '../model/edits';
-import { DAY } from '../model/lifecycle';
+import { DAY, morningAfter } from '../model/lifecycle';
+import { presetAt } from '../ui/noteActions';
 
 let dbCount = 0;
 const plainCopy = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -68,6 +69,7 @@ describe('AppState', () => {
 		const tag = app.addTag({ name: 'work' });
 		app.toggleTag(blank.id, tag.id);
 		app.answer(blank.id, 'snooze');
+		expect(app.notes[0].triage).toBe('on');
 		app.editContent(blank.id, { content: 'for now' });
 		t += 1000;
 		const other = app.createNote();
@@ -91,7 +93,19 @@ describe('AppState', () => {
 		expect(app.notes.find((n) => n.id === blank.id)!.order).toBe(t);
 	});
 
-	it('answer snooze sets fieldTimes and a ladder toast', async () => {
+	it('answer keep sets next morning', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		t += 5000;
+		app.answer(n.id, 'keep');
+		expect(app.notes[0].triage).toBe('now');
+		expect(app.notes[0].triageDue).toBe(morningAfter(t));
+		expect(app.notes[0].fieldTimes.triage).toBe(t);
+		expect(app.notes[0].fieldTimes.triageDue).toBe(t);
+		expect(app.toast?.text).toBe('Kept');
+	});
+
+	it('answer snooze uses the remembered length', async () => {
 		const app = await setup();
 		const n = app.createNote();
 		t += 5000;
@@ -99,9 +113,34 @@ describe('AppState', () => {
 		const ft = app.notes[0].fieldTimes;
 		expect(ft.triage).toBe(t);
 		expect(ft.triageDue).toBe(t);
-		expect(ft.snoozeStep).toBe(t);
-		expect(app.notes[0].triageDue).toBe(t + 3 * DAY);
-		expect(app.toast?.text).toBe('Snoozed · 3 days');
+		expect(app.notes[0].triageDue).toBe(presetAt('tomorrow', t));
+		expect(app.toast?.text).toBe('Snoozed · tomorrow');
+		app.setUi('snoozeLength', 'week');
+		app.answer(n.id, 'snooze');
+		const due = new Date(app.notes[0].triageDue);
+		expect(app.notes[0].triageDue).toBe(presetAt('week', t));
+		expect([due.getDay(), due.getHours()]).toEqual([1, 9]);
+		expect(app.toast?.text).toBe('Snoozed · next week');
+	});
+
+	it('load converts old Now notes once, quietly', async () => {
+		const repo = await freshRepo();
+		await repo.putNote({
+			...newNote('old', 0),
+			content: 'a',
+			triage: 'now',
+			triageDue: 0,
+			fieldTimes: { triage: 500 }
+		});
+		const app = await setup(repo);
+		expect(app.notes[0].triageDue).toBe(morningAfter(t));
+		expect(app.notes[0].editedAt).toBe(0);
+		expect(app.toast).toBe(null);
+		expect(app.canUndo).toBe(false);
+		await app.flush();
+		t += 3 * DAY;
+		const again = await setup(repo);
+		expect(again.notes[0].triageDue).toBe(morningAfter(1_000_000));
 	});
 
 	it("done archives with toast 'Done'", async () => {
@@ -187,7 +226,7 @@ describe('AppState', () => {
 	it('redo after undo reapplies', async () => {
 		const app = await setup();
 		const n = app.createNote();
-		app.answer(n.id, 'now');
+		app.answer(n.id, 'keep');
 		app.undo();
 		expect(app.notes[0].triage).toBe('new');
 		expect(app.redo()).toBe(true);
@@ -198,7 +237,7 @@ describe('AppState', () => {
 	it('a new action clears redo', async () => {
 		const app = await setup();
 		const n = app.createNote();
-		app.answer(n.id, 'now');
+		app.answer(n.id, 'keep');
 		app.undo();
 		expect(app.canRedo).toBe(true);
 		app.answer(n.id, 'letGo');

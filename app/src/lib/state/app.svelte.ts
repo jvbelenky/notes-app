@@ -3,6 +3,7 @@ import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
 import { convertContent } from '../model/convert';
 import * as life from '../model/lifecycle';
+import { presetAt, snoozePresets, type SnoozeKey } from '../ui/noteActions';
 import * as tagRules from '../model/tags';
 import * as tree from '../model/tree';
 import { META_FIELDS as MERGED_FIELDS, sameSynced } from '../sync/merge';
@@ -21,10 +22,11 @@ export interface UiState {
 	textSize: number;
 	dateFormat: string;
 	showTypeIcon: boolean;
+	snoozeLength: SnoozeKey;
 }
 
 export type Answer =
-	'now' | 'snooze' | 'letGo' | 'restore' | 'trash' | 'untrash' | 'deleteForGood' | 'done';
+	'keep' | 'snooze' | 'letGo' | 'restore' | 'trash' | 'untrash' | 'deleteForGood' | 'done';
 
 export type SyncStatus = 'off' | 'idle' | 'syncing' | 'offline' | 'refused';
 
@@ -66,7 +68,8 @@ const DEFAULT_UI: UiState = {
 	theme: 'system',
 	textSize: 15,
 	dateFormat: 'MMM D, h:mm A',
-	showTypeIcon: true
+	showTypeIcon: true,
+	snoozeLength: 'tomorrow'
 };
 
 /** Fields stamped in fieldTimes: the undoable ones, plus conflict, which undo leaves alone. */
@@ -139,6 +142,11 @@ export class AppState {
 			if (data.ui[k] !== undefined) ui[k] = data.ui[k];
 		}
 		this.ui = ui as unknown as UiState;
+		// old Now notes get a next-morning return before anything renders; no toast, no undo
+		for (const n of this.notes) {
+			const p = life.convertNow(n, now());
+			if (p) this.patch(n.id, p);
+		}
 		for (const id of life.expiredTrash(this.notes, now())) {
 			const n = this.note(id)!;
 			Object.assign(n, life.deleteForGood(n));
@@ -447,10 +455,13 @@ export class AppState {
 		if (!n) return;
 		const now = this.now();
 		const [patch, text]: [Partial<Note>, string] =
-			a === 'now'
-				? [life.answerNow(n), 'In Now']
+			a === 'keep'
+				? [life.answerKeep(n, now), 'Kept']
 				: a === 'snooze'
-					? [life.answerSnooze(n, now), `Snoozed · ${life.ladderLabel(n)}`]
+					? [
+							life.answerSnooze(n, presetAt(this.ui.snoozeLength, now)),
+							`Snoozed · ${this.snoozeName()}`
+						]
 					: a === 'letGo'
 						? [life.answerLetGo(n), 'Archived']
 						: a === 'done'
@@ -525,7 +536,13 @@ export class AppState {
 	snoozeUntil(id: string, at: number): void {
 		const n = this.note(id);
 		if (!n) return;
-		this.organise('Snoozed', () => this.patch(id, life.snoozeUntil(n, at)));
+		this.organise('Snoozed', () => this.patch(id, life.answerSnooze(n, at)));
+	}
+
+	/** The remembered snooze length's name, lower-cased: "tomorrow", "next week". */
+	snoozeName(): string {
+		const p = snoozePresets(this.now()).find((x) => x.key === this.ui.snoozeLength);
+		return (p?.label ?? 'Tomorrow').toLowerCase();
 	}
 
 	nextStep(id: string): void {
