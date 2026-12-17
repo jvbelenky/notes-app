@@ -27,6 +27,12 @@ describe('stripMarkdown', () => {
 	it('removes quotes, strikes and single emphasis', () =>
 		expect(stripMarkdown('> ~~a~~ *b* _c_ __d e__')).toBe('a b c d e'));
 	it('leaves snake_case alone', () => expect(stripMarkdown('a_b_c')).toBe('a_b_c'));
+	it('bold and strike around single characters match pairwise', () => {
+		expect(stripMarkdown('**a**, **b**')).toBe('a, b');
+		expect(stripMarkdown('x **a** y **b** z')).toBe('x a y b z');
+		expect(stripMarkdown('~~a~~ ~~b~~')).toBe('a b');
+		expect(stripMarkdown('**ab** and **cd**')).toBe('ab and cd');
+	});
 	it('leaves arithmetic alone', () => expect(stripMarkdown('2*3*4 = 24')).toBe('2*3*4 = 24'));
 	it('leaves spaced asterisks alone', () =>
 		expect(stripMarkdown('a ** b ** c')).toBe('a ** b ** c'));
@@ -71,7 +77,7 @@ describe('changeCase', () => {
 });
 
 describe('CLEANUPS', () => {
-	it('is in menu order, with the line-based ones marked', () => {
+	it('is in menu order', () => {
 		expect(CLEANUPS.map((c) => c.label)).toEqual([
 			'Join lines',
 			'Tidy spaces',
@@ -82,12 +88,6 @@ describe('CLEANUPS', () => {
 			'lowercase',
 			'Title Case',
 			'Sentence case'
-		]);
-		expect(CLEANUPS.filter((c) => c.lines).map((c) => c.label)).toEqual([
-			'Join lines',
-			'Tidy spaces',
-			'Sort lines',
-			'Remove duplicates'
 		]);
 	});
 });

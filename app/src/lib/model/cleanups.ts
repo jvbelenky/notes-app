@@ -45,10 +45,10 @@ const URL_TOKEN = /(\S+:\/\/\S+)/;
 /** Emphasis and code markers go from text that is not a URL. */
 const unmark = (s: string) =>
 	s
-		.replace(/(\*\*|~~)(\S(?:.*?\S)?)\1/g, '$2')
+		.replace(/(\*\*|~~)(\S(?:.*?\S)??)\1/g, '$2')
 		// `__init__` is a name, not bold
 		.replace(
-			/(^|[^\p{L}\p{N}_])__(\S(?:.*?\S)?)__(?![\p{L}\p{N}_])/gu,
+			/(^|[^\p{L}\p{N}_])__(\S(?:.*?\S)??)__(?![\p{L}\p{N}_])/gu,
 			(m, before: string, inner: string) => (/^\w+$/.test(inner) ? m : before + inner)
 		)
 		.replace(/(^|[^\p{L}\p{N}*])\*([^\s*](?:[^*]*?[^\s*])?)\*(?![\p{L}\p{N}*])/gu, '$1$2')
@@ -108,18 +108,16 @@ export type Cleanup = {
 	id: 'join' | 'tidy' | 'strip' | 'sort' | 'dedupe' | 'case';
 	label: string;
 	fn: (s: string) => string;
-	/** Works on whole lines. */
-	lines: boolean;
 };
 
 export const CLEANUPS: Cleanup[] = [
-	{ id: 'join', label: 'Join lines', fn: joinWrapped, lines: true },
-	{ id: 'tidy', label: 'Tidy spaces', fn: tidySpace, lines: true },
-	{ id: 'strip', label: 'Strip formatting', fn: stripMarkdown, lines: false },
-	{ id: 'sort', label: 'Sort lines', fn: sortLines, lines: true },
-	{ id: 'dedupe', label: 'Remove duplicates', fn: dedupeLines, lines: true },
-	{ id: 'case', label: 'UPPERCASE', fn: (s) => changeCase(s, 'upper'), lines: false },
-	{ id: 'case', label: 'lowercase', fn: (s) => changeCase(s, 'lower'), lines: false },
-	{ id: 'case', label: 'Title Case', fn: (s) => changeCase(s, 'title'), lines: false },
-	{ id: 'case', label: 'Sentence case', fn: (s) => changeCase(s, 'sentence'), lines: false }
+	{ id: 'join', label: 'Join lines', fn: joinWrapped },
+	{ id: 'tidy', label: 'Tidy spaces', fn: tidySpace },
+	{ id: 'strip', label: 'Strip formatting', fn: stripMarkdown },
+	{ id: 'sort', label: 'Sort lines', fn: sortLines },
+	{ id: 'dedupe', label: 'Remove duplicates', fn: dedupeLines },
+	{ id: 'case', label: 'UPPERCASE', fn: (s) => changeCase(s, 'upper') },
+	{ id: 'case', label: 'lowercase', fn: (s) => changeCase(s, 'lower') },
+	{ id: 'case', label: 'Title Case', fn: (s) => changeCase(s, 'title') },
+	{ id: 'case', label: 'Sentence case', fn: (s) => changeCase(s, 'sentence') }
 ];

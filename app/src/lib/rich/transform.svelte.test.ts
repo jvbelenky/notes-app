@@ -106,9 +106,34 @@ it('Tidy spaces keeps lists and footnotes, collapsing spaces and blank paragraph
 	expect(r.editor.getJSON().content).toEqual([
 		ul(li(t('a b'))),
 		p(),
-		p(t('x'), ref('f'), t('  y')),
+		p(t('x '), ref('f'), t(' y')),
 		notes('f')
 	]);
+});
+
+it('Tidy spaces on part of a paragraph does not glue words', () => {
+	const r = make(p(t('foo bar')));
+	select(r, at(r, 'foo'), at(r, 'foo ', true));
+	run(r, 'Tidy spaces');
+	expect(blocks(r)).toEqual([p(t('foo bar'))]);
+});
+
+it('Tidy spaces keeps the space before a footnote marker', () => {
+	const r = make(p(t('see '), ref('f'), t(' here')), notes('f'));
+	run(r, 'Tidy spaces');
+	expect(r.editor.getJSON().content).toEqual([p(t('see '), ref('f'), t(' here')), notes('f')]);
+});
+
+it('Tidy spaces trims before a line break', () => {
+	const r = make(p(t('a  '), br, t('b')));
+	run(r, 'Tidy spaces');
+	expect(blocks(r)).toEqual([p(t('a'), br, t('b'))]);
+});
+
+it('Sentence case reads on past a footnote marker; a line break starts a sentence', () => {
+	const r = make(p(t('a claim'), ref('f'), t(' and more'), br, t('next line')), notes('f'));
+	run(r, 'Sentence case');
+	expect(blocks(r)[0]).toEqual(p(t('A claim'), ref('f'), t(' and more'), br, t('Next line')));
 });
 
 it('Join lines merges paragraphs, keeping marks and the blank line between', () => {

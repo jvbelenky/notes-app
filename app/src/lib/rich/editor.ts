@@ -157,66 +157,83 @@ const UndoPast = Extension.create<{ undoPast: () => boolean }>({
 	}
 });
 
-type Piece = { from: number; text: string; marks: readonly Mark[] };
+/** A stand-in for each inline node that is not text, so the text keeps its positions. */
+const standIn = (n: PMDoc) => (n.type.name === 'hardBreak' ? '\n' : '￼');
 
-/** The text from..to in runs: each textblock's, split where a break, marker or image sits. */
-function textRuns(doc: PMDoc, from: number, to: number): Piece[][] {
-	const runs: Piece[][] = [];
-	doc.nodesBetween(from, to, (node, pos) => {
+/**
+ * `fn` over the text of each textblock from..to, every piece keeping its marks; markers and
+ * breaks stay. `context`: `fn` reads the whole block and only what lies in from..to changes
+ * (a selection's edge is no line's end); otherwise it reads only the text in from..to.
+ */
+function replaceText(
+	tr: Transaction,
+	from: number,
+	to: number,
+	fn: (s: string) => string,
+	context: boolean
+) {
+	const { schema } = tr.doc.type;
+	const blocks: { start: number; node: PMDoc }[] = [];
+	tr.doc.nodesBetween(from, to, (node, pos) => {
 		if (!node.isTextblock) return true;
-		let run: Piece[] = [];
-		node.forEach((child, offset) => {
-			const start = pos + 1 + offset;
-			const a = Math.max(from, start);
-			const b = Math.min(to, start + child.nodeSize);
-			if (!child.isText) {
-				if (run.length) runs.push(run);
-				run = [];
-			} else if (a < b)
-				run.push({ from: a, text: child.text!.slice(a - start, b - start), marks: child.marks });
-		});
-		if (run.length) runs.push(run);
+		blocks.push({ start: pos + 1, node });
 		return false;
 	});
-	return runs;
+	for (const { start, node } of blocks) {
+		let full = '';
+		const pieces: { at: number; text: string; marks: readonly Mark[] }[] = [];
+		node.forEach((child) => {
+			if (child.isText) pieces.push({ at: full.length, text: child.text!, marks: child.marks });
+			full += child.isText ? child.text! : standIn(child);
+		});
+		const lo = Math.max(from, start) - start;
+		const hi = Math.min(to, start + node.content.size) - start;
+		if (lo >= hi) continue;
+		const base = context ? 0 : lo;
+		const text = context ? full : full.slice(lo, hi);
+		const out = fn(text);
+		if (out === text) continue;
+		// each changed stretch of text in lo..hi, as [from, to, insert] in block offsets
+		const edits: [number, number, string][] = [];
+		const mask = out.length === text.length ? null : kept(text, out);
+		for (const p of pieces) {
+			const a = Math.max(lo, p.at);
+			const b = Math.min(hi, p.at + p.text.length);
+			if (a >= b) continue;
+			const was = full.slice(a, b);
+			if (out.length === text.length) {
+				const now = out.slice(a - base, b - base);
+				if (now !== was) edits.push([a, b, now]);
+			} else if (mask) {
+				// only characters went (spaces): those in this piece go
+				for (let i = a; i < b; i++) {
+					if (mask[i - base]) continue;
+					let j = i;
+					while (j < b && !mask[j - base]) j++;
+					edits.push([i, j, '']);
+					i = j;
+				}
+			} else {
+				const now = fn(was);
+				if (now !== was) edits.push([a, b, now]);
+			}
+		}
+		for (const [a, b, insert] of edits) {
+			const marks = pieces.find((p) => p.at <= a && a < p.at + p.text.length)!.marks;
+			const x = tr.mapping.map(start + a);
+			const y = tr.mapping.map(start + b);
+			if (insert) tr.replaceWith(x, y, schema.text(insert, marks));
+			else tr.delete(x, y);
+		}
+	}
 }
 
 /** Which characters of `a` stay when `b` is `a` with some taken out; null when it is not. */
 function kept(a: string, b: string): boolean[] | null {
 	let j = 0;
-	const mask = [...a].map(() => false);
+	const mask: boolean[] = new Array(a.length).fill(false);
 	for (let i = 0; i < a.length; i++) if (j < b.length && a[i] === b[j]) ((mask[i] = true), j++);
 	return j === b.length ? mask : null;
-}
-
-/** `fn` over each run of text from..to, every piece keeping its marks. */
-function replaceText(tr: Transaction, from: number, to: number, fn: (s: string) => string) {
-	const { schema } = tr.doc.type;
-	for (const run of textRuns(tr.doc, from, to)) {
-		const whole = run.map((p) => p.text).join('');
-		const out = fn(whole);
-		if (out === whole) continue;
-		const mask = out.length === whole.length ? null : kept(whole, out);
-		if (mask) {
-			// only characters go (spaces): delete them, in ranges, from the end
-			for (let i = whole.length - 1; i >= 0; i--) {
-				if (mask[i]) continue;
-				let j = i;
-				while (j > 0 && !mask[j - 1]) j--;
-				tr.delete(tr.mapping.map(run[0].from + j), tr.mapping.map(run[0].from + i + 1));
-				i = j;
-			}
-			continue;
-		}
-		let at = 0;
-		for (const p of run) {
-			const text = out.length === whole.length ? out.slice(at, (at += p.text.length)) : fn(p.text);
-			if (text === p.text) continue;
-			const a = tr.mapping.map(p.from);
-			const b = tr.mapping.map(p.from + p.text.length);
-			tr.replaceWith(a, b, schema.text(text, p.marks));
-		}
-	}
 }
 
 type Siblings = { parent: PMDoc; index: number; pos: number; nodes: PMDoc[] };
@@ -341,9 +358,9 @@ export function transform(editor: Editor, c: Pick<Cleanup, 'id' | 'fn'>): void {
 			return;
 		}
 		const tr = state.tr;
-		if (c.id === 'case') replaceText(tr, from, to, c.fn);
+		if (c.id === 'case') replaceText(tr, from, to, c.fn, true);
 		else if (c.id === 'tidy') {
-			replaceText(tr, from, Math.min(to, limit), c.fn);
+			replaceText(tr, from, Math.min(to, limit), c.fn, true);
 			// then runs of empty paragraphs shrink to one
 			const s = siblings(
 				tr.doc,
@@ -378,7 +395,8 @@ export function transform(editor: Editor, c: Pick<Cleanup, 'id' | 'fn'>): void {
 						tr,
 						whole ? s.pos + 1 : Math.max(from, s.pos + 1),
 						whole ? endOf(s) - 1 : Math.min(to, endOf(s) - 1),
-						c.fn
+						c.fn,
+						false
 					);
 			} else if (c.id === 'sort')
 				replaceSiblings(
