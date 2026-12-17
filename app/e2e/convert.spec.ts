@@ -146,8 +146,7 @@ test.describe('type switch', () => {
 	test('arrow keys on the switch convert', async ({ page }) => {
 		await seed(page, [note('n', { content: 'some text' })]);
 		await row(page, 'n').click();
-		await page.locator('[data-title]').focus();
-		await page.keyboard.press('Tab');
+		await button(page, 'Plain text').focus();
 		await expect(button(page, 'Plain text')).toBeFocused();
 		await page.keyboard.press('ArrowRight');
 		await expect(rich(page)).toHaveText('some text');

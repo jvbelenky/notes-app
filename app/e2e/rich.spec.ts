@@ -121,7 +121,9 @@ test.describe('rich notes', () => {
 		await row(page, 'w').click();
 		const pane = page.locator('[data-main] .pane');
 		await expect(pane).toContainText('{"x":1}');
-		await expect(pane.locator('textarea, input, [contenteditable="true"]')).toHaveCount(0);
+		await expect(
+			pane.locator('textarea, input:not([data-title]), [contenteditable="true"]')
+		).toHaveCount(0);
 		await expect(page.locator('[data-editor]')).toHaveCount(0);
 	});
 

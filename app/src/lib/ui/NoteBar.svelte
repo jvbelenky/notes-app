@@ -9,6 +9,7 @@
 	import { convertContent } from '../model/convert';
 	import type { Loss } from '../model/rich';
 	import { goneText } from './noteActions';
+	import { clock } from './clock.svelte';
 	import { formatDate } from '../model/date';
 	import { backLabel, goneInDays, placeOf, snoozedUntil } from '../model/lifecycle';
 
@@ -24,8 +25,9 @@
 	const meta = $derived.by(() => {
 		let m = formatDate(note.editedAt, app.ui.dateFormat);
 		if (place !== 'live') return m;
-		const back = snoozedUntil(note, Date.now());
-		if (back !== null) m += ` · back ${backLabel(back, Date.now())}`;
+		const now = Math.max(clock.now, Date.now());
+		const back = snoozedUntil(note, now);
+		if (back !== null) m += ` · back ${backLabel(back, now)}`;
 		return m;
 	});
 	const pills = $derived(
@@ -71,16 +73,6 @@
 	>
 		{@html ICON.outline}
 	</button>
-	{#key note.id}
-		<input
-			class="title"
-			data-title
-			aria-label="Title"
-			autocomplete="off"
-			value={note.title}
-			oninput={(e) => app.editContent(note.id, { title: e.currentTarget.value })}
-		/>
-	{/key}
 	<span class="meta" data-meta>{meta}</span>
 	{#if note.type === 'plain' || note.type === 'rich'}
 		<TypeSwitch type={note.type} onpick={pick} />
@@ -154,20 +146,6 @@
 		border-radius: 9px;
 		padding: 7px 12px 7px 6px;
 		font-weight: 600;
-	}
-	.title {
-		flex: 1 1 160px;
-		min-width: 80px;
-		border: 1px solid var(--line);
-		border-radius: 6px;
-		background: var(--bg);
-		padding: 4px 8px;
-		font-size: 15px;
-		font-weight: 600;
-		outline: none;
-	}
-	.title:focus {
-		border-color: var(--accent);
 	}
 	.meta {
 		color: var(--muted);

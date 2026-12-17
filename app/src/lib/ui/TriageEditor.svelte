@@ -6,6 +6,7 @@
 	import type { Note } from '../model/types';
 	import { ICON } from './icons';
 	import NoteEditor from './NoteEditor.svelte';
+	import NoteTitle from './NoteTitle.svelte';
 
 	let { note, ondone }: { note: Note; ondone: () => void } = $props();
 
@@ -34,13 +35,7 @@
 			>{/each}
 		{#if tags.length === 0}<span class="tag">Stream</span>{/if}
 	</div>
-	<input
-		class="te-title"
-		aria-label="Title"
-		autocomplete="off"
-		value={note.title}
-		oninput={(e) => app.editContent(note.id, { title: e.currentTarget.value })}
-	/>
+	<NoteTitle {note} compact />
 	<NoteEditor {note} compact />
 </div>
 <button class="te-done" onclick={ondone}>{@html ICON.check}<span>Done</span></button>
@@ -79,15 +74,6 @@
 		flex-wrap: wrap;
 		font-size: 12px;
 		color: var(--muted);
-	}
-	.te-title {
-		border: 0;
-		background: transparent;
-		font-size: 19px;
-		font-weight: 650;
-		color: var(--fg);
-		padding: 2px 0;
-		outline: none;
 	}
 	.te-done {
 		position: absolute;

@@ -10,6 +10,34 @@ async function addNote(page: Page, text: string, title = '') {
 	if (title) await titleField(page).fill(title);
 }
 
+test.describe('note title', () => {
+	test('is a large bold borderless first line of the page, not in the bar', async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'New note' }).click();
+		await editor(page).fill('body text');
+		const title = page.locator('[data-main] .pane').locator('[data-title]');
+		await expect(title).toHaveCount(1);
+		await expect(title).toHaveAttribute('placeholder', 'Untitled');
+		await expect(title).toHaveCSS('border-top-width', '0px');
+		await expect(title).toHaveCSS('font-weight', '700');
+		const size = await title.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+		expect(size).toBeGreaterThanOrEqual(28);
+		const t = (await title.boundingBox())!;
+		const b = (await editor(page).boundingBox())!;
+		expect(t.y).toBeLessThan(b.y);
+	});
+
+	test('Enter moves to the body, and renaming from the list still shows', async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'New note' }).click();
+		await editor(page).fill('body text');
+		await titleField(page).fill('Groceries');
+		await titleField(page).press('Enter');
+		await expect(editor(page)).toBeFocused();
+		await expect(titleField(page)).toHaveValue('Groceries');
+	});
+});
+
 test.describe('desktop note pane', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
