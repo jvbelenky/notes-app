@@ -5,6 +5,7 @@
 	import { imageNode, parseDoc } from '../model/rich';
 	import { imageFiles, storeImages } from '../images/store';
 	import { looksLikeCode } from '../model/code';
+	import { continueList, toggleCheck, type Edit } from '../model/lists';
 	import { openUrl, urlAt } from '../links';
 	import { isPhone } from './noteActions';
 	import LinkChip from './LinkChip.svelte';
@@ -63,6 +64,35 @@
 		app.convert(note.id, 'rich');
 	}
 
+	/** Applies an edit as one undo step; where the browser will not, the text is set directly. */
+	function apply(el: HTMLTextAreaElement, e: Edit) {
+		el.focus();
+		el.setSelectionRange(e.from, e.to);
+		const done = e.insert
+			? document.execCommand('insertText', false, e.insert)
+			: document.execCommand('delete');
+		if (done) return;
+		el.setRangeText(e.insert, e.from, e.to, 'end');
+		el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+	}
+
+	/** Enter continues a list; Ctrl+Enter ticks the caret's line. */
+	function keydown(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+		const el = e.currentTarget;
+		if (e.key !== 'Enter' || e.isComposing || el.readOnly || note.type !== 'plain') return;
+		if (e.ctrlKey || e.metaKey) {
+			if (e.altKey || e.shiftKey) return;
+			e.preventDefault();
+			apply(el, toggleCheck(el.value, el.selectionStart));
+			return;
+		}
+		if (e.altKey || e.shiftKey || el.selectionStart !== el.selectionEnd) return;
+		const edit = continueList(el.value, el.selectionStart);
+		if (!edit) return;
+		e.preventDefault();
+		apply(el, edit);
+	}
+
 	/** Ctrl+click follows the link under the caret; on the phone, a tap on one offers to. */
 	function click(e: MouseEvent & { currentTarget: HTMLTextAreaElement }) {
 		const el = e.currentTarget;
@@ -110,6 +140,7 @@
 		oninput={input}
 		onpaste={paste}
 		onclick={click}
+		onkeydown={keydown}
 	></textarea>
 	{#if chip && chip.id === note.id}
 		<LinkChip url={chip.url} x={chip.x} y={chip.y} onclose={() => (chip = null)} />

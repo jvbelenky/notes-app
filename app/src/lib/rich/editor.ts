@@ -122,6 +122,28 @@ export async function insertImages(editor: Editor, files: Blob[]): Promise<boole
 	return saved;
 }
 
+/** Mod-Enter ticks the task item at the selection; elsewhere it turns the block into an unticked one. */
+const TaskToggle = Extension.create({
+	name: 'taskToggle',
+	addKeyboardShortcuts() {
+		return {
+			'Mod-Enter': () => {
+				const { state } = this.editor;
+				const $from = state.selection.$from;
+				for (let d = $from.depth; d > 0; d--) {
+					const n = $from.node(d);
+					if (n.type.name !== 'taskItem') continue;
+					return this.editor.commands.command(({ tr }) => {
+						tr.setNodeMarkup($from.before(d), undefined, { ...n.attrs, checked: !n.attrs.checked });
+						return true;
+					});
+				}
+				return this.editor.commands.toggleTaskList();
+			}
+		};
+	}
+});
+
 /** Mod-z with nothing left to undo asks `undoPast`, which returns whether it did something. */
 const UndoPast = Extension.create<{ undoPast: () => boolean }>({
 	name: 'undoPast',
@@ -156,6 +178,7 @@ export function createRichEditor(
 		element: el,
 		extensions: [
 			...extensions,
+			TaskToggle,
 			UndoPast.configure({ undoPast: opts.undoPast ?? (() => false) }),
 			CodeBlockCopy.configure({ copied: opts.onCopied ?? (() => {}) })
 		],
