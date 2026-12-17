@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { safeUrl, urlAt } from './links';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openUrl, safeUrl, urlAt } from './links';
+
+vi.mock('@tauri-apps/plugin-opener', () => ({
+	openUrl: () => Promise.reject(new Error('no browser'))
+}));
 
 describe('safeUrl', () => {
 	it('rejects what is not a web or mail link', () => {
@@ -24,5 +28,13 @@ describe('urlAt', () => {
 	});
 	it('is null away from a link', () => {
 		expect(urlAt('no link', 2)).toBeNull();
+	});
+});
+
+describe('openUrl', () => {
+	afterEach(() => vi.unstubAllGlobals());
+	it('never rejects, even when the desktop opener fails', async () => {
+		vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+		await expect(openUrl('https://a.b/c')).resolves.toBeUndefined();
 	});
 });

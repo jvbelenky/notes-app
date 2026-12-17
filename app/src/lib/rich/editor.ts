@@ -14,39 +14,48 @@ import { NoteImage } from './image';
 
 export type RichEditor = { editor: Editor; setContent(json: string): void; destroy(): void };
 
-/** A code block with a Copy button that puts its text on the clipboard. */
-const codeBlockView: NodeViewConstructor = (node) => {
-	let shown = node;
-	const dom = document.createElement('div');
-	dom.setAttribute('data-code', '');
-	const copy = document.createElement('button');
-	copy.type = 'button';
-	copy.contentEditable = 'false';
-	copy.textContent = 'Copy';
-	copy.addEventListener('mousedown', (e) => e.preventDefault());
-	copy.addEventListener('click', () => {
-		void navigator.clipboard.writeText(shown.textContent).catch(() => {});
-	});
-	const pre = document.createElement('pre');
-	const code = document.createElement('code');
-	pre.append(code);
-	dom.append(copy, pre);
-	return {
-		dom,
-		contentDOM: code,
-		update: (n) => {
-			if (n.type !== shown.type) return false;
-			shown = n;
-			return true;
-		},
-		stopEvent: (e) => copy.contains(e.target as Node),
-		ignoreMutation: (m) => !code.contains(m.target)
+/** A code block with a Copy button that puts its text on the clipboard; `copied` hears how it went. */
+const codeBlockView =
+	(copied: (ok: boolean) => void): NodeViewConstructor =>
+	(node) => {
+		let shown = node;
+		const dom = document.createElement('div');
+		dom.setAttribute('data-code', '');
+		const copy = document.createElement('button');
+		copy.type = 'button';
+		copy.contentEditable = 'false';
+		copy.textContent = 'Copy';
+		copy.addEventListener('mousedown', (e) => e.preventDefault());
+		copy.addEventListener('click', () => {
+			navigator.clipboard.writeText(shown.textContent).then(
+				() => copied(true),
+				() => copied(false)
+			);
+		});
+		const pre = document.createElement('pre');
+		const code = document.createElement('code');
+		pre.append(code);
+		dom.append(copy, pre);
+		return {
+			dom,
+			contentDOM: code,
+			update: (n) => {
+				if (n.type !== shown.type) return false;
+				shown = n;
+				return true;
+			},
+			stopEvent: (e) => copy.contains(e.target as Node),
+			ignoreMutation: (m) => !code.contains(m.target)
+		};
 	};
-};
 
-const CodeBlockCopy = Extension.create({
+const CodeBlockCopy = Extension.create<{ copied: (ok: boolean) => void }>({
 	name: 'codeBlockCopy',
-	addProseMirrorPlugins: () => [new Plugin({ props: { nodeViews: { codeBlock: codeBlockView } } })]
+	addOptions: () => ({ copied: () => {} }),
+	addProseMirrorPlugins() {
+		const nodeViews = { codeBlock: codeBlockView(this.options.copied) };
+		return [new Plugin({ props: { nodeViews } })];
+	}
 });
 
 const extensions: Extensions = [
@@ -64,8 +73,7 @@ const extensions: Extensions = [
 	Footnote,
 	TaskList,
 	TaskItem.configure({ nested: true }),
-	NoteImage,
-	CodeBlockCopy
+	NoteImage
 ];
 const schema = getSchema(extensions);
 
@@ -135,6 +143,8 @@ export function createRichEditor(
 		undoPast?: () => boolean;
 		/** A pasted or dropped image could not be stored. */
 		onNotSaved?: () => void;
+		/** A code block's Copy finished: true when its text is on the clipboard. */
+		onCopied?: (ok: boolean) => void;
 		/** A link was clicked without Ctrl (Ctrl+click opens it). */
 		onLink?: (url: string, at: DOMRect) => void;
 	}
@@ -144,11 +154,23 @@ export function createRichEditor(
 	let loaded = { doc: null as PMDoc | null, json: opts.content };
 	const editor = new Editor({
 		element: el,
-		extensions: [...extensions, UndoPast.configure({ undoPast: opts.undoPast ?? (() => false) })],
+		extensions: [
+			...extensions,
+			UndoPast.configure({ undoPast: opts.undoPast ?? (() => false) }),
+			CodeBlockCopy.configure({ copied: opts.onCopied ?? (() => {}) })
+		],
 		content: docOf(opts.content),
 		editable: opts.editable,
 		editorProps: {
 			handleTextInput: typeOver,
+			handleDOMEvents: {
+				// a link is followed only by Ctrl+click (handleClick), never by the webview itself
+				click: (view, event) => {
+					const a = (event.target as Element | null)?.closest?.('a[href]');
+					if (a && view.dom.contains(a)) event.preventDefault();
+					return false;
+				}
+			},
 			handleClick: (view, _pos, event) => {
 				const a = (event.target as Element | null)?.closest?.('a[href]');
 				const url = a && view.dom.contains(a) ? a.getAttribute('href') : null;

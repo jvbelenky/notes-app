@@ -24,10 +24,17 @@ export function urlAt(text: string, index: number): string | null {
 	return null;
 }
 
-/** Opens a link in the browser (the default one, on desktop). Anything unsafe does nothing. */
+/**
+ * Opens a link in the browser (the default one, on desktop). Anything unsafe does nothing, and
+ * it never rejects: a link that would not open is left as it was.
+ */
 export async function openUrl(url: string): Promise<void> {
 	const safe = safeUrl(url);
 	if (!safe) return;
-	if (isDesktop()) await (await import('@tauri-apps/plugin-opener')).openUrl(safe);
-	else window.open(safe, '_blank', 'noopener');
+	try {
+		if (isDesktop()) await (await import('@tauri-apps/plugin-opener')).openUrl(safe);
+		else window.open(safe, '_blank', 'noopener');
+	} catch {
+		// nothing to undo
+	}
 }

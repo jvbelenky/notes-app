@@ -55,6 +55,33 @@ async function stubOpen(page: Page) {
 }
 const opened = (page: Page) => page.evaluate(() => (window as any).__opened as string[]);
 
+/** Where the middle of `url` sits in the plain editor, measured on a copy of its text. */
+const urlPoint = (page: Page, url: string) =>
+	page.locator('textarea[data-editor]').evaluate((el: HTMLTextAreaElement, url) => {
+		const cs = getComputedStyle(el);
+		const m = document.createElement('div');
+		for (const k of ['font', 'padding', 'border', 'letterSpacing', 'lineHeight', 'boxSizing'])
+			(m.style as any)[k] = (cs as any)[k];
+		Object.assign(m.style, {
+			position: 'absolute',
+			visibility: 'hidden',
+			whiteSpace: 'pre-wrap',
+			overflowWrap: cs.overflowWrap,
+			width: el.clientWidth + 'px',
+			top: '0',
+			left: '0'
+		});
+		const i = el.value.indexOf(url);
+		const span = document.createElement('span');
+		span.textContent = url;
+		m.append(el.value.slice(0, i), span, el.value.slice(i + url.length));
+		document.body.append(m);
+		const a = m.getBoundingClientRect();
+		const r = span.getClientRects()[0];
+		m.remove();
+		return { x: r.left - a.left + Math.min(r.width / 2, 40), y: r.top - a.top + r.height / 2 };
+	}, url);
+
 const row = (page: Page, id: string) => page.locator(`[data-rail] [data-id="${id}"]`);
 const rich = (page: Page) => page.locator('[data-editor][contenteditable="true"]');
 const plain = (page: Page) => page.locator('textarea[data-editor]');
@@ -149,9 +176,10 @@ test.describe('outline', () => {
 		await expect
 			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 			.toBe('npm run build\nnpm run deploy');
+		await expect(page.locator('.toast')).toContainText('Copied');
 	});
 
-	test('ctrl+click opens link', async ({ page }) => {
+	test('ctrl+click opens link', async ({ page, context }) => {
 		const url = 'https://example.com/plain';
 		await seed(page, [
 			note('p', { type: 'plain', content: `see ${url} now` }),
@@ -167,9 +195,10 @@ test.describe('outline', () => {
 			})
 		]);
 		await stubOpen(page);
+		let popups = 0;
+		context.on('page', () => popups++);
 		await row(page, 'p').click();
-		// past the padding and "see ", inside the URL
-		const at = { x: 16 + 12 * 8, y: 16 + 10 };
+		const at = await urlPoint(page, url);
 		await plain(page).click({ position: at });
 		expect(await opened(page)).toEqual([]);
 		await plain(page).click({ position: at, modifiers: ['Control'] });
@@ -181,6 +210,9 @@ test.describe('outline', () => {
 		expect(await opened(page)).toEqual([url]);
 		await link.click({ modifiers: ['Control'] });
 		await expect.poll(() => opened(page)).toEqual([url, 'https://example.com/rich']);
+		await page.waitForTimeout(300);
+		expect(await opened(page)).toEqual([url, 'https://example.com/rich']);
+		expect(popups).toBe(0);
 	});
 });
 

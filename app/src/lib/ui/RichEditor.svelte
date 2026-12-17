@@ -79,6 +79,7 @@
 					},
 					onTransaction: () => tick++,
 					onNotSaved: () => (app.toast = { text: 'Not saved' }),
+					onCopied: (ok) => (app.toast = { text: ok ? 'Copied' : 'Could not copy' }),
 					onLink: (url, at) => {
 						if (isPhone()) chip = { url, x: at.left + at.width / 2, y: at.bottom };
 					},

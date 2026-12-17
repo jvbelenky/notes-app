@@ -4,7 +4,7 @@ const COMMANDS =
 	'sudo|ssh|scp|git|npm|npx|pnpm|yarn|uv|pip|python|node|cd|ls|cat|curl|wget|docker|kubectl|cargo|rustup|make|export|source';
 const COMMAND = new RegExp(`^(?:\\$ |# (?=(?:${COMMANDS})(?: |$))|(?:${COMMANDS})(?: |$))`);
 const ENDS = /[;{})\\]$/;
-const SYMBOLS = /=>|::|&&|\|\|| \| |\$\(|\S:\/\/\S/;
+const SYMBOLS = /=>|::|&&|\|\|| \| |\$\(/;
 const INDENTED = /^ {2,}[{}[\]();=<>]/;
 
 const LINES = 40;
