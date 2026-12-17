@@ -590,7 +590,7 @@ test.describe('tag editor (phone)', () => {
 		await expect(bub(page, 'lab')).toHaveAttribute('style', /--t-red/);
 		const name = sheet(page).getByRole('textbox', { name: 'Name' });
 		await name.fill('bench');
-		await sheet(page).locator('.tp-done').tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await expect(sheet(page)).toHaveCount(0);
 		await expect(bub(page, 'lab')).toHaveText('bench');
 	});
@@ -602,7 +602,7 @@ test.describe('tag editor (phone)', () => {
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('illuminate');
 		await expect(chips).toHaveText(['Top', 'guv-calcs', 'lab']);
 		await expect(pressed).toHaveText('Top');
-		await sheet(page).locator('.tp-done').tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 
 		await longPress(page, label('sub'), 700);
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('sub');
@@ -629,7 +629,7 @@ test.describe('tag editor (phone)', () => {
 		await bub(page, 'deep').tap();
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('deep');
 		await expect(crumbs(page).locator('.here')).toHaveText('sub');
-		await sheet(page).locator('.tp-done').tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await crumbs(page).getByRole('button', { name: 'All tags' }).tap();
 		await expect(crumbs(page)).toHaveCount(0);
 		await expect(bub(page, 'guv-calcs')).toBeVisible();
@@ -648,7 +648,7 @@ test.describe('tag editor (phone)', () => {
 		await longPress(page, label('illuminate'), 700);
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('illuminate');
 		await expect(crumbs(page)).toHaveCount(0);
-		await sheet(page).locator('.tp-done').tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await longPress(page, label('lab'), 700);
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toHaveValue('lab');
 	});
@@ -702,7 +702,7 @@ test.describe('tag editor (phone)', () => {
 		await page.locator(label('sub')).tap();
 		await plus(page).tap();
 		await sheet(page).getByRole('textbox', { name: 'Name' }).fill('fresh');
-		await sheet(page).locator('.tp-done').tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		const here = await box(level(page));
 		const c = centre(here);
 		const R = here.width / 2;
@@ -795,7 +795,7 @@ test.describe('tag editor (phone)', () => {
 		const name = sheet(page).getByRole('textbox', { name: 'Name' });
 		await expect(name).toBeFocused();
 		await name.fill('fresh');
-		await sheet(page).locator('.tp-done').tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await expect(
 			cloud(page).locator('[data-t][data-in="illuminate"]', { hasText: 'fresh' })
 		).toBeVisible();
@@ -808,7 +808,7 @@ test.describe('tag editor (phone)', () => {
 	test('Done beside the name saves a new tag', async ({ page }) => {
 		await plus(page).tap();
 		await page.keyboard.type('reading');
-		await sheet(page).locator('.tp-namerow').getByRole('button', { name: 'Done' }).tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await expect(sheet(page)).toHaveCount(0);
 		await expect(cloud(page).locator('[data-t]', { hasText: 'reading' })).toBeVisible();
 	});
@@ -818,7 +818,7 @@ test.describe('tag editor (phone)', () => {
 		await plus(page).tap();
 		await expect(sheet(page).getByRole('textbox', { name: 'Name' })).toBeFocused();
 		await expect(cloud(page).locator('[data-t]')).toHaveCount(count + 1);
-		await sheet(page).locator('.tp-done').tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await expect(sheet(page)).toHaveCount(0);
 		await expect(cloud(page).locator('[data-t]')).toHaveCount(count);
 	});
@@ -828,7 +828,7 @@ test.describe('tag editor (phone)', () => {
 		await plus(page).tap();
 		await sheet(page).getByRole('button', { name: 'red' }).tap();
 		await expect(page.locator('.toast')).toBeVisible();
-		await sheet(page).locator('.tp-done').tap();
+		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await expect(cloud(page).locator('[data-t]')).toHaveCount(count);
 		await expect(page.locator('.toast')).toHaveCount(0);
 		await expect(page.locator('.bar').getByRole('button', { name: 'Undo' })).toBeDisabled();

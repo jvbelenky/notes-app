@@ -485,8 +485,6 @@
 					<button class="tp-del" onclick={() => remove(cur.id)}
 						>{@html ICON.trash}<span>Delete</span></button
 					>
-					<span class="spacer"></span>
-					<button class="tp-done" onclick={commit}>{@html ICON.check}<span>Done</span></button>
 				</div>
 			</div>
 		{/key}
@@ -736,8 +734,7 @@
 		align-items: center;
 		gap: 10px;
 	}
-	.tp-del,
-	.tp-done {
+	.tp-del {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
@@ -750,14 +747,7 @@
 		background: transparent;
 		padding: 10px 12px;
 	}
-	.tp-done {
-		padding: 10px 18px;
-		border-radius: 12px;
-		background: var(--accent);
-		color: var(--accent-fg);
-	}
-	.tp-del :global(svg.i),
-	.tp-done :global(svg.i) {
+	.tp-del :global(svg.i) {
 		width: 17px;
 		height: 17px;
 	}
