@@ -93,6 +93,9 @@ test.describe('type switch', () => {
 	});
 
 	test('typing "# " promotes', async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (e) => errors.push(e.message));
+		page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 		await seed(page, []);
 		await page.keyboard.press('Control+n');
 		await plain(page).click();
@@ -113,6 +116,7 @@ test.describe('type switch', () => {
 		await expect
 			.poll(() => plain(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart))
 			.toBe(8);
+		expect(errors).toEqual([]);
 	});
 
 	test('keys typed while the editor loads reach the heading', async ({ page }) => {

@@ -67,6 +67,7 @@
 		};
 		if (block !== null) window.addEventListener('keydown', keep);
 		const stopKeeping = () => window.removeEventListener('keydown', keep);
+		let told = false;
 		void import('../rich/editor').then((m) => {
 			const { createRichEditor, transform } = m;
 			stopKeeping();
@@ -82,9 +83,16 @@
 						last = json;
 						app.editContent(id, { content: json });
 					},
+					// told after the transaction: one can come while Svelte is mid-update (a blur as
+					// this editor is taken away), when no state may change
 					onTransaction: () => {
-						tick++;
-						if (counted && rich) counted(m.findCount(rich.editor.state));
+						if (told) return;
+						told = true;
+						queueMicrotask(() => {
+							told = false;
+							tick++;
+							if (counted && rich) counted(m.findCount(rich.editor.state));
+						});
 					},
 					onNotSaved: () => (app.toast = { text: 'Not saved' }),
 					onCopied: (ok) => (app.toast = { text: ok ? 'Copied' : 'Could not copy' }),
@@ -147,7 +155,7 @@
 				editor.commands.focus(blockEnd(editor, block));
 				if (typed) editor.view.dispatch(editor.state.tr.insertText(typed));
 			} else if (compact) editor.commands.focus('end');
-		});
+		}, stopKeeping);
 		return () => {
 			gone = true;
 			stopKeeping();
