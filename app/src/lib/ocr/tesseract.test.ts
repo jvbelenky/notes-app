@@ -1,0 +1,63 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+type Opts = { errorHandler?: (e: unknown) => void };
+const recognize = vi.fn(async () => ({ data: { text: 'hi' } }));
+const terminate = vi.fn(async () => {});
+const createWorker = vi.fn<(l: string, o: unknown, opts: Opts) => Promise<unknown>>();
+vi.mock('tesseract.js', () => ({ createWorker }));
+
+const bytes = new ArrayBuffer(2);
+
+describe('tesseract', () => {
+	beforeEach(() => {
+		vi.resetModules();
+		createWorker.mockReset();
+		recognize.mockClear();
+	});
+	afterEach(() => vi.useRealTimers());
+
+	it('makes one worker and keeps it', async () => {
+		createWorker.mockResolvedValue({ recognize, terminate });
+		const { recognize: read } = await import('./tesseract');
+		expect(await read(bytes)).toBe('hi');
+		expect(await read(bytes)).toBe('hi');
+		expect(createWorker).toHaveBeenCalledTimes(1);
+		expect(recognize).toHaveBeenCalledTimes(2);
+	});
+
+	it('a failed start rejects, and the next read starts afresh', async () => {
+		// tesseract reports a failed language load only to errorHandler; createWorker never settles
+		createWorker.mockImplementationOnce((_l, _o, opts) => {
+			queueMicrotask(() => opts.errorHandler?.('network error'));
+			return new Promise(() => {});
+		});
+		createWorker.mockResolvedValueOnce({ recognize, terminate });
+		const { recognize: read } = await import('./tesseract');
+		await expect(read(bytes)).rejects.toBe('network error');
+		expect(await read(bytes)).toBe('hi');
+		expect(createWorker).toHaveBeenCalledTimes(2);
+	});
+
+	it('a start that stalls gives up', async () => {
+		vi.useFakeTimers();
+		createWorker.mockReturnValueOnce(new Promise(() => {}));
+		const { recognize: read } = await import('./tesseract');
+		const r = read(bytes);
+		const caught = expect(r).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(60_000);
+		await caught;
+	});
+
+	it('a worker that starts after giving up is let go', async () => {
+		vi.useFakeTimers();
+		let started: (w: unknown) => void = () => {};
+		createWorker.mockReturnValueOnce(new Promise((r) => (started = r)));
+		const { recognize: read } = await import('./tesseract');
+		const caught = expect(read(bytes)).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(60_000);
+		await caught;
+		started({ recognize, terminate });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(terminate).toHaveBeenCalled();
+	});
+});

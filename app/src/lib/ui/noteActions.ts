@@ -129,12 +129,13 @@ export async function readImages(
 	ids: string[],
 	use: (text: string) => void | Promise<void>
 ): Promise<void> {
-	app.toast = { text: 'Reading…' };
+	// up however long reading takes (the first read in a browser downloads the OCR files)
+	app.toast = { text: 'Reading…', stay: true };
 	// as the state holds it (a proxy), to tell it from a newer toast
 	const reading = app.toast;
 	const done = (text: string | null) => {
 		// a newer toast (another action) stays
-		if (app.toast === reading) app.toast = text === null ? null : { text };
+		if (app.toast === reading || app.toast === null) app.toast = text === null ? null : { text };
 	};
 	const texts: string[] = [];
 	try {

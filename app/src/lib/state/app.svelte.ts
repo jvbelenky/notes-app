@@ -50,6 +50,8 @@ export interface VersionServer {
 export interface Toast {
 	text: string;
 	undo?: () => void;
+	/** Stays up until replaced, not gone after a few seconds. */
+	stay?: boolean;
 }
 
 const DEFAULT_UI: UiState = {

@@ -2,13 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 const recognize = vi.fn();
-let loads = 0;
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-vi.mock('./tesseract', () => {
-	loads++;
-	return { recognize };
-});
+vi.mock('./tesseract', () => ({ recognize }));
 
 const { ocrImage } = await import('./index');
 
@@ -29,7 +25,7 @@ describe('ocrImage', () => {
 		expect(recognize).not.toHaveBeenCalled();
 	});
 
-	it('web uses tesseract, loaded once', async () => {
+	it('web uses tesseract', async () => {
 		vi.stubGlobal('window', {});
 		recognize.mockResolvedValue('from tesseract');
 		expect(await ocrImage(bytes)).toBe('from tesseract');
@@ -37,7 +33,6 @@ describe('ocrImage', () => {
 		expect(recognize).toHaveBeenCalledTimes(2);
 		expect(recognize).toHaveBeenCalledWith(bytes);
 		expect(invoke).not.toHaveBeenCalled();
-		expect(loads).toBe(1);
 	});
 
 	it('trims and joins', async () => {

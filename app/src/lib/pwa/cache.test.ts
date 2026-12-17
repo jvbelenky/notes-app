@@ -52,4 +52,10 @@ describe('service worker cache helpers', () => {
 		expect(OCR_CACHE).toBe('ocr-tesseract-7');
 		expect(staleCaches(['notes-a', OCR_CACHE, 'notes-b'], 'notes-b')).toEqual(['notes-a']);
 	});
+
+	it('older ocr caches go on activation', () => {
+		expect(staleCaches(['ocr-tesseract-6', OCR_CACHE, 'notes-b', 'other'], 'notes-b')).toEqual([
+			'ocr-tesseract-6'
+		]);
+	});
 });
