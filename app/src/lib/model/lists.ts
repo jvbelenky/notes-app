@@ -1,7 +1,7 @@
 export type Edit = { from: number; to: number; insert: string };
 
-const ITEM = /^(\s*)(?:([-*])|(\d+)\.)\s(?:\[([ xX])\]\s)?/;
-const CHECK = /^(\s*)(?:[-*]\s)?\[([ xX])\]\s/;
+const ITEM = /^(\s*)(?:([-*])|(\d+)\.)\s(?:\[([ xX])\](?:\s|$))?/;
+const CHECK = /^(\s*)(?:[-*]\s)?\[([ xX])\](?:\s|$)/;
 
 function lineAt(text: string, caret: number) {
 	const start = text.lastIndexOf('\n', caret - 1) + 1;
@@ -34,8 +34,8 @@ export function toggleCheck(text: string, caret: number): Edit {
 		return { from: box, to: box + 1, insert: m[2] === ' ' ? 'x' : ' ' };
 	}
 	const bullet = ITEM.exec(line);
-	if (bullet && bullet[2]) {
-		// `- a` gains a box
+	if (bullet) {
+		// `- a` and `1. a` gain a box
 		const at = start + bullet[0].length;
 		return { from: at, to: at, insert: '[ ] ' };
 	}

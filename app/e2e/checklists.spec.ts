@@ -60,6 +60,18 @@ test.describe('checklists', () => {
 		await expect(plain(page)).toHaveValue('- [ ] milk\n- [ ] eggs');
 	});
 
+	test('plain: Enter continuation is one undo step', async ({ page }) => {
+		await seed(page, [note('n', { content: 'start' })]);
+		await row(page, 'n').click();
+		await plain(page).click();
+		await page.keyboard.press('Control+a');
+		await page.keyboard.type('- [ ] milk');
+		await page.keyboard.press('Enter');
+		await expect(plain(page)).toHaveValue('- [ ] milk\n- [ ] ');
+		await page.keyboard.press('Control+z');
+		await expect(plain(page)).toHaveValue('- [ ] milk');
+	});
+
 	test('plain: Enter on an empty item ends the list', async ({ page }) => {
 		await seed(page, [note('n', { content: 'start' })]);
 		await row(page, 'n').click();
@@ -109,4 +121,24 @@ test.describe('checklists', () => {
 		await page.keyboard.press('Control+Enter');
 		await expect(items.nth(1).locator('input')).not.toBeChecked();
 	});
+
+	for (const [name, block, sel] of [
+		[
+			'heading',
+			{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Head' }] },
+			'h1'
+		],
+		['code block', { type: 'codeBlock', content: [{ type: 'text', text: 'code' }] }, 'pre']
+	] as const) {
+		test(`rich: Ctrl+Enter in a ${name} makes no task list`, async ({ page }) => {
+			await seed(page, [
+				note('r', { type: 'rich', content: JSON.stringify({ type: 'doc', content: [block] }) })
+			]);
+			await row(page, 'r').click();
+			await rich(page).locator(sel).click();
+			await page.keyboard.press('Control+Enter');
+			await expect(rich(page).locator('ul[data-type="taskList"]')).toHaveCount(0);
+			await expect(rich(page).locator(sel)).toHaveCount(1);
+		});
+	}
 });

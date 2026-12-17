@@ -122,7 +122,7 @@ export async function insertImages(editor: Editor, files: Blob[]): Promise<boole
 	return saved;
 }
 
-/** Mod-Enter ticks the task item at the selection; elsewhere it turns the block into an unticked one. */
+/** Mod-Enter ticks the task item at the selection; in a paragraph it makes an unticked one. */
 const TaskToggle = Extension.create({
 	name: 'taskToggle',
 	addKeyboardShortcuts() {
@@ -138,6 +138,8 @@ const TaskToggle = Extension.create({
 						return true;
 					});
 				}
+				// a heading or code block stays what it is; the default Mod-Enter runs
+				if ($from.parent.type.name !== 'paragraph') return false;
 				return this.editor.commands.toggleTaskList();
 			}
 		};

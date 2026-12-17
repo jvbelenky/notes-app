@@ -20,6 +20,11 @@ describe('continueList', () => {
 		expect(continueList('plain', 5)).toBeNull();
 		expect(continueList('# head', 6)).toBeNull();
 	});
+	it('continues a numbered checklist', () => expect(enter('1. [ ] a')).toBe('1. [ ] a\n2. [ ] '));
+	it('takes a box with no space after it as a box', () => {
+		expect(enter('- [ ] a\n- [x]')).toBe('- [ ] a\n');
+		expect(enter('- [x] a')).toBe('- [x] a\n- [ ] ');
+	});
 	it('works on a later line', () => expect(enter('x\n- a\ny', 5)).toBe('x\n- a\n- \ny'));
 });
 
@@ -34,6 +39,11 @@ describe('toggleCheck', () => {
 	it('keeps indentation', () => {
 		expect(t('  - [ ] a')).toBe('  - [x] a');
 		expect(t('  a')).toBe('  - [ ] a');
+	});
+	it('adds the box to a numbered item', () => expect(t('1. a')).toBe('1. [ ] a'));
+	it('ticks a box with no space after it', () => {
+		expect(t('- [ ]')).toBe('- [x]');
+		expect(t('- [x]')).toBe('- [ ]');
 	});
 	it('acts on the caret line', () => expect(t('- [ ] a\n- [ ] b', 3)).toBe('- [x] a\n- [ ] b'));
 });
