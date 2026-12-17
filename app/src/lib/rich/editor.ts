@@ -14,7 +14,7 @@ import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes'
 import { NoteImage } from './image';
 import { findPlugin } from './find';
 
-export { endFind, find, findStep, replaceAll, replaceOne } from './find';
+export { endFind, find, findCount, findStep, replaceAll, replaceOne } from './find';
 
 export type RichEditor = { editor: Editor; setContent(json: string): void; destroy(): void };
 

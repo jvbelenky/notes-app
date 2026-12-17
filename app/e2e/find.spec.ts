@@ -150,6 +150,125 @@ test.describe('find and replace', () => {
 			.toBe(scrolled);
 	});
 
+	test('the current match follows edits made before it', async ({ page }) => {
+		await openPlain(page, 'foo foo');
+		await page.keyboard.press('Control+f');
+		await page.keyboard.type('foo');
+		await page.keyboard.press('Enter');
+		await expect.poll(() => selection(page)).toEqual([4, 7]);
+		await plain(page).evaluate((el: HTMLTextAreaElement) => {
+			el.focus();
+			el.setSelectionRange(0, 0);
+		});
+		await page.keyboard.type('xxxxx');
+		await field(page).focus();
+		await page.keyboard.press('Enter');
+		await expect.poll(() => selection(page)).toEqual([5, 8]);
+	});
+
+	test('the field turns invalid when edits or a replace leave no match', async ({ page }) => {
+		await openPlain(page, 'foo bar');
+		await page.keyboard.press('Control+h');
+		await page.keyboard.type('bar');
+		await expect(hits(page)).toHaveCount(1);
+		await plain(page).evaluate((el: HTMLTextAreaElement) => {
+			el.focus();
+			el.setSelectionRange(7, 7);
+		});
+		await page.keyboard.press('Backspace');
+		await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
+		await page.keyboard.type('r');
+		await expect(field(page)).not.toHaveAttribute('aria-invalid', 'true');
+		await replaceField(page).fill('baz');
+		await button(page, 'Replace').click();
+		await expect(plain(page)).toHaveValue('foo baz');
+		await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
+	});
+
+	test('a replace never turns the note rich', async ({ page }) => {
+		await openPlain(page, '#x');
+		await page.keyboard.press('Control+h');
+		await page.keyboard.type('x');
+		await replaceField(page).fill(' ');
+		await button(page, 'Replace').click();
+		await expect(plain(page)).toHaveValue('# ');
+		await expect(rich(page)).toHaveCount(0);
+	});
+
+	test('All keeps the view where it was', async ({ page }) => {
+		const lines = Array.from({ length: 200 }, (_, i) => `line ${i} fox`);
+		await openPlain(page, lines.join('\n'));
+		await page.keyboard.press('Control+h');
+		await page.keyboard.type('fox');
+		await expect(hits(page)).toHaveCount(200);
+		await plain(page).evaluate((el: HTMLTextAreaElement) => (el.scrollTop = 2000));
+		await replaceField(page).fill('fox!');
+		await button(page, 'All').click();
+		await expect(plain(page)).toHaveValue(lines.map((l) => l + '!').join('\n'));
+		await page.waitForTimeout(100);
+		expect(await plain(page).evaluate((el: HTMLTextAreaElement) => el.scrollTop)).toBeGreaterThan(
+			1500
+		);
+	});
+
+	test('a long note with many matches does not slow typing', async ({ page }) => {
+		const words = 'the quick brown fox jumps over the lazy dog and keeps on running\n';
+		await openPlain(page, words.repeat(Math.ceil(50_000 / words.length)));
+		// 20 keystrokes' work: the input itself, then the next frame up to its layout
+		const typing = () =>
+			plain(page).evaluate(async (el: HTMLTextAreaElement) => {
+				el.focus();
+				const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
+				let total = 0;
+				for (let i = 0; i < 20; i++) {
+					await frame();
+					const t0 = performance.now();
+					el.setRangeText('e', 100, 100, 'end');
+					el.dispatchEvent(
+						new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'e' })
+					);
+					await Promise.resolve();
+					const sync = performance.now() - t0;
+					const start = await frame();
+					void el.offsetHeight;
+					total += sync + (performance.now() - start);
+				}
+				return total;
+			});
+		const closed = await typing();
+		await page.keyboard.press('Control+f');
+		await page.keyboard.type('e');
+		await expect(field(page)).not.toHaveAttribute('aria-invalid', 'true');
+		await expect.poll(() => hits(page).count()).toBeGreaterThan(1000);
+		// typing in the note: too many matches to draw while it has the focus
+		await plain(page).focus();
+		await expect(hits(page)).toHaveCount(0);
+		const open = await typing();
+		// measured against the same typing with the bar closed, so a busy machine slows both
+		expect(open).toBeLessThan(closed * 2 + 100);
+		await field(page).focus();
+		await expect.poll(() => hits(page).count()).toBeGreaterThan(1000);
+	});
+
+	test('rich: stepping keeps the match clear of the toolbar and bar', async ({ page }) => {
+		const content = JSON.stringify({
+			type: 'doc',
+			content: Array.from({ length: 120 }, (_, i) => para(text(i % 10 ? `line ${i}` : `fox ${i}`)))
+		});
+		await seed(page, [note('r', { type: 'rich', content })]);
+		await row(page, 'r').click();
+		await rich(page).click();
+		await page.keyboard.press('Control+h');
+		await page.keyboard.type('fox');
+		await expect(hits(page)).toHaveCount(12);
+		for (let i = 0; i < 12; i++) {
+			await page.keyboard.press('Shift+Enter');
+			const box = (await page.locator('[data-find-cur]').boundingBox())!;
+			const head = (await bar(page).boundingBox())!;
+			expect(box.y).toBeGreaterThanOrEqual(head.y + head.height);
+		}
+	});
+
 	test('rich: highlights are decorations; All keeps marks and undoes in one step', async ({
 		page
 	}) => {

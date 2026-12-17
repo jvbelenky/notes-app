@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import { app } from '../state/app.svelte';
 	import type { Note } from '../model/types';
 	import { convertContent, promotesAt } from '../model/convert';
@@ -9,6 +9,7 @@
 	import {
 		findMatches,
 		firstFrom,
+		mapThroughEdit,
 		replaceAllText,
 		type FindOptions,
 		type Match
@@ -28,6 +29,8 @@
 	/** `top`: shown above the text. */
 	let { note, compact = false, top }: { note: Note; compact?: boolean; top?: Snippet } = $props();
 
+	const MAX_DRAWN = 1000;
+
 	const code = $derived(note.type === 'plain' && looksLikeCode(note.content));
 	let chip = $state<{ id: string; url: string; x: number; y: number } | null>(null);
 
@@ -35,25 +38,18 @@
 	let query = $state<{ q: string; o: FindOptions } | null>(null);
 	// where the current match is (or the first after it, once the text has changed)
 	let curAt = $state<number | null>(null);
+	// hears how many matches there are, as they are drawn
+	let counted: ((n: number) => void) | null = null;
+	let focused = $state(false);
+	// a replace is not typing: it never turns the note rich
+	let replacing = false;
 	const hits = $derived(query ? findMatches(note.content, query.q, query.o) : []);
 	const cur = $derived(curAt === null ? -1 : firstFrom(hits, curAt));
-	const parts = $derived.by(() => {
-		const out: { text: string; hit?: number }[] = [];
-		let at = 0;
-		hits.forEach((h, i) => {
-			out.push(
-				{ text: note.content.slice(at, h.from) },
-				{ text: note.content.slice(h.from, h.to), hit: i }
-			);
-			at = h.to;
-		});
-		// a last empty line is a line in a textarea, but not in a div
-		out.push({ text: note.content.slice(at) + ' ' });
-		return out;
-	});
 	let area: HTMLTextAreaElement | undefined;
 	let backdrop = $state<HTMLDivElement>();
 	let box = $state({ top: 0, left: 0, width: 0, height: 0 });
+	let frame = 0;
+	let reveal = false;
 
 	function measure() {
 		if (!area) return;
@@ -67,20 +63,57 @@
 		backdrop.scrollLeft = area.scrollLeft;
 	}
 
+	/** Draws the matches at the next frame, once however many edits come before it. */
+	function schedule() {
+		frame ||= requestAnimationFrame(() => {
+			frame = 0;
+			draw();
+		});
+	}
+
 	$effect(() => {
-		if (!backdrop) return;
-		backdrop.replaceChildren(
-			...parts.map((p) => {
-				if (p.hit === undefined) return document.createTextNode(p.text);
-				const m = document.createElement('mark');
-				m.dataset.findHit = '';
-				if (p.hit === cur) m.dataset.findCur = '';
-				m.textContent = p.text;
-				return m;
-			})
-		);
-		syncScroll();
+		void [note.content, query, curAt, focused];
+		if (query) schedule();
 	});
+
+	$effect(() => () => cancelAnimationFrame(frame));
+
+	function draw() {
+		if (!query || !backdrop) return;
+		const text = note.content;
+		counted?.(hits.length);
+		// while typing, too many matches to draw at every keystroke are not drawn at all
+		if (!hits.length || (focused && hits.length > MAX_DRAWN)) {
+			backdrop.replaceChildren();
+			return;
+		}
+		const nodes: Node[] = [];
+		let at = 0;
+		hits.forEach((h, i) => {
+			const m = document.createElement('mark');
+			m.dataset.findHit = '';
+			if (i === cur) m.dataset.findCur = '';
+			m.textContent = text.slice(h.from, h.to);
+			nodes.push(document.createTextNode(text.slice(at, h.from)), m);
+			at = h.to;
+		});
+		// a last empty line is a line in a textarea, but not in a div
+		nodes.push(document.createTextNode(text.slice(at) + ' '));
+		backdrop.replaceChildren(...nodes);
+		syncScroll();
+		if (reveal) scrollToCurrent();
+		reveal = false;
+	}
+
+	function scrollToCurrent() {
+		const m = backdrop?.querySelector<HTMLElement>('[data-find-cur]');
+		if (!area || !m) return;
+		const { scrollTop, clientHeight } = area;
+		if (m.offsetTop >= scrollTop && m.offsetTop + m.offsetHeight <= scrollTop + clientHeight)
+			return;
+		area.scrollTop = m.offsetTop - clientHeight / 3;
+		syncScroll();
+	}
 
 	/** Selects match `i` and scrolls the textarea to it, leaving the focus where it is. */
 	function select(i: number) {
@@ -88,15 +121,18 @@
 		if (!area || !h) return;
 		curAt = h.from;
 		area.setSelectionRange(h.from, h.to);
-		void tick().then(() => {
-			const m = backdrop?.querySelector<HTMLElement>('[data-find-cur]');
-			if (!area || !m) return;
-			const { scrollTop, clientHeight } = area;
-			if (m.offsetTop >= scrollTop && m.offsetTop + m.offsetHeight <= scrollTop + clientHeight)
-				return;
-			area.scrollTop = m.offsetTop - clientHeight / 3;
-			syncScroll();
-		});
+		reveal = true;
+		schedule();
+	}
+
+	/** A replace, as one undo step. */
+	function replace(el: HTMLTextAreaElement, e: Edit) {
+		replacing = true;
+		try {
+			apply(el, e);
+		} finally {
+			replacing = false;
+		}
 	}
 
 	function register(el: HTMLTextAreaElement, noteId: string) {
@@ -121,9 +157,10 @@
 				if (insert !== text) apply(el, { from, to, insert });
 				else el.focus();
 			},
-			find: (q, o) => {
+			find: (q, o, onCount) => {
 				query = { q, o };
 				curAt = null;
+				counted = onCount ?? null;
 				const found = findMatches(el.value, q, o);
 				const i = firstFrom(found, el.selectionStart);
 				if (i >= 0) select(i);
@@ -136,7 +173,7 @@
 			replaceOne: (r) => {
 				const h = hits[cur];
 				if (!h) return;
-				apply(el, { from: h.from, to: h.to, insert: r });
+				replace(el, { from: h.from, to: h.to, insert: r });
 				curAt = h.from + r.length;
 				select(cur);
 			},
@@ -145,12 +182,17 @@
 				const from = hits[0].from;
 				const to = hits[hits.length - 1].to;
 				const { q, o } = query;
-				apply(el, { from, to, insert: replaceAllText(el.value.slice(from, to), q, r, o) });
+				// the view stays where it was
+				const { scrollTop } = el;
+				replace(el, { from, to, insert: replaceAllText(el.value.slice(from, to), q, r, o) });
+				el.scrollTop = scrollTop;
+				syncScroll();
 				curAt = null;
 			},
 			endFind: () => {
 				query = null;
 				curAt = null;
+				counted = null;
 			}
 		};
 		setEditor(handle);
@@ -178,11 +220,13 @@
 		chip = null;
 		if (note.type !== 'plain') return;
 		const el = e.currentTarget;
+		const prev = note.content;
 		app.editContent(note.id, { content: el.value });
+		if (curAt !== null) curAt = mapThroughEdit(curAt, prev, el.value);
 		// one space from turning rich: fetch the rich editor now, so it is there when it does
 		if (/(^|\n)#{1,3}$/.test(el.value.slice(0, el.selectionStart)))
 			import('../rich/editor').catch(() => {});
-		if (!(e instanceof InputEvent)) return;
+		if (replacing || !(e instanceof InputEvent)) return;
 		const line = promotesAt(el.value, el.selectionStart, e.inputType, e.data);
 		if (line === null) return;
 		setPendingCaret(note.id, line);
@@ -256,7 +300,7 @@
 	<div class="plain" class:compact>
 		{@render top?.()}
 		<div class="field">
-			{#if hits.length}
+			{#if query}
 				<div
 					class="text backdrop"
 					class:compact
@@ -284,6 +328,8 @@
 				onclick={click}
 				onkeydown={keydown}
 				onscroll={syncScroll}
+				onfocus={() => (focused = true)}
+				onblur={() => (focused = false)}
 			></textarea>
 		</div>
 	</div>
@@ -353,5 +399,10 @@
 		.text.compact {
 			font-size: 17px;
 		}
+	}
+	/* after .text.compact, which would show the copy's text and scroll it */
+	.backdrop.compact {
+		color: transparent;
+		overflow: hidden;
 	}
 </style>

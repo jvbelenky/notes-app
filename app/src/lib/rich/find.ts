@@ -1,7 +1,13 @@
 // Find and replace in the rich editor: the matches are decorations, never part of the doc.
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMDoc } from '@tiptap/pm/model';
-import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
+import {
+	Plugin,
+	PluginKey,
+	TextSelection,
+	type EditorState,
+	type Transaction
+} from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { findMatches, firstFrom, type FindOptions, type Match } from '../model/find';
 
@@ -120,6 +126,10 @@ export function replaceAll(view: EditorView, r: string): void {
 	const tr = view.state.tr;
 	for (const h of [...s.hits].reverse()) replace(tr, h, r);
 	commit(view, tr, { query: s.query, hits: matchesIn(tr.doc, s.query), cur: -1 });
+}
+
+export function findCount(state: EditorState): number {
+	return key.getState(state)?.hits.length ?? 0;
 }
 
 export function endFind(view: EditorView): void {

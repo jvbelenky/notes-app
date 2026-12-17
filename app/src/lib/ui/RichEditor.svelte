@@ -27,6 +27,9 @@
 	// the content this editor last showed or wrote: anything else came from elsewhere
 	let last = '';
 	let handle: EditorHandle | null = null;
+	// hears how many find matches there are
+	let counted: ((n: number) => void) | null = null;
+	let headHeight = $state(0);
 
 	function release() {
 		rich?.destroy();
@@ -79,7 +82,10 @@
 						last = json;
 						app.editContent(id, { content: json });
 					},
-					onTransaction: () => tick++,
+					onTransaction: () => {
+						tick++;
+						if (counted && rich) counted(m.findCount(rich.editor.state));
+					},
 					onNotSaved: () => (app.toast = { text: 'Not saved' }),
 					onCopied: (ok) => (app.toast = { text: ok ? 'Copied' : 'Could not copy' }),
 					onLink: (url, at) => {
@@ -119,11 +125,17 @@
 					if (el instanceof HTMLElement) el.scrollIntoView({ block: 'start' });
 				},
 				transform: (c) => transform(editor, c),
-				find: (q, o) => m.find(editor.view, q, o),
+				find: (q, o, onCount) => {
+					counted = onCount ?? null;
+					return m.find(editor.view, q, o);
+				},
 				findStep: (dir) => m.findStep(editor.view, dir),
 				replaceOne: (r) => m.replaceOne(editor.view, r),
 				replaceAll: (r) => m.replaceAll(editor.view, r),
-				endFind: () => m.endFind(editor.view)
+				endFind: () => {
+					counted = null;
+					m.endFind(editor.view);
+				}
 			};
 			setEditor(handle);
 			if (block !== null) {
@@ -158,9 +170,14 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="rich" class:compact onkeydown={key}>
+<div
+	class="rich"
+	class:compact
+	style:scroll-padding-top={top ? `${headHeight + 12}px` : undefined}
+	onkeydown={key}
+>
 	{#if rich}
-		<div class="head">
+		<div class="head" bind:clientHeight={headHeight}>
 			<RichToolbar editor={rich.editor} {tick} bind:linking />
 			{@render top?.()}
 		</div>
@@ -302,7 +319,7 @@
 		}
 	}
 	.host :global([data-editor] [data-find-cur]) {
-		scroll-margin: 120px 0 40px;
+		scroll-margin-bottom: 40px;
 	}
 	.host :global([data-editor] :is(h1, h2, h3)) {
 		scroll-margin-top: 56px;

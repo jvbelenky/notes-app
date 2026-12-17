@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findMatches, replaceAllText } from './find';
+import { findMatches, mapThroughEdit, replaceAllText } from './find';
 
 const any = { matchCase: false, wholeWord: false };
 
@@ -34,5 +34,17 @@ describe('replaceAllText', () => {
 	it('replaces every match', () => {
 		expect(replaceAllText('Foo foo bar', 'foo', 'x', any)).toBe('x x bar');
 		expect(replaceAllText('foo food', 'foo', '$&!', { ...any, wholeWord: true })).toBe('$&! food');
+	});
+});
+
+describe('mapThroughEdit', () => {
+	it('moves a position after the edit by its length, and leaves one before it', () => {
+		expect(mapThroughEdit(4, 'foo foo', 'xxfoo foo')).toBe(6);
+		expect(mapThroughEdit(4, 'foo foo', 'foo fooyy')).toBe(4);
+		expect(mapThroughEdit(4, 'abcdefg', 'abg')).toBe(2);
+	});
+
+	it('a position inside a replaced stretch goes to its end', () => {
+		expect(mapThroughEdit(3, 'abcdefg', 'abXYZfg')).toBe(5);
 	});
 });

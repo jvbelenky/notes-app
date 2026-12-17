@@ -11,8 +11,11 @@ export interface EditorHandle {
 	scrollToHeading(index: number): void;
 	/** Runs a cleanup on the selection, or the whole note when nothing is selected, as one undo step. */
 	transform(c: Pick<Cleanup, 'id' | 'fn'>): void;
-	/** Highlights every match and selects the first at or after the caret; false when none. */
-	find(q: string, o: FindOptions): boolean;
+	/**
+	 * Highlights every match and selects the first at or after the caret; false when none.
+	 * `onCount` hears how many matches there are whenever that may have changed, until endFind.
+	 */
+	find(q: string, o: FindOptions, onCount?: (n: number) => void): boolean;
 	/** Selects the next (1) or previous (-1) match, wrapping around. */
 	findStep(dir: 1 | -1): void;
 	/** Replaces the selected match and selects the next one. */

@@ -27,3 +27,14 @@ export function firstFrom(hits: Match[], pos: number): number {
 	const i = hits.findIndex((h) => h.from >= pos);
 	return i >= 0 ? i : hits.length ? 0 : -1;
 }
+
+/** Where `pos` in `prev` is in `next`, the text one edit later; inside the edit, its end. */
+export function mapThroughEdit(pos: number, prev: string, next: string): number {
+	let a = 0;
+	while (a < prev.length && a < next.length && prev[a] === next[a]) a++;
+	let b = 0;
+	while (b < prev.length - a && b < next.length - a && prev.at(-1 - b) === next.at(-1 - b)) b++;
+	if (pos <= a) return pos;
+	if (pos >= prev.length - b) return pos + next.length - prev.length;
+	return next.length - b;
+}

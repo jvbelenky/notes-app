@@ -21,12 +21,17 @@
 	let bar: HTMLElement;
 	let field: HTMLInputElement;
 	let replaceField = $state<HTMLInputElement>();
-	let found = $state(true);
+	// how many matches the editor has; null until it says
+	let count = $state<number | null>(null);
 
 	const opts = () => ({ matchCase: find.matchCase, wholeWord: find.wholeWord });
 
 	function search() {
-		found = getEditor()?.find(find.q, opts()) || !find.q;
+		count = null;
+		const editor = getEditor();
+		if (!editor) return;
+		const any = editor.find(find.q, opts(), (n) => (count = n));
+		count ??= any ? 1 : 0;
 	}
 
 	$effect(() => {
@@ -52,11 +57,7 @@
 
 	const step = (dir: 1 | -1) => getEditor()?.findStep(dir);
 	const replaceOne = () => keep(() => getEditor()?.replaceOne(find.r));
-	const replaceAll = () =>
-		keep(() => {
-			getEditor()?.replaceAll(find.r);
-			search();
-		});
+	const replaceAll = () => keep(() => getEditor()?.replaceAll(find.r));
 
 	$effect(() =>
 		pushKeyLayer((e) => {
@@ -97,7 +98,7 @@
 			placeholder="Find"
 			autocomplete="off"
 			spellcheck="false"
-			aria-invalid={found ? undefined : 'true'}
+			aria-invalid={find.q && count === 0 ? 'true' : undefined}
 			bind:this={field}
 			bind:value={find.q}
 		/>
