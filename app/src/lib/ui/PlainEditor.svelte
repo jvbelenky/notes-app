@@ -42,6 +42,9 @@
 		if (note.type !== 'plain') return;
 		const el = e.currentTarget;
 		app.editContent(note.id, { content: el.value });
+		// one space from turning rich: fetch the rich editor now, so it is there when it does
+		if (/(^|\n)#{1,3}$/.test(el.value.slice(0, el.selectionStart)))
+			import('../rich/editor').catch(() => {});
 		if (!(e instanceof InputEvent)) return;
 		const line = promotesAt(el.value, el.selectionStart, e.inputType, e.data);
 		if (line === null) return;

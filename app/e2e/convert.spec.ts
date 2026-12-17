@@ -115,6 +115,19 @@ test.describe('type switch', () => {
 			.toBe(8);
 	});
 
+	test('keys typed while the editor loads reach the heading', async ({ page }) => {
+		await seed(page, []);
+		await page.route('**/src/lib/rich/editor.ts*', async (route) => {
+			await new Promise((r) => setTimeout(r, 500));
+			await route.continue();
+		});
+		await page.keyboard.press('Control+n');
+		await plain(page).click();
+		await page.keyboard.type('# Title');
+		await expect(rich(page).locator('h1')).toHaveText('Title');
+		await expect(rich(page)).toBeFocused();
+	});
+
 	test('pasting "# " text stays plain', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await seed(page, []);

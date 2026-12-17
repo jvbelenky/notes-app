@@ -49,7 +49,19 @@
 	onMount(() => {
 		let gone = false;
 		const id = note.id;
+		const block = takePendingCaret(id);
+		// just promoted: keys typed before the editor has loaded are kept for the heading
+		let typed = '';
+		const keep = (e: KeyboardEvent) => {
+			if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+			if (document.activeElement && document.activeElement !== document.body) return;
+			e.preventDefault();
+			typed += e.key;
+		};
+		if (block !== null) window.addEventListener('keydown', keep);
+		const stopKeeping = () => window.removeEventListener('keydown', keep);
 		void import('../rich/editor').then(({ createRichEditor }) => {
+			stopKeeping();
 			if (gone) return;
 			last = note.content;
 			let r: RichEditor;
@@ -86,12 +98,14 @@
 				}
 			};
 			setEditor(handle);
-			const block = takePendingCaret(id);
-			if (block !== null) editor.commands.focus(blockEnd(editor, block));
-			else if (compact) editor.commands.focus('end');
+			if (block !== null) {
+				editor.commands.focus(blockEnd(editor, block));
+				if (typed) editor.view.dispatch(editor.state.tr.insertText(typed));
+			} else if (compact) editor.commands.focus('end');
 		});
 		return () => {
 			gone = true;
+			stopKeeping();
 			release();
 		};
 	});

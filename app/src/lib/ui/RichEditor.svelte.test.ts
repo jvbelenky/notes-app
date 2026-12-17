@@ -5,6 +5,7 @@ import { app } from '../state/app.svelte';
 import { textOf } from '../model/rich';
 import type { Note } from '../model/types';
 import RichEditor from './RichEditor.svelte';
+import { setPendingCaret, takePendingCaret } from './editorHandle';
 
 const doc = (text: string) =>
 	JSON.stringify({
@@ -124,4 +125,12 @@ it('typing over everything keeps formatting but not a link', async () => {
 	const saved = edit.mock.calls.at(-1)![1].content!;
 	expect(saved).toContain('"bold"');
 	expect(saved).not.toContain('"link"');
+});
+
+it('a promotion caret is not left behind when the editor cannot open', async () => {
+	setPendingCaret('r1', 0);
+	render(RichEditor, { note: richNote('not a doc') });
+	await import('../rich/editor');
+	await new Promise((r) => setTimeout(r, 50));
+	expect(takePendingCaret('r1')).toBe(null);
 });
