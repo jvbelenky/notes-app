@@ -129,6 +129,31 @@ test.describe('images', () => {
 		await expect.poll(() => storedTypes(page, 'r')).toContain('image');
 	});
 
+	test('a failed image save says so', async ({ page }) => {
+		await seed(page, [note('r'), note('p', { type: 'plain', content: 'a', order: 2 })]);
+		await page.evaluate(() => {
+			const put = IDBObjectStore.prototype.put;
+			IDBObjectStore.prototype.put = function (
+				this: IDBObjectStore,
+				...a: [unknown, IDBValidKey?]
+			) {
+				if (this.name === 'images') throw new DOMException('full', 'QuotaExceededError');
+				return put.apply(this, a);
+			};
+		});
+		await row(page, 'r').click();
+		await rich(page).click();
+		await pastePng(rich(page));
+		await expect(page.getByRole('status')).toContainText('Not saved');
+		await expect(rich(page).locator('[data-image]')).toHaveCount(0);
+
+		await row(page, 'p').click();
+		await plain(page).click();
+		await pastePng(plain(page));
+		await expect(page.getByRole('status')).toContainText('Not saved');
+		await expect(plain(page)).toHaveValue('a');
+	});
+
 	test('missing image shows a placeholder', async ({ page }) => {
 		const image = { type: 'image', attrs: { src: 'img:00000000-0000-4000-8000-000000000000' } };
 		await seed(page, [note('r', { content: doc(para('x'), image, para('y')) })]);

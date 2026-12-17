@@ -7,7 +7,7 @@ import type { Mark, Node as PMDoc } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { docJson, imageNode, type PMNode } from '../model/rich';
-import { addImage, imageFiles } from '../images/store';
+import { imageFiles, storeImages } from '../images/store';
 import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes';
 import { NoteImage } from './image';
 
@@ -66,12 +66,15 @@ function typeOver(view: EditorView, from: number, to: number, text: string): boo
 	return true;
 }
 
-/** Stores the images and puts them in at the selection, in order. */
-export async function insertImages(editor: Editor, files: Blob[]): Promise<void> {
-	const ids: string[] = [];
-	for (const f of files) ids.push(await addImage(f));
-	if (editor.isDestroyed || !ids.length) return;
-	editor.chain().focus().insertContent(ids.map(imageNode)).run();
+/**
+ * Stores the images and puts those stored in at the selection, in order. Resolves false when
+ * one could not be stored.
+ */
+export async function insertImages(editor: Editor, files: Blob[]): Promise<boolean> {
+	const { ids, saved } = await storeImages(files);
+	if (!editor.isDestroyed && ids.length)
+		editor.chain().focus().insertContent(ids.map(imageNode)).run();
+	return saved;
 }
 
 /** Mod-z with nothing left to undo asks `undoPast`, which returns whether it did something. */
@@ -93,6 +96,8 @@ export function createRichEditor(
 		onTransaction: () => void;
 		/** Mod-z past the editor's own history (a conversion's undo); true when it acted. */
 		undoPast?: () => boolean;
+		/** A pasted or dropped image could not be stored. */
+		onNotSaved?: () => void;
 	}
 ): RichEditor {
 	// what was loaded, as the editor holds it: back to that doc (all typing undone) saves the
@@ -108,7 +113,7 @@ export function createRichEditor(
 			handlePaste: (_view, event) => {
 				const files = imageFiles(event.clipboardData);
 				if (!files.length) return false;
-				void insertImages(editor, files);
+				void insertImages(editor, files).then((saved) => saved || opts.onNotSaved?.());
 				return true;
 			},
 			handleDrop: (view, event, _slice, moved) => {
@@ -120,7 +125,7 @@ export function createRichEditor(
 					const sel = TextSelection.near(view.state.doc.resolve(at.pos));
 					view.dispatch(view.state.tr.setSelection(sel));
 				}
-				void insertImages(editor, files);
+				void insertImages(editor, files).then((saved) => saved || opts.onNotSaved?.());
 				return true;
 			},
 			attributes: {

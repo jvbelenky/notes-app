@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDB } from 'idb';
-import { openRepo, type Repo } from '../db/idb';
-import { addImage, setImageRepo } from './store';
+import { defaultSync, openRepo, type Repo } from '../db/idb';
+import { addImage, setImageRepo, storeImages } from './store';
 import type { Note } from '../model/types';
 
 let n = 0;
@@ -39,6 +39,24 @@ describe('image store', () => {
 		await repo.markImageUploaded(a);
 		expect((await repo.unuploadedImages()).map((i) => i.id)).toEqual([b]);
 		expect((await repo.getImage(a))?.uploaded).toBe(true);
+	});
+
+	it('a failed save keeps the images stored before it, and says so', async () => {
+		let puts = 0;
+		setImageRepo({
+			...repo,
+			putImage: (img) =>
+				++puts === 2 ? Promise.reject(new Error('Not saved')) : repo.putImage(img)
+		});
+		const r = await storeImages([blob(7), blob(8), blob(9)]);
+		expect(r.saved).toBe(false);
+		expect(r.ids).toHaveLength(2);
+		expect((await repo.unuploadedImages()).map((i) => i.id).sort()).toEqual([...r.ids].sort());
+	});
+
+	it('all saved', async () => {
+		const r = await storeImages([blob(5), blob(6)]);
+		expect(r).toEqual({ ids: [expect.any(String), expect.any(String)], saved: true });
 	});
 });
 
@@ -84,15 +102,35 @@ describe('idb version 3', () => {
 				d.createObjectStore('versions', { keyPath: 'id' }).createIndex('noteId', 'noteId');
 			}
 		});
+		const tag = {
+			id: 't1',
+			name: 'work',
+			color: '#f00',
+			parent: null,
+			group: false,
+			order: 0,
+			x: null,
+			y: null,
+			changedAt: 4
+		};
+		const meta = { ...defaultSync(), cursor: 9, token: 'tok', state: 'on' as const };
 		await v2.put('notes', note);
 		await v2.put('versions', { ...version, pushed: true });
+		await v2.put('tags', tag);
+		await v2.put('ui', 300, 'railWidth');
+		await v2.put('outbox', 5, 'note:n1');
+		await v2.put('sync', meta, 'meta');
 		v2.close();
 
 		const r = await openRepo(name);
 		expect(await r.getNote('n1')).toEqual(note);
 		expect(await r.versionsOf('n1')).toEqual([version]);
 		expect(await r.unpushedVersions()).toEqual([]);
-		expect(await r.outbox()).toEqual([]);
+		const all = await r.loadAll();
+		expect(all.tags).toEqual([tag]);
+		expect(all.ui).toEqual({ railWidth: 300 });
+		expect(await r.outboxMarks()).toEqual(new Map([['note:n1', 5]]));
+		expect(await r.getSync()).toEqual(meta);
 		await r.putImage({ id: 'i1', hash: 'h', bytes: new ArrayBuffer(1), uploaded: false });
 		expect((await r.imageByHash('h'))?.id).toBe('i1');
 	});

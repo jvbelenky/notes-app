@@ -3,7 +3,7 @@
 	import type { Note } from '../model/types';
 	import { convertContent, promotesAt } from '../model/convert';
 	import { imageNode, parseDoc } from '../model/rich';
-	import { addImage, imageFiles } from '../images/store';
+	import { imageFiles, storeImages } from '../images/store';
 	import {
 		getEditor,
 		setEditor,
@@ -63,14 +63,16 @@
 		const id = note.id;
 		const el = e.currentTarget;
 		const line = el.value.slice(0, el.selectionStart).split('\n').length - 1;
-		const ids: string[] = [];
-		for (const f of files) ids.push(await addImage(f));
+		const { ids, saved } = await storeImages(files);
 		const n = app.noteSnapshot(id);
-		if (!n || n.type !== 'plain') return;
-		const doc = parseDoc(convertContent(n, 'rich').content);
-		doc.content?.splice(line + 1, 0, ...ids.map(imageNode));
-		setPendingCaret(id, line);
-		app.convert(id, 'rich', { content: JSON.stringify(doc) });
+		if (ids.length && n?.type === 'plain') {
+			const doc = parseDoc(convertContent(n, 'rich').content);
+			doc.content?.splice(line + 1, 0, ...ids.map(imageNode));
+			setPendingCaret(id, line);
+			app.convert(id, 'rich', { content: JSON.stringify(doc) });
+		}
+		// after the conversion's own toast: this one matters more
+		if (!saved) app.toast = { text: 'Not saved' };
 	}
 </script>
 

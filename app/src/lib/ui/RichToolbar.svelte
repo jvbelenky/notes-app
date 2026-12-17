@@ -2,6 +2,7 @@
 	import type { Editor } from '@tiptap/core';
 	import { popover } from './popover';
 	import { ICON } from './icons';
+	import { app } from '../state/app.svelte';
 	import LinkPop from './LinkPop.svelte';
 
 	let {
@@ -104,7 +105,7 @@
 		const files = [...(input.files ?? [])];
 		input.value = '';
 		const { insertImages } = await import('../rich/editor');
-		await insertImages(editor, files);
+		if (!(await insertImages(editor, files))) app.toast = { text: 'Not saved' };
 	}
 
 	function menu(el: HTMLElement) {

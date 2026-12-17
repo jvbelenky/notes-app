@@ -25,15 +25,30 @@ const hex = (buf: ArrayBuffer) =>
 export function addImage(file: Blob): Promise<string> {
 	const next = adding.then(async () => {
 		const r = stored();
-		const hash = hex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+		const bytes = await file.arrayBuffer();
+		const hash = hex(await crypto.subtle.digest('SHA-256', bytes));
 		const known = await r.imageByHash(hash);
 		if (known) return known.id;
 		const id = crypto.randomUUID();
-		await r.putImage({ id, hash, bytes: await prepareImage(file), uploaded: false });
+		await r.putImage({ id, hash, bytes: await prepareImage(file, bytes), uploaded: false });
 		return id;
 	});
 	adding = next.catch(() => {});
 	return next;
+}
+
+/** Stores each image in turn: the ids of those stored, and whether every one was. */
+export async function storeImages(files: Blob[]): Promise<{ ids: string[]; saved: boolean }> {
+	const ids: string[] = [];
+	let saved = true;
+	for (const f of files) {
+		try {
+			ids.push(await addImage(f));
+		} catch {
+			saved = false;
+		}
+	}
+	return { ids, saved };
 }
 
 /** A URL that shows the image, or null when it is not on this device (yet). */

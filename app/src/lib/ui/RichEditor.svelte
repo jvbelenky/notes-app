@@ -74,6 +74,7 @@
 						app.editContent(id, { content: json });
 					},
 					onTransaction: () => tick++,
+					onNotSaved: () => (app.toast = { text: 'Not saved' }),
 					undoPast: () => {
 						// the plain note comes back with the caret on this block's line
 						const block = r.editor.state.selection.$head.index(0);
