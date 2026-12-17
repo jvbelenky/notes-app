@@ -39,7 +39,23 @@ export function tidySpace(s: string): string {
 	return out.join('\n');
 }
 
-/** Markdown's markers go; a link keeps only its text. */
+const LINK = /\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g;
+const URL_TOKEN = /(\S+:\/\/\S+)/;
+
+/** Emphasis and code markers go from text that is not a URL. */
+const unmark = (s: string) =>
+	s
+		.replace(/(\*\*|~~)(\S(?:.*?\S)?)\1/g, '$2')
+		// `__init__` is a name, not bold
+		.replace(
+			/(^|[^\p{L}\p{N}_])__(\S(?:.*?\S)?)__(?![\p{L}\p{N}_])/gu,
+			(m, before: string, inner: string) => (/^\w+$/.test(inner) ? m : before + inner)
+		)
+		.replace(/(^|[^\p{L}\p{N}*])\*([^\s*](?:[^*]*?[^\s*])?)\*(?![\p{L}\p{N}*])/gu, '$1$2')
+		.replace(/(^|[^\p{L}\p{N}_])_([^\s_](?:[^_]*?[^\s_])?)_(?![\p{L}\p{N}_])/gu, '$1$2')
+		.replace(/`/g, '');
+
+/** Markdown's markers go; a link keeps only its text; URLs are left as they are. */
 export function stripMarkdown(s: string): string {
 	return s
 		.split('\n')
@@ -47,11 +63,10 @@ export function stripMarkdown(s: string): string {
 			line
 				.replace(/^(\s*)#{1,6} /, '$1')
 				.replace(/^(\s*)> ?/, '$1')
-				.replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
-				.replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
-				.replace(/\*(\S(?:[^*]*?\S)?)\*/g, '$1')
-				.replace(/(^|[^\p{L}\p{N}_])_(\S(?:[^_]*?\S)?)_(?![\p{L}\p{N}_])/gu, '$1$2')
-				.replace(/`/g, '')
+				.replace(LINK, '$1')
+				.split(URL_TOKEN)
+				.map((part, i) => (i % 2 ? part : unmark(part)))
+				.join('')
 		)
 		.join('\n');
 }
@@ -84,26 +99,27 @@ export function changeCase(s: string, mode: 'upper' | 'lower' | 'title' | 'sente
 	const up = (_: string, before: string, letter: string) => before + letter.toUpperCase();
 	if (mode === 'lower') return low;
 	if (mode === 'title') return low.replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, up);
-	return low.replace(/(^\s*|[.!?]\s+)(\p{L})/gu, up);
+	// a new line starts a sentence; the dot of an initial or of `e.g.` ends none
+	return low.replace(/(^\s*|\n\s*|(?:(?<!(?:^|[^\p{L}\p{N}])\p{L})\.|[!?])\s+)(\p{L})/gu, up);
 }
 
 export type Cleanup = {
+	/** What it does, for an editor that cleans up its own structure rather than text. */
+	id: 'join' | 'tidy' | 'strip' | 'sort' | 'dedupe' | 'case';
 	label: string;
 	fn: (s: string) => string;
-	/** Works on whole lines: in a rich note, the blocks it touches become plain paragraphs. */
+	/** Works on whole lines. */
 	lines: boolean;
-	/** In a rich note, formatting is removed from the doc itself rather than from the text. */
-	strip?: boolean;
 };
 
 export const CLEANUPS: Cleanup[] = [
-	{ label: 'Join lines', fn: joinWrapped, lines: true },
-	{ label: 'Tidy spaces', fn: tidySpace, lines: true },
-	{ label: 'Strip formatting', fn: stripMarkdown, lines: false, strip: true },
-	{ label: 'Sort lines', fn: sortLines, lines: true },
-	{ label: 'Remove duplicates', fn: dedupeLines, lines: true },
-	{ label: 'UPPERCASE', fn: (s) => changeCase(s, 'upper'), lines: false },
-	{ label: 'lowercase', fn: (s) => changeCase(s, 'lower'), lines: false },
-	{ label: 'Title Case', fn: (s) => changeCase(s, 'title'), lines: false },
-	{ label: 'Sentence case', fn: (s) => changeCase(s, 'sentence'), lines: false }
+	{ id: 'join', label: 'Join lines', fn: joinWrapped, lines: true },
+	{ id: 'tidy', label: 'Tidy spaces', fn: tidySpace, lines: true },
+	{ id: 'strip', label: 'Strip formatting', fn: stripMarkdown, lines: false },
+	{ id: 'sort', label: 'Sort lines', fn: sortLines, lines: true },
+	{ id: 'dedupe', label: 'Remove duplicates', fn: dedupeLines, lines: true },
+	{ id: 'case', label: 'UPPERCASE', fn: (s) => changeCase(s, 'upper'), lines: false },
+	{ id: 'case', label: 'lowercase', fn: (s) => changeCase(s, 'lower'), lines: false },
+	{ id: 'case', label: 'Title Case', fn: (s) => changeCase(s, 'title'), lines: false },
+	{ id: 'case', label: 'Sentence case', fn: (s) => changeCase(s, 'sentence'), lines: false }
 ];

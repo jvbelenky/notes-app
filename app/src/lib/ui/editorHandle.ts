@@ -9,7 +9,7 @@ export interface EditorHandle {
 	/** Scrolls heading `index` (in headingsOf order) into view; plain notes have none. */
 	scrollToHeading(index: number): void;
 	/** Runs a cleanup on the selection, or the whole note when nothing is selected, as one undo step. */
-	transform(c: Pick<Cleanup, 'fn' | 'lines' | 'strip'>): void;
+	transform(c: Pick<Cleanup, 'id' | 'fn'>): void;
 }
 
 let current: EditorHandle | null = null;

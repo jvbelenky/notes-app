@@ -93,23 +93,89 @@ test.describe('cleanups', () => {
 		await expect(rich(page).locator('p').nth(1)).toHaveText('bold');
 	});
 
-	test('rich: Sort lines turns the blocks into sorted paragraphs', async ({ page }) => {
+	const li = (text: string, bold = false) => ({
+		type: 'listItem',
+		content: [
+			{
+				type: 'paragraph',
+				content: [{ type: 'text', text, ...(bold ? { marks: [{ type: 'bold' }] } : {}) }]
+			}
+		]
+	});
+	const list = (...items: object[]) =>
+		JSON.stringify({ type: 'doc', content: [{ type: 'bulletList', content: items }] });
+
+	test('rich: Sort lines sorts a list in place, in one undo step', async ({ page }) => {
+		await seed(page, [note('r', { type: 'rich', content: list(li('c'), li('b', true), li('a')) })]);
+		await row(page, 'r').click();
+		const items = rich(page).locator('ul > li');
+		await expect(items).toHaveCount(3);
+		await cleanUp(page, 'Sort lines');
+		await expect(items).toHaveText(['a', 'b', 'c']);
+		await expect(rich(page).locator('ul')).toHaveCount(1);
+		await expect(items.nth(1).locator('strong')).toHaveText('b');
+		await page.keyboard.press('Control+z');
+		await expect(items).toHaveText(['c', 'b', 'a']);
+	});
+
+	test('rich: Sort lines moves only the selected items', async ({ page }) => {
+		await seed(page, [note('r', { type: 'rich', content: list(li('c'), li('b'), li('a')) })]);
+		await row(page, 'r').click();
+		const items = rich(page).locator('ul > li');
+		await items.nth(1).click();
+		await page.keyboard.press('Home');
+		await page.keyboard.press('Shift+ArrowDown');
+		await page.keyboard.press('Shift+End');
+		await cleanUp(page, 'Sort lines');
+		await expect(items).toHaveText(['c', 'a', 'b']);
+	});
+
+	test('rich: Tidy spaces on the whole note keeps a list and a footnote', async ({ page }) => {
 		const content = JSON.stringify({
 			type: 'doc',
 			content: [
-				{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'b' }] },
-				{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }
+				{ type: 'bulletList', content: [li('a  b')] },
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'x  y' },
+						{ type: 'footnoteRef', attrs: { id: 'f' } }
+					]
+				},
+				{
+					type: 'footnotes',
+					content: [
+						{
+							type: 'footnote',
+							attrs: { id: 'f' },
+							content: [{ type: 'paragraph', content: [{ type: 'text', text: 'said so' }] }]
+						}
+					]
+				}
 			]
 		});
 		await seed(page, [note('r', { type: 'rich', content })]);
 		await row(page, 'r').click();
-		await expect(rich(page).locator('h2')).toHaveCount(1);
-		await cleanUp(page, 'Sort lines');
-		await expect(rich(page).locator('h2')).toHaveCount(0);
-		await expect(rich(page).locator('p').first()).toHaveText('a');
-		await expect(rich(page).locator('p').nth(1)).toHaveText('b');
-		await page.keyboard.press('Control+z');
-		await expect(rich(page).locator('h2')).toHaveText('b');
+		await expect(rich(page).locator('ul > li')).toHaveCount(1);
+		await cleanUp(page, 'Tidy spaces');
+		await expect(rich(page).locator('ul > li')).toHaveText('a b');
+		await expect(rich(page).locator('sup[data-fn]')).toHaveCount(1);
+		await expect(rich(page).locator('ol[data-footnotes]')).toContainText('said so');
+		await expect(rich(page).locator(':scope > p').first()).toContainText('x y');
+	});
+
+	test('rich: lowercase on part of a paragraph changes only that part', async ({ page }) => {
+		const content = JSON.stringify({
+			type: 'doc',
+			content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABC DEF' }] }]
+		});
+		await seed(page, [note('r', { type: 'rich', content })]);
+		await row(page, 'r').click();
+		await rich(page).locator('p').first().click();
+		await page.keyboard.press('End');
+		for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft');
+		await cleanUp(page, 'lowercase');
+		await expect(rich(page).locator('p').first()).toHaveText('ABC def');
 	});
 
 	test('rich: Title Case keeps the formatting', async ({ page }) => {

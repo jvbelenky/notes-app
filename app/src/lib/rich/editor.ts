@@ -3,7 +3,7 @@
 import { Editor, Extension, getSchema, type Extensions, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
-import type { Mark, Node as PMDoc } from '@tiptap/pm/model';
+import { Fragment, type Mark, type Node as PMDoc } from '@tiptap/pm/model';
 import { Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView, NodeViewConstructor } from '@tiptap/pm/view';
 import { docJson, imageNode, type PMNode } from '../model/rich';
@@ -157,104 +157,249 @@ const UndoPast = Extension.create<{ undoPast: () => boolean }>({
 	}
 });
 
-const leafText = (n: PMDoc) => (n.type.name === 'hardBreak' ? '\n' : '');
+type Piece = { from: number; text: string; marks: readonly Mark[] };
 
-/** Top-level blocks touching from..to become one paragraph per line of `fn` over their text. */
-function replaceLines(tr: Transaction, from: number, to: number, fn: (s: string) => string) {
-	const { schema } = tr.doc.type;
-	// runs of text-bearing blocks; an image (or any leaf block) stays where it is, between runs
-	const runs: { start: number; end: number; text: string[] }[] = [];
-	let run: (typeof runs)[number] | null = null;
-	tr.doc.forEach((node, offset) => {
-		const end = offset + node.nodeSize;
-		const touched = offset < to && end > from && node.type.name !== 'footnotes';
-		if (!touched || node.isLeaf) {
-			run = null;
-			return;
-		}
-		if (!run) runs.push((run = { start: offset, end, text: [] }));
-		run.end = end;
-		run.text.push(node.textBetween(0, node.content.size, '\n', leafText));
-	});
-	for (const r of runs.reverse()) {
-		const paragraphs = fn(r.text.join('\n'))
-			.split('\n')
-			.map((l) => schema.nodes.paragraph.create(null, l ? schema.text(l) : null));
-		tr.replaceWith(r.start, r.end, paragraphs);
-	}
-}
-
-/** `fn` over the text from..to, one textblock at a time, each piece keeping its marks. */
-function replaceText(tr: Transaction, from: number, to: number, fn: (s: string) => string) {
-	const pieces: { from: number; to: number; text: string; marks: readonly Mark[] }[][] = [];
-	tr.doc.nodesBetween(from, to, (node, pos) => {
+/** The text from..to in runs: each textblock's, split where a break, marker or image sits. */
+function textRuns(doc: PMDoc, from: number, to: number): Piece[][] {
+	const runs: Piece[][] = [];
+	doc.nodesBetween(from, to, (node, pos) => {
 		if (!node.isTextblock) return true;
-		const block: (typeof pieces)[number] = [];
+		let run: Piece[] = [];
 		node.forEach((child, offset) => {
-			if (!child.isText) return;
 			const start = pos + 1 + offset;
 			const a = Math.max(from, start);
 			const b = Math.min(to, start + child.nodeSize);
-			if (a < b)
-				block.push({
-					from: a,
-					to: b,
-					text: child.text!.slice(a - start, b - start),
-					marks: child.marks
-				});
+			if (!child.isText) {
+				if (run.length) runs.push(run);
+				run = [];
+			} else if (a < b)
+				run.push({ from: a, text: child.text!.slice(a - start, b - start), marks: child.marks });
 		});
-		pieces.push(block);
+		if (run.length) runs.push(run);
 		return false;
 	});
-	for (const block of pieces) {
-		// the block's text as one, so a sentence or word running across formatting is seen whole
-		const whole = block.map((p) => p.text).join('');
+	return runs;
+}
+
+/** Which characters of `a` stay when `b` is `a` with some taken out; null when it is not. */
+function kept(a: string, b: string): boolean[] | null {
+	let j = 0;
+	const mask = [...a].map(() => false);
+	for (let i = 0; i < a.length; i++) if (j < b.length && a[i] === b[j]) ((mask[i] = true), j++);
+	return j === b.length ? mask : null;
+}
+
+/** `fn` over each run of text from..to, every piece keeping its marks. */
+function replaceText(tr: Transaction, from: number, to: number, fn: (s: string) => string) {
+	const { schema } = tr.doc.type;
+	for (const run of textRuns(tr.doc, from, to)) {
+		const whole = run.map((p) => p.text).join('');
 		const out = fn(whole);
+		if (out === whole) continue;
+		const mask = out.length === whole.length ? null : kept(whole, out);
+		if (mask) {
+			// only characters go (spaces): delete them, in ranges, from the end
+			for (let i = whole.length - 1; i >= 0; i--) {
+				if (mask[i]) continue;
+				let j = i;
+				while (j > 0 && !mask[j - 1]) j--;
+				tr.delete(tr.mapping.map(run[0].from + j), tr.mapping.map(run[0].from + i + 1));
+				i = j;
+			}
+			continue;
+		}
 		let at = 0;
-		for (const p of block) {
+		for (const p of run) {
 			const text = out.length === whole.length ? out.slice(at, (at += p.text.length)) : fn(p.text);
 			if (text === p.text) continue;
 			const a = tr.mapping.map(p.from);
-			const b = tr.mapping.map(p.to);
-			tr.replaceWith(a, b, tr.doc.type.schema.text(text, p.marks));
+			const b = tr.mapping.map(p.from + p.text.length);
+			tr.replaceWith(a, b, schema.text(text, p.marks));
 		}
 	}
 }
 
-/** Runs a cleanup on the selection, or the whole note when it is empty, in one transaction. */
-export function transform(editor: Editor, c: Pick<Cleanup, 'fn' | 'lines' | 'strip'>): void {
-	const { state, view } = editor;
-	const sel = state.selection;
-	const doc = state.doc;
-	const last = doc.lastChild;
-	// the footnotes list is kept as it is, except by the case changes
-	const limit = doc.content.size - (last?.type.name === 'footnotes' ? last.nodeSize : 0);
-	const whole = sel.empty;
-	const from = whole ? 0 : sel.from;
-	const to = whole ? (c.lines || c.strip ? limit : doc.content.size) : sel.to;
-	if (from >= to || ((c.lines || c.strip) && from >= limit)) return;
-	if (c.strip) {
-		const range = TextSelection.between(doc.resolve(from), doc.resolve(Math.min(to, limit)));
-		editor
-			.chain()
-			.command(({ tr }) => {
-				tr.setSelection(range);
-				return true;
-			})
-			.unsetAllMarks()
-			.clearNodes()
-			.command(({ tr }) => {
-				if (whole) tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(sel.head))));
-				return true;
-			})
-			.run();
-	} else {
-		const tr = state.tr;
-		if (c.lines) replaceLines(tr, from, Math.min(to, limit), c.fn);
-		else replaceText(tr, from, to, c.fn);
-		if (tr.docChanged) view.dispatch(tr.scrollIntoView());
+type Siblings = { parent: PMDoc; index: number; pos: number; nodes: PMDoc[] };
+
+const blankBlock = (n: PMDoc) => n.isTextblock && n.content.size === 0;
+
+/**
+ * The sibling blocks the selection spans (the whole note's blocks when it is empty), never the
+ * footnotes list. `narrow`: blank blocks at either end are left out, and a lone list or quote
+ * is looked into.
+ */
+function siblings(
+	doc: PMDoc,
+	from: number,
+	to: number,
+	whole: boolean,
+	narrow: boolean
+): Siblings | null {
+	let parent = doc;
+	let first = 0;
+	let end = doc.childCount;
+	let start = 0;
+	if (!whole) {
+		const range = doc.resolve(from).blockRange(doc.resolve(to));
+		if (!range) return null;
+		({ parent, startIndex: first, endIndex: end, start } = range);
 	}
-	view.focus();
+	let s: Siblings = { parent, index: first, pos: start, nodes: [] };
+	for (let i = first; i < end; i++)
+		if (parent.child(i).type.name !== 'footnotes') s.nodes.push(parent.child(i));
+	while (narrow) {
+		while (s.nodes.length && blankBlock(s.nodes[0])) {
+			s.pos += s.nodes.shift()!.nodeSize;
+			s.index++;
+		}
+		while (s.nodes.length && blankBlock(s.nodes[s.nodes.length - 1])) s.nodes.pop();
+		const lone = s.nodes.length === 1 ? s.nodes[0] : null;
+		if (!lone || lone.isTextblock || lone.isLeaf) break;
+		s = { parent: lone, index: 0, pos: s.pos + 1, nodes: [] };
+		lone.forEach((n) => s.nodes.push(n));
+	}
+	return s;
+}
+
+const endOf = (s: Siblings) => s.nodes.reduce((at, n) => at + n.nodeSize, s.pos);
+
+/** Puts `nodes` where the siblings were, if their parent can hold them. */
+function replaceSiblings(tr: Transaction, s: Siblings, nodes: PMDoc[]) {
+	const changed = nodes.length !== s.nodes.length || nodes.some((n, i) => n !== s.nodes[i]);
+	if (!changed) return;
+	if (!s.parent.canReplace(s.index, s.index + s.nodes.length, Fragment.from(nodes))) return;
+	tr.replaceWith(s.pos, endOf(s), nodes);
+}
+
+/** Consecutive non-empty paragraphs become one, their content joined by a space. */
+function joinParagraphs(tr: Transaction, s: Siblings) {
+	const { schema } = tr.doc.type;
+	const out: PMDoc[] = [];
+	let run: PMDoc[] = [];
+	const flush = () => {
+		if (!run.length) return;
+		let content = run[0].content;
+		for (const next of run.slice(1)) {
+			const last = content.lastChild;
+			const head = next.firstChild;
+			const lastText = last?.isText ? last.text! : '';
+			const headText = head?.isText ? head.text! : '';
+			if (lastText.endsWith('-') && /^\p{Ll}/u.test(headText))
+				content = content.cut(0, content.size - 1);
+			else if (!/\s$/.test(lastText) && !/^\s/.test(headText))
+				content = content.append(Fragment.from(schema.text(' ')));
+			content = content.append(next.content);
+		}
+		out.push(run.length > 1 ? run[0].type.create(run[0].attrs, content) : run[0]);
+		run = [];
+	};
+	for (const n of s.nodes) {
+		if (n.type.name === 'paragraph' && n.content.size > 0) run.push(n);
+		else {
+			flush();
+			out.push(n);
+		}
+	}
+	flush();
+	replaceSiblings(tr, s, out);
+}
+
+const SORT = { sensitivity: 'base', numeric: true } as const;
+
+/**
+ * Runs a cleanup on the selection, or the whole note when it is empty, in one transaction. Line
+ * cleanups move, merge or drop whole blocks (list items, paragraphs) and never rebuild them, so
+ * formatting, lists, markers and images stay; inside one block they work on its text.
+ */
+export function transform(editor: Editor, c: Pick<Cleanup, 'id' | 'fn'>): void {
+	const { state, view } = editor;
+	try {
+		const sel = state.selection;
+		const doc = state.doc;
+		const last = doc.lastChild;
+		// the footnotes list is kept as it is, except by the case changes
+		const limit = doc.content.size - (last?.type.name === 'footnotes' ? last.nodeSize : 0);
+		const whole = sel.empty;
+		const from = whole ? 0 : sel.from;
+		const to = whole ? (c.id === 'case' ? doc.content.size : limit) : sel.to;
+		if (from >= to || (c.id !== 'case' && from >= limit)) return;
+		if (c.id === 'strip') {
+			const range = TextSelection.between(doc.resolve(from), doc.resolve(Math.min(to, limit)));
+			editor
+				.chain()
+				.command(({ tr }) => {
+					tr.setSelection(range);
+					return true;
+				})
+				.unsetAllMarks()
+				.clearNodes()
+				.command(({ tr }) => {
+					if (whole) tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(sel.head))));
+					return true;
+				})
+				.run();
+			return;
+		}
+		const tr = state.tr;
+		if (c.id === 'case') replaceText(tr, from, to, c.fn);
+		else if (c.id === 'tidy') {
+			replaceText(tr, from, Math.min(to, limit), c.fn);
+			// then runs of empty paragraphs shrink to one
+			const s = siblings(
+				tr.doc,
+				tr.mapping.map(from),
+				tr.mapping.map(Math.min(to, limit)),
+				whole,
+				false
+			);
+			if (s) {
+				const out = s.nodes.filter(
+					(n, i) =>
+						!(
+							n.type.name === 'paragraph' &&
+							blankBlock(n) &&
+							i > 0 &&
+							blankBlock(s.nodes[i - 1]) &&
+							s.nodes[i - 1].type.name === 'paragraph'
+						)
+				);
+				replaceSiblings(tr, s, out);
+			}
+		} else {
+			const s = siblings(doc, from, Math.min(to, limit), whole, true);
+			if (!s?.nodes.length) return;
+			if (s.nodes.length === 1) {
+				// one block: its own lines, unless something other than text sits in it
+				const n = s.nodes[0];
+				let plain = n.isTextblock;
+				n.forEach((child) => (plain &&= child.isText));
+				if (plain)
+					replaceText(
+						tr,
+						whole ? s.pos + 1 : Math.max(from, s.pos + 1),
+						whole ? endOf(s) - 1 : Math.min(to, endOf(s) - 1),
+						c.fn
+					);
+			} else if (c.id === 'sort')
+				replaceSiblings(
+					tr,
+					s,
+					[...s.nodes].sort((a, b) => a.textContent.localeCompare(b.textContent, undefined, SORT))
+				);
+			else if (c.id === 'dedupe')
+				replaceSiblings(
+					tr,
+					s,
+					s.nodes.filter(
+						(n, i) => n.textContent.trim() === '' || !s.nodes.slice(0, i).some((m) => m.eq(n))
+					)
+				);
+			else if (c.id === 'join') joinParagraphs(tr, s);
+		}
+		if (tr.docChanged) view.dispatch(tr.scrollIntoView());
+	} finally {
+		view.focus();
+	}
 }
 
 export function createRichEditor(

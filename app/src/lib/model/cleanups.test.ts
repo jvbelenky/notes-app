@@ -25,8 +25,20 @@ describe('stripMarkdown', () => {
 	it('removes markers and keeps link text', () =>
 		expect(stripMarkdown('# **Hi** [x](u) `c`')).toBe('Hi x c'));
 	it('removes quotes, strikes and single emphasis', () =>
-		expect(stripMarkdown('> ~~a~~ *b* _c_ __d__')).toBe('a b c d'));
+		expect(stripMarkdown('> ~~a~~ *b* _c_ __d e__')).toBe('a b c d e'));
 	it('leaves snake_case alone', () => expect(stripMarkdown('a_b_c')).toBe('a_b_c'));
+	it('leaves arithmetic alone', () => expect(stripMarkdown('2*3*4 = 24')).toBe('2*3*4 = 24'));
+	it('leaves spaced asterisks alone', () =>
+		expect(stripMarkdown('a ** b ** c')).toBe('a ** b ** c'));
+	it('leaves dunders alone', () =>
+		expect(stripMarkdown('call __init__ and x.__eq__()')).toBe('call __init__ and x.__eq__()'));
+	it('still strips __two words__', () => expect(stripMarkdown('__two words__')).toBe('two words'));
+	it('leaves URLs alone', () =>
+		expect(stripMarkdown('see http://x.org/_private_/x now')).toBe(
+			'see http://x.org/_private_/x now'
+		));
+	it('keeps parentheses in a link URL out', () =>
+		expect(stripMarkdown('[x](https://a.com/f(1)) y')).toBe('x y'));
 });
 
 describe('sortLines', () => {
@@ -44,6 +56,12 @@ describe('changeCase', () => {
 		expect(changeCase('hello world. new one', 'sentence')).toBe('Hello world. New one'));
 	it('title', () =>
 		expect(changeCase('hello world. new one', 'title')).toBe('Hello World. New One'));
+	it('sentence: a new line starts a sentence', () =>
+		expect(changeCase('first line\nsecond line', 'sentence')).toBe('First line\nSecond line'));
+	it('sentence: an initial or abbreviation ends no sentence', () => {
+		expect(changeCase('e.g. this', 'sentence')).toBe('E.g. this');
+		expect(changeCase('j. smith went', 'sentence')).toBe('J. smith went');
+	});
 	it('title leaves the letter after an apostrophe', () =>
 		expect(changeCase("don't stop", 'title')).toBe("Don't Stop"));
 	it('upper and lower', () => {
