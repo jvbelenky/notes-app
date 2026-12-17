@@ -63,7 +63,8 @@ export interface Repo {
 
 /**
  * An image on this device. `hash` is the SHA-256 of the bytes as first added, so the same image
- * added again is found; one fetched from the server has none (''), and is `uploaded` already.
+ * added again is found; one fetched from the server has none ('', so it is not matched to a later
+ * paste of the same picture), and is `uploaded` already.
  */
 export type StoredImage = { id: string; hash: string; bytes: ArrayBuffer; uploaded: boolean };
 

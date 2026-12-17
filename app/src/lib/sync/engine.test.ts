@@ -6,7 +6,7 @@ import { open, openBytes, sealBytes } from './crypto';
 import { onImageArrived } from '../images/store';
 import { createEngine, type Engine } from './engine';
 import { fakeServer, type FakeServer } from './fakeServer';
-import { httpTransport, Offline, Refused, type Transport } from './client';
+import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
 
 const TOKEN = 'token';
 let key: CryptoKey;
@@ -814,6 +814,108 @@ describe('image sync', () => {
 		expect(new Uint8Array((await b.repo.getImage(id))!.bytes)).toEqual(bytes);
 	});
 
+	/** `d` with a fresh engine on the same repo and app, as after a reload or a leader handover. */
+	function restart(d: Device, transport = d.transport) {
+		d.engine.stop();
+		d.engine = createEngine({ repo: d.repo, transport, key, token: TOKEN, app: d.app, now: clock });
+	}
+
+	/** A's upload fails while its push goes in: B sees the note before the server has the image. */
+	async function noteBeforeImage(a: Device) {
+		const real = a.transport.putImage;
+		a.transport.putImage = async () => {
+			throw new Offline('Offline');
+		};
+		return () => (a.transport.putImage = real);
+	}
+
+	it('image arrives after engine restart', async () => {
+		const a = await device({ ...server.connect(TOKEN) });
+		const b = await device();
+		const { id, bytes } = await withImage(a);
+		const heal = await noteBeforeImage(a);
+		await sync(a, b);
+		expect(await b.repo.getImage(id)).toBeUndefined();
+		restart(b);
+		heal();
+		await sync(a, b);
+		expect(new Uint8Array((await b.repo.getImage(id))!.bytes)).toEqual(bytes);
+	});
+
+	it('run that fails after pull still fetches next run', async () => {
+		const a = await device();
+		const inner = server.connect(TOKEN);
+		let failures = 1;
+		const b = await device({
+			...inner,
+			async putVersions(vs) {
+				if (failures-- > 0) throw new Offline('Offline');
+				return inner.putVersions(vs);
+			}
+		});
+		await b.repo.putVersion({
+			id: 'v1',
+			noteId: 'nv',
+			createdAt: 1,
+			kind: 'auto',
+			type: 'plain',
+			title: '',
+			content: 'x',
+			dismissed: false
+		});
+		const { id, bytes, note } = await withImage(a);
+		await sync(a, b);
+		// the pull landed, then the run failed
+		expect(noteOf(b, note.id)?.type).toBe('rich');
+		expect(b.app.sync.status).toBe('offline');
+		expect(await b.repo.getImage(id)).toBeUndefined();
+		await sync(b);
+		expect(b.app.sync.status).toBe('idle');
+		expect(new Uint8Array((await b.repo.getImage(id))!.bytes)).toEqual(bytes);
+	});
+
+	it('an engine stopped mid-fetch leaves the rest to the next one', async () => {
+		const a = await device();
+		const one = await withImage(a);
+		const two = await withImage(a, bytesOf(60));
+		await sync(a);
+		const inner = server.connect(TOKEN);
+		const b = await device({
+			...inner,
+			async getImage(id) {
+				b.engine.stop();
+				return inner.getImage(id);
+			}
+		});
+		await sync(b);
+		const here = async () =>
+			[await b.repo.getImage(one.id), await b.repo.getImage(two.id)].filter(Boolean).length;
+		expect(await here()).toBeLessThan(2);
+		restart(b, inner);
+		await sync(b);
+		expect(await here()).toBe(2);
+	});
+
+	it('an image the server will not take stays here and is not sent again', async () => {
+		const inner = server.connect(TOKEN);
+		let puts = 0;
+		const a = await device({
+			...inner,
+			putImage: (id, body) => (puts++, inner.putImage(id, body))
+		});
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const { id, note } = await withImage(a, new Uint8Array(12 * 1024 * 1024));
+		await sync(a);
+		expect(a.app.sync.status).toBe('idle');
+		expect(server.images.has(id)).toBe(false);
+		expect(server.items.has(`note:${note.id}`)).toBe(true);
+		expect((await a.repo.getImage(id))?.bytes.byteLength).toBe(12 * 1024 * 1024);
+		expect(warn).toHaveBeenCalled();
+		restart(a);
+		await sync(a);
+		expect(puts).toBe(1);
+	});
+
 	it('undecryptable image is skipped', async () => {
 		const a = await device();
 		const b = await device();
@@ -854,5 +956,13 @@ describe('httpTransport', () => {
 		await expect(tr.push([])).rejects.toBeInstanceOf(Offline);
 		fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 		await expect(tr.putVersions([])).rejects.toBeInstanceOf(Offline);
+		fetch.mockResolvedValueOnce(new Response(null, { status: 413 }));
+		await expect(tr.putImage('i', new Uint8Array(1))).rejects.toBeInstanceOf(Rejected);
+		fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+		const busy = tr.putImage('i', new Uint8Array(1));
+		await expect(busy).rejects.toBeInstanceOf(Offline);
+		await expect(busy).rejects.not.toBeInstanceOf(Rejected);
+		fetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
+		expect(await tr.getImage('i')).toBe(null);
 	});
 });

@@ -16,6 +16,14 @@ export class Offline extends Error {
 	}
 }
 
+/** The server will not take what was sent (a 400 or 413): sending it again changes nothing. */
+export class Rejected extends Offline {
+	constructor(public status: number) {
+		super(`HTTP ${status}`);
+		this.name = 'Rejected';
+	}
+}
+
 export type ItemKind = 'note' | 'tag';
 
 /** An item as the server holds it; a tombstone's blob seals `{ deleted: true }`. */
@@ -93,6 +101,7 @@ export function httpTransport(baseUrl: string, token: string): Transport {
 		}
 		if (res.status === 401) throw new Refused();
 		if (missingOk && res.status === 404) return null;
+		if (res.status === 400 || res.status === 413) throw new Rejected(res.status);
 		if (!res.ok) throw new Offline(`HTTP ${res.status}`);
 		return res;
 	}

@@ -2,7 +2,7 @@ import type { Repo, SyncProgress } from '../db/idb';
 import type { Note, Tag, Version } from '../model/types';
 import { isBlank } from '../model/lifecycle';
 import type { AppState, RemovedTag } from '../state/app.svelte';
-import { Offline, Refused, type PushItem, type Row, type Transport } from './client';
+import { Offline, Refused, Rejected, type PushItem, type Row, type Transport } from './client';
 import { open, openBytes, seal, sealBytes } from './crypto';
 import { imagesOf, parseDoc } from '../model/rich';
 import { imageArrived } from '../images/store';
@@ -38,6 +38,8 @@ export interface EngineDeps {
 	now?: () => number;
 	/** Told each status the engine sets. */
 	onStatus?: (status: SyncStatus) => void;
+	/** Told each image fetched and stored, after this tab's listeners heard of it. */
+	onImage?: (id: string) => void;
 }
 
 const MAX_TRIES = 3;
@@ -106,7 +108,8 @@ export function createEngine({
 	token,
 	app,
 	now = Date.now,
-	onStatus
+	onStatus,
+	onImage
 }: EngineDeps): Engine {
 	/** Stopped from outside: nothing more is sent, and a run in flight no longer shows. */
 	let halted = false;
@@ -114,6 +117,14 @@ export function createEngine({
 	const tooLarge = new Set<string>();
 	/** Images a pulled note shows that the server did not have (yet): asked for again each run. */
 	const wantedImages = new Set<string>();
+	/**
+	 * Whether the next run looks through every note for images not here: the first run does (a
+	 * reload or another tab may have left some behind), and so does the one after a run that
+	 * failed (the notes it pulled are not pulled again).
+	 */
+	let scanImages = true;
+	/** Each note's images, as of its editedAt: a scan reads a doc only when it changed. */
+	const imagesSeen = new Map<string, { at: number; ids: string[] }>();
 	const sizeKey = (p: Pending) =>
 		`${keyOf(p.kind, p.id)}@${p.kind === 'note' ? p.value.editedAt : (p.value?.changedAt ?? 0)}`;
 
@@ -336,19 +347,33 @@ export function createEngine({
 				await transport.putImage(img.id, await sealBytes(key, 'image', img.id, img.bytes));
 				await repo.markImageUploaded(img.id);
 			} catch (e) {
-				if (!(e instanceof Offline || e instanceof Refused))
+				if (e instanceof Rejected) {
+					// stays here, marked so it is not sealed and sent again every run
+					console.warn('sync: an image the server will not take; kept on this device');
+					await repo.markImageUploaded(img.id);
+				} else if (!(e instanceof Offline || e instanceof Refused))
 					console.warn('sync: an image did not upload', e);
 			}
 		}
 	}
 
-	/** Fetches the images `noteIds` show that are not here, and those wanted before. */
-	async function fetchImages(noteIds: Set<string>): Promise<void> {
-		for (const id of noteIds) {
-			const n = app.noteSnapshot(id);
-			if (!n || n.deleted || n.trashedAt !== null || n.type !== 'rich') continue;
-			for (const img of imagesOf(parseDoc(n.content))) wantedImages.add(img);
-		}
+	/** The images a live or archived rich note shows. */
+	function imagesShown(n: Note | undefined): string[] {
+		if (!n || n.deleted || n.trashedAt !== null || n.type !== 'rich') return [];
+		const seen = imagesSeen.get(n.id);
+		if (seen?.at === n.editedAt) return seen.ids;
+		const ids = imagesOf(parseDoc(n.content));
+		imagesSeen.set(n.id, { at: n.editedAt, ids });
+		return ids;
+	}
+
+	/**
+	 * Fetches the images `noteIds` show that are not here (every note's, when `all`), and those
+	 * wanted before.
+	 */
+	async function fetchImages(noteIds: Set<string>, all: boolean): Promise<void> {
+		const notes = all ? app.notes : [...noteIds].map((id) => app.noteSnapshot(id));
+		for (const n of notes) for (const img of imagesShown(n)) wantedImages.add(img);
 		for (const id of [...wantedImages]) {
 			if (halted) return;
 			try {
@@ -369,6 +394,7 @@ export function createEngine({
 				}
 				await repo.putImage({ id, hash: '', bytes, uploaded: true });
 				imageArrived(id);
+				onImage?.(id);
 			} catch (e) {
 				if (!(e instanceof Offline || e instanceof Refused))
 					console.warn('sync: an image did not arrive', e);
@@ -456,13 +482,17 @@ export function createEngine({
 		try {
 			const { cursor, revs, agreed, sent } = await repo.getSync();
 			const m: Progress = { cursor, revs, agreed, sent };
+			const scan = scanImages;
+			// set again unless this run gets through
+			scanImages = true;
 			// an image goes up before the note that shows it, so a device that pulls it finds it
 			await uploadImages();
 			await push(m);
 			const touched = new Set<string>();
 			if (await pull(m, touched)) await push(m);
 			await pushVersions();
-			await fetchImages(touched);
+			await fetchImages(touched, scan);
+			if (!halted) scanImages = false;
 			setStatus('idle');
 		} catch (e) {
 			if (e instanceof Stopped) return;

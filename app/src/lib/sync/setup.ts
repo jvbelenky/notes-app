@@ -3,6 +3,7 @@ import type { Version } from '../model/types';
 import type { AppState, SyncStatus, VersionServer } from '../state/app.svelte';
 import { httpTransport, Offline, Refused, type Transport } from './client';
 import { deriveKeys } from './crypto';
+import { imageArrived } from '../images/store';
 import { createEngine, type Engine } from './engine';
 import { syncLeader } from './tabs';
 import { fetchVersions } from './versions';
@@ -30,7 +31,8 @@ export interface SetupDeps {
 /**
  * Messages on `BroadcastChannel('notes')`, beside the tabs' `{ key }`:
  * `{ poke: true }` a follower was focused or wrote; `{ sync: 'changed' }` SyncMeta changed;
- * `{ status }` the leader's status; `{ ask: true }` a tab wants it; `{ run, ran }` syncNow.
+ * `{ status }` the leader's status; `{ ask: true }` a tab wants it; `{ run, ran }` syncNow;
+ * `{ image }` the leader stored an image fetched from the server.
  */
 type Message = {
 	poke?: unknown;
@@ -39,6 +41,7 @@ type Message = {
 	ask?: unknown;
 	run?: unknown;
 	ran?: unknown;
+	image?: unknown;
 };
 
 const STATUSES: SyncStatus[] = ['off', 'idle', 'syncing', 'offline', 'refused'];
@@ -82,7 +85,8 @@ export function startSync(
 					key: m.key!,
 					token: m.token!,
 					app,
-					onStatus: (s) => post({ status: s })
+					onStatus: (s) => post({ status: s }),
+					onImage: (id) => post({ image: id })
 				});
 				engine = e;
 				offWrites = app.addWriteListener((_key, local) => {
@@ -132,6 +136,8 @@ export function startSync(
 				if (typeof m.status === 'string' && STATUSES.includes(m.status as SyncStatus))
 					app.sync.status = m.status as SyncStatus;
 				if (typeof m.ran === 'string') waiting.get(m.ran)?.();
+				// heard here only: a follower never posts it on
+				if (typeof m.image === 'string') imageArrived(m.image);
 			}
 		};
 	}

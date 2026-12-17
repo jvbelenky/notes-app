@@ -2,6 +2,7 @@
 import {
 	Offline,
 	Refused,
+	Rejected,
 	type PushItem,
 	type PushResult,
 	type Row,
@@ -134,13 +135,13 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 				},
 				async putImage(id, body) {
 					await authorized();
-					if (!UUID.test(id)) throw new Offline('HTTP 400');
-					if (body.byteLength > MAX_IMAGE) throw new Offline('HTTP 413');
+					if (!UUID.test(id)) throw new Rejected(400);
+					if (body.byteLength > MAX_IMAGE) throw new Rejected(413);
 					images.set(id, body.slice());
 				},
 				async getImage(id) {
 					await authorized();
-					if (!UUID.test(id)) throw new Offline('HTTP 400');
+					if (!UUID.test(id)) throw new Rejected(400);
 					const b = images.get(id);
 					return b ? b.slice().buffer : null;
 				}

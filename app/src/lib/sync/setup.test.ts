@@ -6,6 +6,7 @@ import { defaultSync, type Repo } from '../db/idb';
 import { Offline, type Transport } from './client';
 import { fakeServer, type FakeServer } from './fakeServer';
 import { startSync, type SyncSetup } from './setup';
+import { onImageArrived } from '../images/store';
 
 /** Same-name channels hear each other, like tabs of one origin (not themselves). */
 class FakeChannel {
@@ -323,6 +324,49 @@ describe('two tabs', () => {
 		await vi.waitFor(() => expect(server.items.has(`note:${n.id}`)).toBe(true));
 		leader.sync.close();
 		again.sync.close();
+	});
+
+	it('an image the leader fetches is announced to the other tabs once', async () => {
+		// another device uploads an image and a note that shows it
+		const other = await tab();
+		await other.sync.connect(PASS);
+		const id = crypto.randomUUID();
+		await other.repo.putImage({
+			id,
+			hash: 'h',
+			bytes: new Uint8Array([1, 2, 3]).buffer,
+			uploaded: false
+		});
+		const n = other.app.createNote();
+		const doc = { type: 'doc', content: [{ type: 'image', attrs: { src: `img:${id}` } }] };
+		other.app.editContent(n.id, { type: 'rich', content: JSON.stringify(doc) });
+		await other.sync.syncNow();
+		other.sync.close();
+		expect(server.images.has(id)).toBe(true);
+
+		const { leader, follower } = await pair();
+		const posted: unknown[] = [];
+		const post = FakeChannel.prototype.postMessage;
+		vi.spyOn(FakeChannel.prototype, 'postMessage').mockImplementation(function (
+			this: FakeChannel,
+			data: unknown
+		) {
+			posted.push(data);
+			post.call(this, data);
+		});
+		// one module serves both tabs here: the leader's engine calls once, the follower once more
+		const heard: string[] = [];
+		const off = onImageArrived((x) => heard.push(x));
+		await leader.sync.connect(PASS);
+		await leader.sync.syncNow();
+		await settle();
+		off();
+		expect(heard).toEqual([id, id]);
+		expect(posted.filter((m) => (m as { image?: unknown }).image !== undefined)).toEqual([
+			{ image: id }
+		]);
+		leader.sync.close();
+		follower.sync.close();
 	});
 });
 
