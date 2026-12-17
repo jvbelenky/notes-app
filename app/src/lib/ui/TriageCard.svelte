@@ -181,8 +181,7 @@
 			>{/each}
 		{#if tags.length === 0}<span class="tag">Stream</span>{/if}
 		<span>edited {agoText(note.editedAt)}</span>
-		{#if note.triage === 'new'}<span>· new</span>
-		{:else if note.snoozeStep}<span>· snoozed {note.snoozeStep}× in a row</span>{/if}
+		{#if note.triage === 'new'}<span>· new</span>{/if}
 	</div>
 	{#if title}<div class="tc-title">{title}</div>{/if}
 	<div class="tc-body">{textOf(note).slice(0, 600) || 'Empty note'}</div>

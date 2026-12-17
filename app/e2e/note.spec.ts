@@ -31,7 +31,8 @@ test.describe('desktop note pane', () => {
 		await expect(meta).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/);
 		await page.getByRole('button', { name: 'Note menu' }).click();
 		await page.getByRole('menuitem', { name: 'Snooze until…' }).click();
-		await page.getByRole('menuitem', { name: 'Next week' }).click();
+		await expect(page.getByRole('menuitem', { name: /This weekend/ })).toBeVisible();
+		await page.getByRole('menuitem', { name: /Next week/ }).click();
 		await expect(meta).toContainText('· snoozed, back in');
 	});
 

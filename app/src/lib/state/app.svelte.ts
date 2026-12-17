@@ -56,6 +56,8 @@ export interface Toast {
 	stay?: boolean;
 }
 
+const SNOOZE_KEYS: SnoozeKey[] = ['tomorrow', 'weekend', 'week', 'month'];
+
 const DEFAULT_UI: UiState = {
 	currentId: null,
 	view: 'notes',
@@ -141,6 +143,7 @@ export class AppState {
 		for (const k of Object.keys(DEFAULT_UI)) {
 			if (data.ui[k] !== undefined) ui[k] = data.ui[k];
 		}
+		if (!SNOOZE_KEYS.includes(ui.snoozeLength as SnoozeKey)) ui.snoozeLength = 'tomorrow';
 		this.ui = ui as unknown as UiState;
 		// old Now notes get a next-morning return before anything renders; no toast, no undo
 		for (const n of this.notes) {

@@ -5,6 +5,7 @@ import {
 	inText,
 	noteOnScreen,
 	presetAt,
+	shortDay,
 	snoozeAt,
 	snoozePresets
 } from './noteActions';
@@ -75,5 +76,12 @@ describe('goneText', () => {
 	it('is singular on the last day', () => {
 		expect(goneText(1)).toBe('gone in 1 day');
 		expect(goneText(30)).toBe('gone in 30 days');
+	});
+});
+
+describe('shortDay', () => {
+	it('weekday, day, month', () => {
+		expect(shortDay(new Date(2026, 11, 19, 9).getTime())).toBe('Sat 19 Dec');
+		expect(shortDay(new Date(2027, 0, 4, 9).getTime())).toBe('Mon 4 Jan');
 	});
 });

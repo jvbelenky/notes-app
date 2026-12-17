@@ -123,6 +123,15 @@ describe('AppState', () => {
 		expect(app.toast?.text).toBe('Snoozed · next week');
 	});
 
+	it('an unknown stored snooze length falls back to tomorrow', async () => {
+		const repo = await freshRepo();
+		await repo.putUi('snoozeLength', 'fortnight');
+		expect((await setup(repo)).ui.snoozeLength).toBe('tomorrow');
+		const ok = await freshRepo();
+		await ok.putUi('snoozeLength', 'month');
+		expect((await setup(ok)).ui.snoozeLength).toBe('month');
+	});
+
 	it('load converts old Now notes once, quietly', async () => {
 		const repo = await freshRepo();
 		await repo.putNote({

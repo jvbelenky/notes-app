@@ -124,7 +124,7 @@ test.describe('triage, desktop', () => {
 
 	test('buttons in order, each showing its key; no counts or hints', async ({ page }) => {
 		await openTriage(page, dueNotes(['a', 'b', 'c']));
-		const acts = page.locator('.tri-acts button');
+		const acts = page.locator('.tri-acts > *');
 		await expect(acts).toHaveText([
 			/←\s*Snooze\s*tomorrow/,
 			/↓\s*Let go/,
@@ -133,6 +133,43 @@ test.describe('triage, desktop', () => {
 			/→\s*Keep/
 		]);
 		await expect(page.locator('main')).not.toContainText(/swipe|\d+ left|\d+ of/i);
+	});
+
+	test('the ▾ picks a snooze length; ← uses it; a date leaves it alone', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b', 'c']));
+		await page.getByRole('button', { name: 'Snooze length' }).click();
+		const pop = page.getByRole('menu', { name: 'Snooze' });
+		await expect(pop.getByRole('menuitem')).toHaveCount(4);
+		await expect(pop.getByRole('menuitem').nth(1)).toHaveText(/This weekend\s*Sat \d{1,2} \w{3}/);
+		await expect(pop).not.toContainText(/swipe|tap|\d+ (notes|left)/i);
+		await pop.getByRole('menuitem', { name: /Next week/ }).click();
+		await expect(pop).toHaveCount(0);
+		await expect(toast(page)).toHaveCount(0);
+		await expect(page.locator('.tri-acts .snz')).toContainText('next week');
+		await page.keyboard.press('ArrowLeft');
+		const monday = await page.evaluate(() => {
+			const d = new Date();
+			return new Date(
+				d.getFullYear(),
+				d.getMonth(),
+				d.getDate() + ((8 - d.getDay()) % 7 || 7),
+				9
+			).getTime();
+		});
+		await expect.poll(async () => (await stored(page, 'a')).triageDue).toBe(monday);
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		await page.getByRole('button', { name: 'Snooze length' }).click();
+		const day = await page.evaluate(() => {
+			const d = new Date(Date.now() + 3 * 864e5);
+			return [
+				d.toISOString().slice(0, 10),
+				new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9).getTime()
+			];
+		});
+		await page.getByLabel('Snooze date').fill(day[0] as string);
+		await expect.poll(async () => (await stored(page, 'b')).triageDue).toBeGreaterThan(Date.now());
+		await expect(front(page)).toHaveAttribute('data-id', 'c');
+		await expect(page.locator('.tri-acts .snz')).toContainText('next week');
 	});
 
 	test('← snoozes, ↓ lets go, → keeps, ↑ opens the bubbles, Space skips', async ({ page }) => {
@@ -364,6 +401,28 @@ test.describe('triage, phone', () => {
 		});
 		await expect(front(page)).toBeVisible();
 		await expect(rail(page)).toBeHidden();
+	});
+
+	test('the control beside Skip opens the sheet; picking sets the length, a date snoozes the card', async ({
+		page
+	}) => {
+		await openTriage(page, dueNotes(['a', 'b']));
+		const ctl = page.getByRole('button', { name: /^Snooze · tomorrow/ });
+		await expect(ctl).toBeVisible();
+		await ctl.tap();
+		const sheet = page.getByRole('dialog', { name: 'Snooze' });
+		await sheet.getByRole('button', { name: /This weekend/ }).tap();
+		await expect(sheet).toHaveCount(0);
+		await expect(page.getByRole('button', { name: /^Snooze · this weekend/ })).toBeVisible();
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+		await page.getByRole('button', { name: /^Snooze · this weekend/ }).tap();
+		const day = await page.evaluate(() =>
+			new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10)
+		);
+		await page.getByLabel('Snooze date').fill(day);
+		await expect.poll(async () => (await stored(page, 'a')).triageDue).toBeGreaterThan(Date.now());
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+		await expect(page.getByRole('button', { name: /^Snooze · this weekend/ })).toBeVisible();
 	});
 
 	test('only a Skip button; the tab bar stays put with Triage highlighted', async ({ page }) => {

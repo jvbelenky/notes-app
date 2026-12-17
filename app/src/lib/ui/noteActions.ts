@@ -96,6 +96,14 @@ export function snoozePresets(now: number): { key: SnoozeKey; label: string; at:
 	];
 }
 
+/** A short date for a snooze row: "Sat 19 Dec". */
+export function shortDay(at: number): string {
+	const d = new Date(at);
+	const w = d.toLocaleDateString('en-US', { weekday: 'short' });
+	const m = d.toLocaleDateString('en-US', { month: 'short' });
+	return `${w} ${d.getDate()} ${m}`;
+}
+
 /** "in 5 hours", "in 3 days", "in 2 weeks", "in 4 months" */
 export function inText(ms: number): string {
 	const h = Math.max(1, Math.round(ms / 3600_000));

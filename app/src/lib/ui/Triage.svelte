@@ -6,8 +6,10 @@
 	import { chip, openTagSpace } from '../gestures/drops';
 	import { FATE, type Dir } from '../gestures/cardDrag';
 	import { ICON } from './icons';
+	import type { SnoozeKey } from './noteActions';
 	import TriageCard from './TriageCard.svelte';
 	import TriageEditor from './TriageEditor.svelte';
+	import SnoozePicker from './SnoozePicker.svelte';
 
 	let tick = $state(Date.now());
 	$effect(() => {
@@ -66,6 +68,31 @@
 	// leaving triage while a card is in flight answers it at once, so it can't be answered twice
 	$effect(() => commit);
 
+	// the snooze-length list, opened from the ▾ (desktop) or the control beside Skip (phone)
+	let picking = $state(false);
+	let pickFrom = $state<HTMLElement>();
+	function openPicker(e: MouseEvent) {
+		if (picking) {
+			picking = false;
+			return;
+		}
+		pickFrom = e.currentTarget as HTMLElement;
+		picking = true;
+	}
+	function pickLength(key: SnoozeKey) {
+		app.setUi('snoozeLength', key);
+		picking = false;
+	}
+	function pickDate(at: number) {
+		picking = false;
+		if (busy || !top) return;
+		skipped.delete(top.id);
+		app.snoozeUntil(top.id, at);
+	}
+	$effect(() => {
+		if (!top || edited) picking = false;
+	});
+
 	function skip() {
 		if (busy || !top) return;
 		skipped.set(top.id, ++skipSeq);
@@ -93,7 +120,7 @@
 
 	$effect(() =>
 		pushKeyLayer((e) => {
-			if (edited || e.ctrlKey || e.metaKey || e.altKey) return false;
+			if (edited || picking || e.ctrlKey || e.metaKey || e.altKey) return false;
 			const t = e.target as HTMLElement | null;
 			if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)))
 				return false;
@@ -152,19 +179,38 @@
 		</div>
 		<div class="tri-mrow">
 			<button class="tri-skip" onclick={skip}>{@html ICON.skip}<span>Skip</span></button>
+			<button class="tri-skip tri-len" onclick={openPicker}>
+				<span>Snooze · {app.snoozeName()}</span>{@html ICON.chevD}
+			</button>
 		</div>
 		<div class="tri-acts">
 			{#each BUTTONS as b (b.a)}
-				<button
-					data-a={b.a}
-					class:hot={!!b.dir && hot === b.dir}
-					style:--fate-hot={b.dir ? FATE[b.dir].color : undefined}
-					onclick={b.run}
-				>
-					<span class="key">{b.key}</span>
-					<span class="lbl">{b.label}</span>
-					{#if b.a === 'snooze'}<span class="k">{app.snoozeName()}</span>{/if}
-				</button>
+				{#if b.a === 'snooze'}
+					<div class="snz">
+						<button
+							data-a="snooze"
+							class:hot={hot === 'l'}
+							style:--fate-hot={FATE.l.color}
+							onclick={b.run}
+						>
+							<span class="key">{b.key}</span>
+							<span class="lbl">{b.label}</span>
+						</button>
+						<button class="len" aria-label="Snooze length" onclick={openPicker}>
+							{app.snoozeName()} ▾
+						</button>
+					</div>
+				{:else}
+					<button
+						data-a={b.a}
+						class:hot={!!b.dir && hot === b.dir}
+						style:--fate-hot={b.dir ? FATE[b.dir].color : undefined}
+						onclick={b.run}
+					>
+						<span class="key">{b.key}</span>
+						<span class="lbl">{b.label}</span>
+					</button>
+				{/if}
 			{/each}
 		</div>
 	{:else}
@@ -180,6 +226,14 @@
 				{@html ICON.chevL}<span>Notes</span><span class="key">Enter</span>
 			</button>
 		</div>
+	{/if}
+	{#if picking && pickFrom}
+		<SnoozePicker
+			anchor={pickFrom}
+			onpick={pickLength}
+			ondate={pickDate}
+			onclose={() => (picking = false)}
+		/>
 	{/if}
 </div>
 
@@ -225,6 +279,10 @@
 		width: 18px;
 		height: 18px;
 	}
+	.tri-len :global(svg.i) {
+		width: 14px;
+		height: 14px;
+	}
 	.tri-skip:active {
 		background: var(--hover);
 	}
@@ -252,8 +310,37 @@
 	.tri-acts button:hover {
 		background: var(--hover);
 	}
-	.tri-acts .key,
-	.tri-acts .k {
+	.snz {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		border: 1px solid var(--line);
+		background: var(--panel);
+		border-radius: 10px;
+		overflow: hidden;
+	}
+	.tri-acts .snz button {
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+	}
+	.tri-acts .snz button:hover {
+		background: var(--hover);
+	}
+	.tri-acts .snz > button:first-child {
+		flex: 1;
+		padding-bottom: 0;
+	}
+	.tri-acts .snz .len {
+		padding: 2px 4px 7px;
+		font-size: 11px;
+		color: var(--muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		display: block;
+	}
+	.tri-acts .key {
 		font-size: 11px;
 		color: var(--muted);
 		white-space: nowrap;
@@ -333,6 +420,7 @@
 		}
 		.tri-mrow {
 			display: flex;
+			gap: 10px;
 		}
 		.tri-acts,
 		.tri-home .key {
