@@ -131,7 +131,7 @@ test.describe('find and replace', () => {
 		await expect(hits(page)).toHaveCount(0);
 	});
 
-	test('the highlights follow the textarea as it scrolls', async ({ page }) => {
+	test('the highlights follow the page as it scrolls', async ({ page }) => {
 		const lines = Array.from({ length: 200 }, (_, i) => `line ${i}`);
 		lines[150] = 'needle';
 		await openPlain(page, lines.join('\n'));
@@ -142,12 +142,10 @@ test.describe('find and replace', () => {
 		const area = (await plain(page).boundingBox())!;
 		expect(box!.y).toBeGreaterThan(area.y);
 		expect(box!.y + box!.height).toBeLessThan(area.y + area.height);
-		// the textarea scrolled to the match, and the copy behind it with it
-		const scrolled = await plain(page).evaluate((el: HTMLTextAreaElement) => el.scrollTop);
+		// the page scrolled to the match; the copy behind the text lies exactly on it
+		const scrolled = await page.locator('.plain').evaluate((el) => el.scrollTop);
 		expect(scrolled).toBeGreaterThan(0);
-		await expect
-			.poll(() => page.locator('[data-find-cur]').evaluate((m) => m.parentElement!.scrollTop))
-			.toBe(scrolled);
+		expect(await plain(page).evaluate((el: HTMLTextAreaElement) => el.scrollTop)).toBe(0);
 	});
 
 	test('the current match follows edits made before it', async ({ page }) => {
@@ -239,14 +237,12 @@ test.describe('find and replace', () => {
 		await page.keyboard.press('Control+h');
 		await page.keyboard.type('fox');
 		await expect(hits(page)).toHaveCount(200);
-		await plain(page).evaluate((el: HTMLTextAreaElement) => (el.scrollTop = 2000));
+		await page.locator('.plain').evaluate((el) => (el.scrollTop = 2000));
 		await replaceField(page).fill('fox!');
 		await button(page, 'All').click();
 		await expect(plain(page)).toHaveValue(lines.map((l) => l + '!').join('\n'));
 		await page.waitForTimeout(100);
-		expect(await plain(page).evaluate((el: HTMLTextAreaElement) => el.scrollTop)).toBeGreaterThan(
-			1500
-		);
+		expect(await page.locator('.plain').evaluate((el) => el.scrollTop)).toBeGreaterThan(1500);
 	});
 
 	test('a long note with many matches does not slow typing', async ({ page }) => {

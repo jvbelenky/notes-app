@@ -463,7 +463,7 @@ test.describe('list follow-ups', () => {
 		await expect(row(page, 't1')).toContainText('gone in 1 day');
 		await expect(row(page, 't1')).not.toContainText('1 days');
 		await row(page, 't1').click();
-		const pill = page.getByRole('button', { name: 'Note tags' });
+		const pill = page.locator('[data-meta-line]');
 		await expect(pill).toContainText('Trash · gone in 1 day');
 		await expect(pill).not.toContainText('1 days');
 	});
@@ -566,10 +566,11 @@ test.describe('notes this build cannot edit', () => {
 		await seed(page, [note('w', { type: 'whiteboard', content: board })]);
 		await row(page, 'w').click();
 		const pane = page.locator('[data-main] .pane');
-		await expect(pane).toHaveText(board);
-		await pane.click();
+		const body = pane.locator('.readonly');
+		await expect(body).toHaveText(board);
+		await body.click();
 		await page.keyboard.type('xyz');
-		await expect(pane).toHaveText(board);
+		await expect(body).toHaveText(board);
 		await expect(pane.locator('textarea, [contenteditable="true"]')).toHaveCount(0);
 	});
 });

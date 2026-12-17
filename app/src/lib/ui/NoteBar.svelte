@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
-	import TagPill from './TagPill.svelte';
 	import { ICON } from './icons';
 	import TagMenu from './TagMenu.svelte';
 	import NoteMenu from './NoteMenu.svelte';
@@ -8,10 +7,6 @@
 	import LossBanner from './LossBanner.svelte';
 	import { convertContent } from '../model/convert';
 	import type { Loss } from '../model/rich';
-	import { goneText } from './noteActions';
-	import { clock } from './clock.svelte';
-	import { formatDate } from '../model/date';
-	import { backLabel, goneInDays, placeOf, snoozedUntil } from '../model/lifecycle';
 
 	import type { Note, NoteType } from '../model/types';
 
@@ -21,18 +16,6 @@
 	let tagBtn = $state<HTMLElement>();
 	let moreBtn = $state<HTMLElement>();
 
-	const place = $derived(placeOf(note));
-	const meta = $derived.by(() => {
-		let m = formatDate(note.editedAt, app.ui.dateFormat);
-		if (place !== 'live') return m;
-		const now = Math.max(clock.now, Date.now());
-		const back = snoozedUntil(note, now);
-		if (back !== null) m += ` · back ${backLabel(back, now)}`;
-		return m;
-	});
-	const pills = $derived(
-		note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => t !== undefined)
-	);
 	// what the stored doc says; the Outline reads the headings themselves when it opens
 	const hasHeadings = $derived(note.type === 'rich' && note.content.includes('"type":"heading"'));
 	const toggle = (m: 'tags' | 'note') => (open = open === m ? null : m);
@@ -73,7 +56,7 @@
 	>
 		{@html ICON.outline}
 	</button>
-	<span class="meta" data-meta>{meta}</span>
+	<span class="grow"></span>
 	{#if note.type === 'plain' || note.type === 'rich'}
 		<TypeSwitch type={note.type} onpick={pick} />
 	{/if}
@@ -85,14 +68,7 @@
 		aria-label="Note tags"
 		onclick={() => toggle('tags')}
 	>
-		<span class="pills">
-			{#if place === 'archived'}<span class="tag arch">Archived</span>
-			{:else if place === 'trashed'}<span class="tag arch"
-					>Trash · {goneText(goneInDays(note, Date.now()))}</span
-				>{/if}
-			{#each pills as t (t.id)}<TagPill tag={t} />{/each}
-			{#if pills.length === 0}<span class="tag">Stream</span>{/if}
-		</span>
+		{@html ICON.tag}
 		<span class="chev">&#9662;</span>
 	</button>
 	<button
@@ -147,11 +123,8 @@
 		padding: 7px 12px 7px 6px;
 		font-weight: 600;
 	}
-	.meta {
-		color: var(--muted);
-		font-size: 12px;
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
+	.grow {
+		flex: 1;
 	}
 	.tagbtn {
 		display: inline-flex;
@@ -170,12 +143,6 @@
 	.tagbtn:hover {
 		background: var(--hover);
 	}
-	.pills {
-		display: flex;
-		gap: 4px;
-		overflow: hidden;
-		align-items: center;
-	}
 	.chev {
 		font-size: 9px;
 	}
@@ -183,8 +150,7 @@
 		.back {
 			display: inline-flex;
 		}
-		.show,
-		.meta {
+		.show {
 			display: none;
 		}
 		.bar {

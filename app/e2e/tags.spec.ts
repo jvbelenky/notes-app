@@ -948,8 +948,8 @@ test.describe('pills, edges and the tag menu', () => {
 		expect(await shown(dots.nth(0))).toBe(await shown(opt('a').locator('.tag')));
 		expect(await shown(dots.nth(1))).toBe(await shown(opt('b').locator('.tag')));
 		await expect(opt('a').locator('.dot')).toHaveCount(0);
-		// the note bar's pill carries them too
-		await expect(page.getByRole('button', { name: 'Note tags' }).locator('.dot')).toHaveCount(2);
+		// the note's tag line carries them too
+		await expect(page.locator('[data-meta-line] .dot')).toHaveCount(2);
 		// and the row's tag pill
 		await expect(page.locator('[data-rail] [data-id="n"] .m .dot')).toHaveCount(2);
 	});

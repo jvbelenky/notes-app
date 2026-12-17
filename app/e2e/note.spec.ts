@@ -27,14 +27,70 @@ test.describe('note title', () => {
 		expect(t.y).toBeLessThan(b.y);
 	});
 
-	test('Enter moves to the body, and renaming from the list still shows', async ({ page }) => {
+	test('meta line sits under the title and above the body', async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'New note' }).click();
+		await editor(page).fill('body text');
+		const pane = page.locator('[data-main] .pane');
+		const line = pane.locator('[data-meta-line]');
+		await expect(line).toHaveCount(1);
+		await expect(line.locator('[data-meta]')).toHaveText(
+			/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/
+		);
+		await expect(line).toContainText('Stream');
+		const t = (await titleField(page).boundingBox())!;
+		const m = (await line.boundingBox())!;
+		const b = (await editor(page).boundingBox())!;
+		expect(m.y).toBeGreaterThanOrEqual(t.y + t.height - 1);
+		expect(m.y).toBeLessThan(b.y);
+	});
+
+	for (const kind of ['plain', 'rich'] as const) {
+		test(`the title scrolls away with a long ${kind} note`, async ({ page }) => {
+			await page.goto('/');
+			await page.getByRole('button', { name: 'New note' }).click();
+			await editor(page).fill(Array.from({ length: 120 }, (_, i) => `line ${i}`).join('\n'));
+			if (kind === 'rich') await page.getByRole('button', { name: 'Rich text' }).click();
+			const pane = page.locator('[data-main] .pane');
+			const title = titleField(page);
+			await expect(title).toBeInViewport();
+			const box = (await pane.boundingBox())!;
+			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+			await page.mouse.wheel(0, 1500);
+			await expect(title).not.toBeInViewport();
+			await page.mouse.wheel(0, -5000);
+			await expect(title).toBeInViewport();
+		});
+	}
+
+	test('typing at the end of a long plain note keeps the caret in view', async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'New note' }).click();
+		await editor(page).fill(Array.from({ length: 120 }, (_, i) => `line ${i}`).join('\n'));
+		await page.keyboard.press('Control+End');
+		await page.keyboard.type('\nlast');
+		const page_ = page.locator('[data-main] .plain');
+		await expect
+			.poll(() => page_.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+			.toBeLessThan(80);
+		expect(await page_.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+	});
+
+	test('Enter goes to the body; renaming from the list shows in the title', async ({
+		page
+	}, info) => {
 		await page.goto('/');
 		await page.getByRole('button', { name: 'New note' }).click();
 		await editor(page).fill('body text');
 		await titleField(page).fill('Groceries');
 		await titleField(page).press('Enter');
 		await expect(editor(page)).toBeFocused();
-		await expect(titleField(page)).toHaveValue('Groceries');
+		test.skip(info.project.name !== 'desktop', 'renaming in the rail is a desktop gesture');
+		await rows(page).first().dblclick();
+		const input = page.locator('[data-rail]').getByRole('textbox', { name: 'Note title' });
+		await input.fill('Pantry');
+		await input.press('Enter');
+		await expect(titleField(page)).toHaveValue('Pantry');
 	});
 });
 

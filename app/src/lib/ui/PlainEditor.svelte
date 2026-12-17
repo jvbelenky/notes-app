@@ -27,7 +27,12 @@
 	} from './editorHandle';
 
 	/** `top`: shown above the text. */
-	let { note, compact = false, top }: { note: Note; compact?: boolean; top?: Snippet } = $props();
+	let {
+		note,
+		compact = false,
+		top,
+		lead
+	}: { note: Note; compact?: boolean; top?: Snippet; lead?: Snippet } = $props();
 
 	const MAX_DRAWN = 1000;
 
@@ -108,11 +113,22 @@
 	function scrollToCurrent() {
 		const m = backdrop?.querySelector<HTMLElement>('[data-find-cur]');
 		if (!area || !m) return;
-		const { scrollTop, clientHeight } = area;
-		if (m.offsetTop >= scrollTop && m.offsetTop + m.offsetHeight <= scrollTop + clientHeight)
+		if (compact) {
+			const { scrollTop, clientHeight } = area;
+			if (m.offsetTop >= scrollTop && m.offsetTop + m.offsetHeight <= scrollTop + clientHeight)
+				return;
+			area.scrollTop = m.offsetTop - clientHeight / 3;
+			syncScroll();
 			return;
-		area.scrollTop = m.offsetTop - clientHeight / 3;
-		syncScroll();
+		}
+		// the page scrolls, under the find bar
+		const page = area.closest<HTMLElement>('.plain');
+		if (!page) return;
+		const r = m.getBoundingClientRect();
+		const p = page.getBoundingClientRect();
+		const head = page.querySelector<HTMLElement>('.head')?.offsetHeight ?? 0;
+		if (r.top >= p.top + head && r.bottom <= p.bottom) return;
+		page.scrollTop += r.top - p.top - p.height / 3;
 	}
 
 	/** Selects match `i` and scrolls the textarea to it, leaving the focus where it is. */
@@ -135,12 +151,28 @@
 		}
 	}
 
+	/** A page-scrolled textarea is as tall as its text. */
+	function fit() {
+		if (!area || compact) return;
+		area.style.height = 'auto';
+		area.style.height = `${area.scrollHeight}px`;
+		measure();
+	}
+
+	$effect(() => {
+		void note.content;
+		fit();
+	});
+
 	function register(el: HTMLTextAreaElement, noteId: string) {
 		area = el;
 		query = null;
 		curAt = null;
 		measure();
-		const resized = new ResizeObserver(measure);
+		const resized = new ResizeObserver(() => {
+			fit();
+			measure();
+		});
 		resized.observe(el);
 		const handle: EditorHandle = {
 			noteId,
@@ -185,9 +217,10 @@
 				const to = hits[hits.length - 1].to;
 				const { q, o } = query;
 				// the view stays where it was
-				const { scrollTop } = el;
+				const page = compact ? el : (el.closest<HTMLElement>('.plain') ?? el);
+				const { scrollTop } = page;
 				replace(el, { from, to, insert: replaceAllText(el.value.slice(from, to), q, r, o) });
-				el.scrollTop = scrollTop;
+				page.scrollTop = scrollTop;
 				syncScroll();
 				curAt = null;
 			},
@@ -300,8 +333,9 @@
 </script>
 
 {#key note.id}
-	<div class="plain" class:compact>
-		{@render top?.()}
+	<div class="plain" class:compact class:flow={!compact}>
+		{#if top}<div class="head">{@render top()}</div>{/if}
+		{@render lead?.()}
 		<div class="field">
 			{#if query}
 				<div
@@ -321,6 +355,7 @@
 				class="text"
 				class:compact
 				class:code
+				class:flow={!compact}
 				aria-label="Note"
 				spellcheck="true"
 				value={note.content}
@@ -352,6 +387,23 @@
 	}
 	.field {
 		position: relative;
+	}
+	/* the page scrolls as one, title first; the textarea is as tall as its text */
+	.plain.flow {
+		overflow: auto;
+	}
+	.head {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		flex: none;
+	}
+	.field {
+		flex: 1 0 auto;
+	}
+	textarea.flow {
+		flex: 1 0 auto;
+		overflow: hidden;
 	}
 	/* the textarea and the copy behind it lay the text out alike */
 	.text {

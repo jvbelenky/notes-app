@@ -5,6 +5,7 @@
 	import PlainEditor from './PlainEditor.svelte';
 	import RichEditor from './RichEditor.svelte';
 	import NoteTitle from './NoteTitle.svelte';
+	import NoteMeta from './NoteMeta.svelte';
 
 	/**
 	 * `compact`: the triage card's in-place editor, which also takes the caret at the end.
@@ -13,24 +14,21 @@
 	let { note, compact = false, top }: { note: Note; compact?: boolean; top?: Snippet } = $props();
 </script>
 
-{#snippet editor()}
-	{#if note.type === 'plain'}
-		<PlainEditor {note} {compact} {top} />
-	{:else if note.type === 'rich'}
-		{#key note.id}
-			<RichEditor {note} {compact} {top} />
-		{/key}
-	{:else}
-		<div class="readonly" class:compact>{textOf(note)}</div>
-	{/if}
+{#snippet lead()}
+	<NoteTitle {note} />
+	<NoteMeta {note} />
 {/snippet}
 
-{#if compact}
-	{@render editor()}
+{#if note.type === 'plain'}
+	<PlainEditor {note} {compact} {top} lead={compact ? undefined : lead} />
+{:else if note.type === 'rich'}
+	{#key note.id}
+		<RichEditor {note} {compact} {top} lead={compact ? undefined : lead} />
+	{/key}
 {:else}
 	<div class="page">
-		<NoteTitle {note} />
-		{@render editor()}
+		{#if !compact}{@render lead()}{/if}
+		<div class="readonly" class:compact>{textOf(note)}</div>
 	</div>
 {/if}
 

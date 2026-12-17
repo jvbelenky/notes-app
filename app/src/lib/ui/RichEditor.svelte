@@ -17,7 +17,12 @@
 	import { copyText, isPhone, readImages } from './noteActions';
 
 	/** `top`: shown under the toolbar, staying in view as the note scrolls. */
-	let { note, compact = false, top }: { note: Note; compact?: boolean; top?: Snippet } = $props();
+	let {
+		note,
+		compact = false,
+		top,
+		lead
+	}: { note: Note; compact?: boolean; top?: Snippet; lead?: Snippet } = $props();
 
 	let host: HTMLDivElement;
 	let rich = $state.raw<RichEditor | null>(null);
@@ -197,7 +202,9 @@
 			<RichToolbar editor={rich.editor} {tick} bind:linking />
 			{@render top?.()}
 		</div>
-	{:else}
+	{/if}
+	{@render lead?.()}
+	{#if !rich}
 		<div class="loading">{textOf(note)}</div>
 	{/if}
 	<div class="host" class:hidden={!rich} bind:this={host}></div>
