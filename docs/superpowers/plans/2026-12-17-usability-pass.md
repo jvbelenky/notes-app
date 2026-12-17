@@ -69,7 +69,7 @@
 ### Task 2: App state, triage answers and row swipes use Keep
 
 **Files:**
-- Modify: `app/src/lib/state/app.svelte.ts`, `app/src/lib/gestures/cardDrag.ts`, `app/src/lib/gestures/swipe.ts`, `app/src/lib/model/rowActions.ts`, `app/src/lib/ui/Triage.svelte`, `app/src/lib/ui/TriageCard.svelte`, boot (where notes load: `bootApp`)
+- Modify: `app/src/lib/state/app.svelte.ts`, `app/src/lib/gestures/cardDrag.ts`, `app/src/lib/gestures/swipe.ts`, `app/src/lib/model/rowActions.ts`, `app/src/lib/ui/Triage.svelte`, `app/src/lib/ui/TriageCard.svelte`, `app/src/lib/db/boot.ts` (`bootApp`, where notes load)
 - Test: `app/src/lib/state/*.test.ts` (existing AppState tests), `app/src/lib/model/rowActions.test.ts`, `app/e2e/triage.spec.ts`, `app/e2e/swipe.spec.ts`
 
 **Interfaces:**
@@ -96,7 +96,7 @@
 - Desktop: the Snooze button shows the current length under its word with ▾; the ▾ opens the picker. Phone: a "Snooze · tomorrow ▾" button beside Skip under the card opens it. Picking a preset sets `snoozeLength` and answers nothing. Picking a date snoozes the top card to that date and leaves `snoozeLength` alone.
 - The ⋯ menu's "Snooze until…" shows the same four presets (it already reads `snoozePresets`).
 
-- [ ] **Step 1: Write the failing e2e tests:** desktop: open ▾, pick "Next week", the button reads "next week", ← snoozes the card to next Monday (check the note's `triageDue` via `__notes`); phone: the control beside Skip opens the sheet, "This weekend" updates its label; picking a date snoozes the top card to that date and the label stays; ⋯ menu lists "This weekend".
+- [ ] **Step 1: Write the failing e2e tests:** desktop: open ▾, pick "Next week", the button reads "next week", ← snoozes the card to next Monday (read the note's `triageDue` from IndexedDB, as `e2e-prod/smoke.spec.ts` does); phone: the control beside Skip opens the sheet, "This weekend" updates its label; picking a date snoozes the top card to that date and the label stays; ⋯ menu lists "This weekend".
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run → PASS; `npm run check`.
@@ -113,7 +113,7 @@
 - Consumes: `snoozedUntil`, `backLabel`, `splitLater`.
 - Rows of snoozed live notes carry `data-snoozed` and fade (0.5); they show a clock and `backLabel(...)` beside the tag pills (compact rows: at the right end). Unfiltered Recent in Notes renders `splitLater(...).main`, then a "Later" heading and `later` rows (`data-later`, 0.45). Projects view, Archive, Trash, search and tag filters: no Later group; snoozed rows fade in place. NoteRow's `'now' in dataset` logic goes. NoteBar meta: `· back Fri` for a snoozed note (via `backLabel`); `· in Now` goes.
 
-- [ ] **Step 1: Write the failing e2e tests** (seed notes with `__seed` or the existing helpers): no element with text "Now" heading the list; a note snoozed to tomorrow sits in last-edit order with `data-snoozed` and "back tomorrow"; one snoozed 10 days out is under "Later" after all others; two Later notes ordered by return; `search shows snoozed matches faded in place`; a kept note is not faded; `a kept note comes back the next morning` (advance the clock with `page.clock` past 09:00, triage dot appears without reload); the note bar shows "· back tomorrow".
+- [ ] **Step 1: Write the failing e2e tests** (seed notes with the dev hook `__seed`): no element with text "Now" heading the list; a note snoozed to tomorrow sits in last-edit order with `data-snoozed` and "back tomorrow"; one snoozed 10 days out is under "Later" after all others; two Later notes ordered by return; `search shows snoozed matches faded in place`; a kept note is not faded; `a kept note comes back the next morning` (advance the clock with `page.clock` past 09:00, triage dot appears without reload); the note bar shows "· back tomorrow".
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** `npx playwright test e2e/list.spec.ts` and the full `npx vitest run` → PASS.
