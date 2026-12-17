@@ -6,7 +6,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list';
 import Image from '@tiptap/extension-image';
 import type { Mark } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
-import { parseDoc, type PMNode } from '../model/rich';
+import { docJson, type PMNode } from '../model/rich';
 
 export type RichEditor = { editor: Editor; setContent(json: string): void; destroy(): void };
 
@@ -24,7 +24,10 @@ const schema = getSchema(extensions);
 
 /** The stored doc as this schema reads it; throws when it holds something the editor would drop. */
 function docOf(json: string): JSONContent {
-	const d: PMNode = parseDoc(json);
+	// text that is not a doc would be rewritten as one by the first keystroke; a blank note has
+	// nothing to lose
+	const d: PMNode | null = json === '' ? { type: 'doc' } : docJson(json);
+	if (!d) throw new Error('not a doc');
 	const doc = d.content?.length ? d : { type: 'doc', content: [{ type: 'paragraph' }] };
 	schema.nodeFromJSON(doc).check();
 	return doc as JSONContent;
@@ -39,12 +42,16 @@ function typeOver(view: EditorView, from: number, to: number, text: string): boo
 	const sel = state.selection;
 	if (sel.empty || sel.from !== from || sel.to !== to || state.storedMarks) return false;
 	if (state.doc.resolve(from).parent.inlineContent) return false;
-	let marks: readonly Mark[] | null = null;
+	let first: readonly Mark[] | null = null;
 	state.doc.nodesBetween(from, to, (n) => {
-		if (marks === null && n.isText) marks = n.marks;
-		return marks === null;
+		if (first === null && n.isText) first = n.marks;
+		return first === null;
 	});
-	if (!marks) return false;
+	if (!first) return false;
+	// formatting carries over; a link (or any mark that does not extend while typing) does not
+	const marks = (first as readonly Mark[]).filter(
+		(m) => m.type.name !== 'link' && m.type.spec.inclusive !== false
+	);
 	view.dispatch(state.tr.setStoredMarks(marks).insertText(text).scrollIntoView());
 	return true;
 }
@@ -73,7 +80,11 @@ export function createRichEditor(
 				spellcheck: 'true'
 			}
 		},
-		onUpdate: ({ editor }) => opts.onChange(JSON.stringify(editor.getJSON())),
+		// only what the person did: a doc fixed up on the side (TrailingNode adding a paragraph after a
+		// last heading, on a mere click) is saved with the next real edit
+		onUpdate: ({ editor, transaction }) => {
+			if (transaction.docChanged) opts.onChange(JSON.stringify(editor.getJSON()));
+		},
 		onTransaction: () => opts.onTransaction()
 	});
 	return {

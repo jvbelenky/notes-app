@@ -127,61 +127,64 @@
 	}
 </script>
 
-<!-- pressing a button keeps the caret (and selection) in the note -->
-<div
-	class="tb"
-	role="toolbar"
-	aria-label="Formatting"
-	tabindex="-1"
-	onmousedown={(e) => e.preventDefault()}
->
-	<button
-		class="style"
-		bind:this={styleBtn}
-		aria-label="Text style"
-		aria-haspopup="menu"
-		aria-expanded={menuOpen}
-		onclick={() => (menuOpen = !menuOpen)}
+<!-- pressing a button keeps the caret (and selection) in the note; the strip around the bar is
+     solid, so text never scrolls through above it -->
+<div class="tb-wrap">
+	<div
+		class="tb"
+		role="toolbar"
+		aria-label="Formatting"
+		tabindex="-1"
+		onmousedown={(e) => e.preventDefault()}
 	>
-		<span>{styleLabel}</span><span class="chev">&#9662;</span>
-	</button>
-	<span class="sep"></span>
-	{#each MARKS as b, i (b.name)}
+		<button
+			class="style"
+			bind:this={styleBtn}
+			aria-label="Text style"
+			aria-haspopup="menu"
+			aria-expanded={menuOpen}
+			onclick={() => (menuOpen = !menuOpen)}
+		>
+			<span>{styleLabel}</span><span class="chev">&#9662;</span>
+		</button>
+		<span class="sep"></span>
+		{#each MARKS as b, i (b.name)}
+			<button
+				class="b"
+				class:on={on.marks[i]}
+				aria-label={b.name}
+				aria-pressed={on.marks[i]}
+				onclick={b.run}>{@html b.icon}</button
+			>
+		{/each}
+		<span class="sep"></span>
 		<button
 			class="b"
-			class:on={on.marks[i]}
-			aria-label={b.name}
-			aria-pressed={on.marks[i]}
-			onclick={b.run}>{@html b.icon}</button
+			class:on={on.link}
+			bind:this={linkBtn}
+			aria-label="Link"
+			title="Link (Ctrl+K)"
+			aria-pressed={on.link}
+			onclick={() => (linking = !linking)}>{@html ICON.link}</button
 		>
-	{/each}
-	<span class="sep"></span>
-	<button
-		class="b"
-		class:on={on.link}
-		bind:this={linkBtn}
-		aria-label="Link"
-		title="Link (Ctrl+K)"
-		aria-pressed={on.link}
-		onclick={() => (linking = !linking)}>{@html ICON.link}</button
-	>
-	<span class="sep"></span>
-	{#each BLOCKS as b, i (b.name)}
-		<button
-			class="b"
-			class:on={on.blocks[i]}
-			aria-label={b.name}
-			aria-pressed={b.active ? on.blocks[i] : undefined}
-			onclick={b.run}>{@html b.icon}</button
+		<span class="sep"></span>
+		{#each BLOCKS as b, i (b.name)}
+			<button
+				class="b"
+				class:on={on.blocks[i]}
+				aria-label={b.name}
+				aria-pressed={b.active ? on.blocks[i] : undefined}
+				onclick={b.run}>{@html b.icon}</button
+			>
+		{/each}
+		<span class="spacer"></span>
+		<button class="b" aria-label="Undo" disabled={!on.undo} onclick={() => chain().undo().run()}
+			>{@html ICON.undo}</button
 		>
-	{/each}
-	<span class="spacer"></span>
-	<button class="b" aria-label="Undo" disabled={!on.undo} onclick={() => chain().undo().run()}
-		>{@html ICON.undo}</button
-	>
-	<button class="b" aria-label="Redo" disabled={!on.redo} onclick={() => chain().redo().run()}
-		>{@html ICON.redo}</button
-	>
+		<button class="b" aria-label="Redo" disabled={!on.redo} onclick={() => chain().redo().run()}
+			>{@html ICON.redo}</button
+		>
+	</div>
 </div>
 
 {#if menuOpen}
@@ -208,14 +211,18 @@
 {/if}
 
 <style>
-	.tb {
+	.tb-wrap {
 		position: sticky;
 		top: 0;
 		z-index: 2;
+		flex: none;
+		padding: 8px 12px 0;
+		background: var(--bg);
+	}
+	.tb {
 		display: flex;
 		align-items: center;
 		gap: 2px;
-		margin: 8px 12px 0;
 		padding: 4px;
 		border-radius: 10px;
 		background: var(--rail);

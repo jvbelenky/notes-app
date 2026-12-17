@@ -95,7 +95,7 @@
 
 	function key(e: KeyboardEvent) {
 		const mod = e.ctrlKey || e.metaKey;
-		if (!mod || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+		if (!rich || !mod || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
 		e.preventDefault();
 		linking = true;
 	}
@@ -149,8 +149,9 @@
 	.compact .host :global([data-editor]) {
 		padding: 12px 0 0;
 	}
-	.compact :global(.tb) {
-		margin: 0;
+	.compact :global(.tb-wrap) {
+		padding: 0;
+		background: none;
 	}
 	.host :global([data-editor] > :first-child) {
 		margin-top: 0;

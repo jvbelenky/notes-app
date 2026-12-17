@@ -130,4 +130,29 @@ test.describe('rich notes', () => {
 		await expect(ed).toHaveText('start more');
 		await expect.poll(() => stored(page).then((c) => c.join())).toContain('start more');
 	});
+
+	test('stepping into a heading-ended note from triage is not an edit', async ({ page }) => {
+		const content = JSON.stringify({
+			type: 'doc',
+			content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Due' }] }]
+		});
+		const editedAt = T - 10 * HOUR;
+		await seed(page, [note('h', { triage: 'new', editedAt, content })]);
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Triage' }).click();
+		await page.locator('.tri-card.front').click();
+		await expect(page.locator('[data-triage-editor] [data-editor]')).toBeFocused();
+		await page.waitForTimeout(800);
+		const kept = await page.evaluate(
+			() =>
+				new Promise<{ content: string; editedAt: number }>((resolve) => {
+					const open = indexedDB.open('notes');
+					open.onsuccess = () => {
+						const get = open.result.transaction('notes').objectStore('notes').get('h');
+						get.onsuccess = () => resolve(get.result);
+					};
+				})
+		);
+		expect(kept.editedAt).toBe(editedAt);
+		expect(kept.content).toBe(content);
+	});
 });

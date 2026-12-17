@@ -56,3 +56,72 @@ it('external change is shown, not echoed', async () => {
 	await expect.element(editor()).toHaveTextContent('other');
 	expect(edit).not.toHaveBeenCalled();
 });
+
+const headingDoc = JSON.stringify({
+	type: 'doc',
+	content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Title' }] }]
+});
+const settle = () => new Promise((r) => setTimeout(r, 150));
+
+it('opening is not an edit, and the next keystroke saves the whole doc', async () => {
+	const edit = vi.spyOn(app, 'editContent').mockImplementation(() => {});
+	render(RichEditor, { note: richNote(headingDoc) });
+	await expect.element(editor()).toHaveTextContent('Title');
+	await editor().click();
+	await userEvent.keyboard('{ArrowLeft}');
+	await settle();
+	expect(edit).not.toHaveBeenCalled();
+	await userEvent.keyboard('x');
+	await expect.poll(() => edit.mock.calls.length).toBeGreaterThan(0);
+	const saved = JSON.parse(edit.mock.calls.at(-1)![1].content!);
+	expect(saved.content.map((b: { type: string }) => b.type)).toEqual(['heading', 'paragraph']);
+});
+
+it('the compact editor takes the caret without an edit', async () => {
+	const edit = vi.spyOn(app, 'editContent').mockImplementation(() => {});
+	render(RichEditor, { note: richNote(headingDoc), compact: true });
+	await expect.element(editor()).toHaveFocus();
+	await settle();
+	expect(edit).not.toHaveBeenCalled();
+});
+
+it('content that is not a doc stays read-only text', async () => {
+	const edit = vi.spyOn(app, 'editContent').mockImplementation(() => {});
+	await import('../rich/editor');
+	render(RichEditor, { note: richNote('not json') });
+	await expect.element(page.getByText('not json')).toBeVisible();
+	await settle();
+	expect(document.querySelector('[contenteditable="true"], textarea')).toBe(null);
+	await page.getByText('not json').click();
+	await userEvent.keyboard('typed');
+	await settle();
+	expect(edit).not.toHaveBeenCalled();
+	await expect.element(page.getByText('not json')).toBeVisible();
+});
+
+it('typing over everything keeps formatting but not a link', async () => {
+	const edit = vi.spyOn(app, 'editContent').mockImplementation(() => {});
+	const linked = JSON.stringify({
+		type: 'doc',
+		content: [
+			{
+				type: 'paragraph',
+				content: [
+					{
+						type: 'text',
+						text: 'site',
+						marks: [{ type: 'bold' }, { type: 'link', attrs: { href: 'https://x.y' } }]
+					}
+				]
+			}
+		]
+	});
+	render(RichEditor, { note: richNote(linked) });
+	await expect.element(editor()).toHaveTextContent('site');
+	await editor().click();
+	await userEvent.keyboard('{Control>}a{/Control}new');
+	await expect.element(editor()).toHaveTextContent('new');
+	const saved = edit.mock.calls.at(-1)![1].content!;
+	expect(saved).toContain('"bold"');
+	expect(saved).not.toContain('"link"');
+});

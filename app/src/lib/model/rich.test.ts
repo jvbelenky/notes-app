@@ -3,6 +3,7 @@ import { isBlank } from './lifecycle';
 import { search } from './search';
 import { newNote } from './edits';
 import {
+	docJson,
 	fromPlain,
 	headingsOf,
 	imagesOf,
@@ -219,5 +220,14 @@ describe('content this build cannot read', () => {
 		const h = { type: 'heading', attrs: { level: 5 }, content: [t('Big')] };
 		expect(toPlain(doc(h))).toBe('### Big');
 		expect(headingsOf(doc(h))).toEqual([{ level: 3, text: 'Big' }]);
+	});
+});
+
+describe('docJson', () => {
+	it('is the doc for a doc, and null for text or other JSON', () => {
+		expect(docJson('{"type":"doc","content":[]}')).toEqual({ type: 'doc', content: [] });
+		expect(docJson('not json')).toBe(null);
+		expect(docJson('{"x":1}')).toBe(null);
+		expect(docJson('')).toBe(null);
 	});
 });

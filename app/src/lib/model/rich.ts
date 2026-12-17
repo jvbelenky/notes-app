@@ -29,14 +29,19 @@ export function fromPlain(text: string): PMNode {
 	);
 }
 
-export function parseDoc(content: string): PMNode {
+/** The stored doc, or null when the content is not a doc's JSON (parseDoc then reads it as text). */
+export function docJson(content: string): PMNode | null {
 	try {
 		const v: unknown = JSON.parse(content);
 		if (v && typeof v === 'object' && (v as PMNode).type === 'doc') return v as PMNode;
 	} catch {
 		// not JSON: it is plain text
 	}
-	return fromPlain(content);
+	return null;
+}
+
+export function parseDoc(content: string): PMNode {
+	return docJson(content) ?? fromPlain(content);
 }
 
 const isNode = (x: unknown): x is PMNode => typeof x === 'object' && x !== null;
