@@ -172,6 +172,15 @@ test.describe('triage, desktop', () => {
 		await expect(page.locator('.tri-acts .snz')).toContainText('next week');
 	});
 
+	test('Enter on the focused ▾ opens the length picker and leaves the card', async ({ page }) => {
+		await openTriage(page, dueNotes(['a', 'b']));
+		await page.getByRole('button', { name: 'Snooze length' }).focus();
+		await page.keyboard.press('Enter');
+		await expect(page.getByRole('menu', { name: 'Snooze' })).toBeVisible();
+		await expect(page.locator('.tri-editor, [data-triage-editor]')).toHaveCount(0);
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+	});
+
 	test('← snoozes, ↓ lets go, → keeps, ↑ opens the bubbles, Space skips', async ({ page }) => {
 		await openTriage(page, dueNotes(['a', 'b', 'c', 'd']));
 		await expect(front(page)).toHaveAttribute('data-id', 'a');

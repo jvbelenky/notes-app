@@ -130,7 +130,7 @@
 			if (
 				(k === 'Enter' || k === ' ') &&
 				t?.closest('[data-main] button') &&
-				!t.closest('.tri-acts')
+				(!t.closest('.tri-acts') || t.closest('.len'))
 			)
 				return false;
 			if (tagOpen()) {
