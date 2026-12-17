@@ -4,9 +4,10 @@ import { Editor, Extension, getSchema, type Extensions, type JSONContent } from 
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import type { Mark, Node as PMDoc } from '@tiptap/pm/model';
-import { Plugin, TextSelection } from '@tiptap/pm/state';
+import { Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView, NodeViewConstructor } from '@tiptap/pm/view';
 import { docJson, imageNode, type PMNode } from '../model/rich';
+import type { Cleanup } from '../model/cleanups';
 import { imageFiles, storeImages } from '../images/store';
 import { openUrl } from '../links';
 import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes';
@@ -155,6 +156,106 @@ const UndoPast = Extension.create<{ undoPast: () => boolean }>({
 		return { 'Mod-z': () => !this.editor.can().undo() && this.options.undoPast() };
 	}
 });
+
+const leafText = (n: PMDoc) => (n.type.name === 'hardBreak' ? '\n' : '');
+
+/** Top-level blocks touching from..to become one paragraph per line of `fn` over their text. */
+function replaceLines(tr: Transaction, from: number, to: number, fn: (s: string) => string) {
+	const { schema } = tr.doc.type;
+	// runs of text-bearing blocks; an image (or any leaf block) stays where it is, between runs
+	const runs: { start: number; end: number; text: string[] }[] = [];
+	let run: (typeof runs)[number] | null = null;
+	tr.doc.forEach((node, offset) => {
+		const end = offset + node.nodeSize;
+		const touched = offset < to && end > from && node.type.name !== 'footnotes';
+		if (!touched || node.isLeaf) {
+			run = null;
+			return;
+		}
+		if (!run) runs.push((run = { start: offset, end, text: [] }));
+		run.end = end;
+		run.text.push(node.textBetween(0, node.content.size, '\n', leafText));
+	});
+	for (const r of runs.reverse()) {
+		const paragraphs = fn(r.text.join('\n'))
+			.split('\n')
+			.map((l) => schema.nodes.paragraph.create(null, l ? schema.text(l) : null));
+		tr.replaceWith(r.start, r.end, paragraphs);
+	}
+}
+
+/** `fn` over the text from..to, one textblock at a time, each piece keeping its marks. */
+function replaceText(tr: Transaction, from: number, to: number, fn: (s: string) => string) {
+	const pieces: { from: number; to: number; text: string; marks: readonly Mark[] }[][] = [];
+	tr.doc.nodesBetween(from, to, (node, pos) => {
+		if (!node.isTextblock) return true;
+		const block: (typeof pieces)[number] = [];
+		node.forEach((child, offset) => {
+			if (!child.isText) return;
+			const start = pos + 1 + offset;
+			const a = Math.max(from, start);
+			const b = Math.min(to, start + child.nodeSize);
+			if (a < b)
+				block.push({
+					from: a,
+					to: b,
+					text: child.text!.slice(a - start, b - start),
+					marks: child.marks
+				});
+		});
+		pieces.push(block);
+		return false;
+	});
+	for (const block of pieces) {
+		// the block's text as one, so a sentence or word running across formatting is seen whole
+		const whole = block.map((p) => p.text).join('');
+		const out = fn(whole);
+		let at = 0;
+		for (const p of block) {
+			const text = out.length === whole.length ? out.slice(at, (at += p.text.length)) : fn(p.text);
+			if (text === p.text) continue;
+			const a = tr.mapping.map(p.from);
+			const b = tr.mapping.map(p.to);
+			tr.replaceWith(a, b, tr.doc.type.schema.text(text, p.marks));
+		}
+	}
+}
+
+/** Runs a cleanup on the selection, or the whole note when it is empty, in one transaction. */
+export function transform(editor: Editor, c: Pick<Cleanup, 'fn' | 'lines' | 'strip'>): void {
+	const { state, view } = editor;
+	const sel = state.selection;
+	const doc = state.doc;
+	const last = doc.lastChild;
+	// the footnotes list is kept as it is, except by the case changes
+	const limit = doc.content.size - (last?.type.name === 'footnotes' ? last.nodeSize : 0);
+	const whole = sel.empty;
+	const from = whole ? 0 : sel.from;
+	const to = whole ? (c.lines || c.strip ? limit : doc.content.size) : sel.to;
+	if (from >= to || ((c.lines || c.strip) && from >= limit)) return;
+	if (c.strip) {
+		const range = TextSelection.between(doc.resolve(from), doc.resolve(Math.min(to, limit)));
+		editor
+			.chain()
+			.command(({ tr }) => {
+				tr.setSelection(range);
+				return true;
+			})
+			.unsetAllMarks()
+			.clearNodes()
+			.command(({ tr }) => {
+				if (whole) tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(sel.head))));
+				return true;
+			})
+			.run();
+	} else {
+		const tr = state.tr;
+		if (c.lines) replaceLines(tr, from, Math.min(to, limit), c.fn);
+		else replaceText(tr, from, to, c.fn);
+		if (tr.docChanged) view.dispatch(tr.scrollIntoView());
+	}
+	view.focus();
+}
 
 export function createRichEditor(
 	el: HTMLElement,

@@ -5,6 +5,8 @@
 	import { counts, leaveCurrent, openHistory, snoozeAt, snoozePresets } from './noteActions';
 	import { placeOf } from '../model/lifecycle';
 	import { parseDoc, textOf, toMarkdown } from '../model/rich';
+	import { CLEANUPS, type Cleanup } from '../model/cleanups';
+	import { getEditor } from './editorHandle';
 	import type { Note } from '../model/types';
 
 	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } =
@@ -12,6 +14,11 @@
 
 	let menu: HTMLElement;
 	let snoozing = $state(false);
+	let cleaning = $state(false);
+	// this note's open editor, as the menu opened: its selection is still the one made before
+	const opened = getEditor();
+	const editor = $derived(opened?.noteId === note.id ? opened : null);
+	const counted = $derived(editor?.selectionText() || textOf(note));
 	const place = $derived(placeOf(note));
 	const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 	const presets = snoozePresets(Date.now());
@@ -48,6 +55,11 @@
 		void navigator.share({ title: note.title || undefined, text: exported() }).catch(() => {});
 	}
 
+	function cleanUp(c: Cleanup) {
+		onclose();
+		editor?.transform(c);
+	}
+
 	function history() {
 		onclose();
 		openHistory(note.id);
@@ -70,10 +82,19 @@
 			min={tomorrow}
 			onchange={(e) => pickDate(e.currentTarget.value)}
 		/>
+	{:else if cleaning}
+		{#each CLEANUPS as c}
+			<button class="opt" role="menuitem" onclick={() => cleanUp(c)}>{c.label}</button>
+		{/each}
 	{:else}
 		<button class="opt" role="menuitem" onclick={() => (snoozing = true)}>
 			<span class="ic">{@html ICON.clock}</span>Snooze until…
 		</button>
+		{#if editor}
+			<button class="opt" role="menuitem" onclick={() => (cleaning = true)}>
+				<span class="ic">{@html ICON.wand}</span>Clean up…
+			</button>
+		{/if}
 		<button class="opt" role="menuitem" onclick={copy}
 			><span class="ic">{@html ICON.copy}</span>Copy all</button
 		>
@@ -103,7 +124,7 @@
 			</button>
 		{/if}
 		<div class="sep"></div>
-		<div class="count">{counts(textOf(note))}</div>
+		<div class="count">{counts(counted)}</div>
 	{/if}
 </div>
 

@@ -28,7 +28,16 @@
 			kind: 'plain',
 			focus: () => el.focus(),
 			selectionText: () => el.value.slice(el.selectionStart, el.selectionEnd),
-			scrollToHeading: () => {}
+			scrollToHeading: () => {},
+			transform: ({ fn }) => {
+				const all = el.selectionStart === el.selectionEnd;
+				const from = all ? 0 : el.selectionStart;
+				const to = all ? el.value.length : el.selectionEnd;
+				const text = el.value.slice(from, to);
+				const insert = fn(text);
+				if (insert !== text) apply(el, { from, to, insert });
+				else el.focus();
+			}
 		};
 		setEditor(handle);
 		const line = takePendingCaret(noteId);

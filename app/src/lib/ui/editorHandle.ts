@@ -1,3 +1,5 @@
+import type { Cleanup } from '../model/cleanups';
+
 /** What the rest of the app can ask of whichever note editor is open. */
 export interface EditorHandle {
 	noteId: string;
@@ -6,6 +8,8 @@ export interface EditorHandle {
 	selectionText(): string;
 	/** Scrolls heading `index` (in headingsOf order) into view; plain notes have none. */
 	scrollToHeading(index: number): void;
+	/** Runs a cleanup on the selection, or the whole note when nothing is selected, as one undo step. */
+	transform(c: Pick<Cleanup, 'fn' | 'lines' | 'strip'>): void;
 }
 
 let current: EditorHandle | null = null;

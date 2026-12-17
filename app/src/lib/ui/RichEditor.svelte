@@ -63,7 +63,7 @@
 		};
 		if (block !== null) window.addEventListener('keydown', keep);
 		const stopKeeping = () => window.removeEventListener('keydown', keep);
-		void import('../rich/editor').then(({ createRichEditor }) => {
+		void import('../rich/editor').then(({ createRichEditor, transform }) => {
 			stopKeeping();
 			if (gone) return;
 			last = note.content;
@@ -115,7 +115,8 @@
 					if (at < 0) return;
 					const el = editor.view.nodeDOM(at);
 					if (el instanceof HTMLElement) el.scrollIntoView({ block: 'start' });
-				}
+				},
+				transform: (c) => transform(editor, c)
 			};
 			setEditor(handle);
 			if (block !== null) {
