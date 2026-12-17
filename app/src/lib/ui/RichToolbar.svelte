@@ -87,6 +87,7 @@
 			marks: MARKS.map((b) => b.active!()),
 			blocks: BLOCKS.map((b) => b.active?.() ?? false),
 			link: editor.isActive('link'),
+			footnote: editor.can().insertFootnote(),
 			undo: editor.can().undo(),
 			redo: editor.can().redo()
 		};
@@ -166,6 +167,12 @@
 			title="Link (Ctrl+K)"
 			aria-pressed={on.link}
 			onclick={() => (linking = !linking)}>{@html ICON.link}</button
+		>
+		<button
+			class="b fn"
+			aria-label="Footnote"
+			disabled={!on.footnote}
+			onclick={() => chain().insertFootnote().run()}>&sup1;</button
 		>
 		<span class="sep"></span>
 		{#each BLOCKS as b, i (b.name)}
@@ -262,6 +269,12 @@
 		box-shadow:
 			0 1px 2px rgba(0, 0, 0, 0.12),
 			0 0 0 1px var(--line);
+	}
+	.fn {
+		width: 28px;
+		justify-content: center;
+		font-size: 15px;
+		line-height: 16px;
 	}
 	.b:disabled {
 		opacity: 0.4;

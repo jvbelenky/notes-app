@@ -222,6 +222,18 @@
 		display: flex;
 		gap: 8px;
 	}
+	.host :global([data-editor] sup[data-fn]) {
+		color: var(--accent);
+		cursor: pointer;
+		padding: 0 1px;
+	}
+	.host :global([data-editor] ol[data-footnotes]) {
+		margin: 1.5em 0 0;
+		padding-top: 0.6em;
+		border-top: 1px solid var(--line);
+		font-size: 0.9em;
+		color: var(--soft);
+	}
 	.host :global([data-editor] img) {
 		max-width: 100%;
 		height: auto;

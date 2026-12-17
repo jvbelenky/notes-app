@@ -7,6 +7,7 @@ import Image from '@tiptap/extension-image';
 import type { Mark } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import { docJson, type PMNode } from '../model/rich';
+import { Footnote, FootnoteDocument, FootnoteRef, Footnotes } from './footnotes';
 
 export type RichEditor = { editor: Editor; setContent(json: string): void; destroy(): void };
 
@@ -14,8 +15,15 @@ const extensions: Extensions = [
 	StarterKit.configure({
 		heading: { levels: [1, 2, 3] },
 		link: { openOnClick: false, autolink: true },
-		underline: false
+		underline: false,
+		document: false,
+		// the footnotes list stays last
+		trailingNode: { notAfter: ['paragraph', 'footnotes'] }
 	}),
+	FootnoteDocument,
+	FootnoteRef,
+	Footnotes,
+	Footnote,
 	TaskList,
 	TaskItem.configure({ nested: true }),
 	Image
