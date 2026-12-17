@@ -61,3 +61,8 @@ sw.addEventListener('fetch', (event) => {
 		})()
 	);
 });
+
+// The page asks for this once it's safe to switch (hidden, or just started): see pwa/register.ts.
+sw.addEventListener('message', (event) => {
+	if ((event.data as { type?: string } | null)?.type === 'skip-waiting') void sw.skipWaiting();
+});

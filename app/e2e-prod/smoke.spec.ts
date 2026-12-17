@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 /** The file the build emitted for the chunk named `name` (chunk files are only hashes). */
@@ -145,4 +148,97 @@ test('after one online visit the app opens offline with its notes', async ({
 	const again = page.getByRole('textbox', { name: 'Note', exact: true });
 	await again.fill('typed offline');
 	await expect(again).toHaveValue('typed offline');
+});
+
+/** Serves the build like the host does, but can hand out a changed worker: a new deploy. */
+async function deployServer() {
+	const root = fileURLToPath(new URL('../build/', import.meta.url));
+	const types: Record<string, string> = {
+		'.html': 'text/html',
+		'.js': 'text/javascript',
+		'.css': 'text/css',
+		'.json': 'application/json',
+		'.webmanifest': 'application/manifest+json',
+		'.png': 'image/png',
+		'.svg': 'image/svg+xml',
+		'.wasm': 'application/wasm'
+	};
+	let deploy = 0;
+	const server = createServer((req, res) => {
+		const path = new URL(req.url ?? '/', 'http://x').pathname;
+		let file = join(root, path);
+		if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory())
+			file = join(root, 'index.html');
+		let body = readFileSync(file);
+		if (path === '/service-worker.js')
+			body = Buffer.concat([body, Buffer.from(`\n// ${deploy}\n`)]);
+		res.writeHead(200, {
+			'content-type': types[extname(file)] ?? 'application/octet-stream',
+			'cache-control': 'no-cache'
+		});
+		res.end(body);
+	});
+	await new Promise<void>((done) => server.listen(4178, done));
+	return {
+		url: 'http://localhost:4178',
+		next: () => deploy++,
+		close: () => new Promise((done) => server.close(done))
+	};
+}
+
+test('a new version waits while the app is in use and takes over once it is hidden', async ({
+	page
+}, info) => {
+	test.skip(info.project.name === 'phone', 'one server port; the update path is the same on both');
+	const host = await deployServer();
+	try {
+		await page.goto(host.url);
+		await page.evaluate(() => navigator.serviceWorker.ready);
+		if (!(await page.evaluate(() => navigator.serviceWorker.controller))) await page.reload();
+		await expect
+			.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+			.toBe(true);
+		const setVisibility = (v: 'hidden' | 'visible') =>
+			page.evaluate((v) => {
+				Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+				document.dispatchEvent(new Event('visibilitychange'));
+			}, v);
+		// mid-reload the page can't answer: that's not yet the new page either
+		const stayed = () =>
+			page
+				.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)
+				.catch(() => 'reloading');
+
+		const editor = page.getByRole('textbox', { name: 'Note', exact: true });
+		await editor.fill('typed before the update');
+		await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+
+		host.next();
+		// coming back to the app looks for a new version, which then waits
+		await setVisibility('hidden');
+		await setVisibility('visible');
+		await expect
+			.poll(() =>
+				page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)
+			)
+			.toBe(true);
+		await page.waitForTimeout(500);
+		expect(await stayed()).toBe(true);
+		await expect(editor).toHaveValue('typed before the update');
+
+		// hidden: it saves, switches and reloads onto the new version
+		await setVisibility('hidden');
+		await expect.poll(stayed).toBeUndefined();
+		await expect
+			.poll(() =>
+				page.evaluate(async () => {
+					const reg = await navigator.serviceWorker.getRegistration();
+					return !reg?.waiting && !!reg?.active && navigator.serviceWorker.controller !== null;
+				})
+			)
+			.toBe(true);
+		await expect(page.locator('[data-rail]')).toContainText('typed before the update');
+	} finally {
+		await host.close();
+	}
 });

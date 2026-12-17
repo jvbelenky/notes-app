@@ -48,7 +48,7 @@
 	const phone = new MediaQuery('max-width: 700px');
 
 	onMount(() => {
-		registerWorker();
+		registerWorker(() => app.flush());
 		if (import.meta.env.DEV) {
 			const w = window as unknown as Record<string, unknown>;
 			w.__seed = (n: Note[], t: Tag[]) => app.seed(n, t);
