@@ -1,7 +1,7 @@
 import type { AppState } from '../state/app.svelte';
 import type { Note } from '../model/types';
 import { listNotes, byEdited } from '../model/search';
-import { placeOf } from '../model/lifecycle';
+import { at9, placeOf } from '../model/lifecycle';
 import { imageBytes } from '../images/store';
 
 export const isPhone = () => matchMedia('(max-width: 700px)').matches;
@@ -74,22 +74,25 @@ export function snoozeAt(day: string, now: number): number | null {
 	return at > now ? at : null;
 }
 
-function at9(d: Date): number {
-	d.setHours(9, 0, 0, 0);
-	return d.getTime();
+export type SnoozeKey = 'tomorrow' | 'weekend' | 'week' | 'month';
+
+export function presetAt(key: SnoozeKey, now: number): number {
+	const d = new Date(now);
+	const [y, m, day] = [d.getFullYear(), d.getMonth(), d.getDate()];
+	if (key === 'tomorrow') return at9(new Date(y, m, day + 1));
+	if (key === 'weekend') return at9(new Date(y, m, day + (6 - d.getDay() || 7)));
+	if (key === 'week') return at9(new Date(y, m, day + ((8 - d.getDay()) % 7 || 7)));
+	const lastDay = new Date(y, m + 2, 0).getDate();
+	return at9(new Date(y, m + 1, Math.min(day, lastDay)));
 }
 
-export function snoozePresets(now: number): { label: string; at: number }[] {
-	const d = new Date(now);
-	const tomorrow = at9(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
-	const toMonday = (8 - d.getDay()) % 7 || 7;
-	const week = at9(new Date(d.getFullYear(), d.getMonth(), d.getDate() + toMonday));
-	const lastDay = new Date(d.getFullYear(), d.getMonth() + 2, 0).getDate();
-	const month = at9(new Date(d.getFullYear(), d.getMonth() + 1, Math.min(d.getDate(), lastDay)));
+export function snoozePresets(now: number): { key: SnoozeKey; label: string; at: number }[] {
+	const p = (key: SnoozeKey, label: string) => ({ key, label, at: presetAt(key, now) });
 	return [
-		{ label: 'Tomorrow', at: tomorrow },
-		{ label: 'Next week', at: week },
-		{ label: 'In a month', at: month }
+		p('tomorrow', 'Tomorrow'),
+		p('weekend', 'This weekend'),
+		p('week', 'Next week'),
+		p('month', 'In a month')
 	];
 }
 

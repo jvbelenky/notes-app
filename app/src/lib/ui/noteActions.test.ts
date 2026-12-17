@@ -1,19 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { counts, goneText, inText, noteOnScreen, snoozeAt, snoozePresets } from './noteActions';
+import {
+	counts,
+	goneText,
+	inText,
+	noteOnScreen,
+	presetAt,
+	snoozeAt,
+	snoozePresets
+} from './noteActions';
 
 describe('snoozePresets', () => {
-	it('tomorrow, next Monday and next month at 9:00 local', () => {
-		const wed = new Date(2026, 11, 9, 15, 30).getTime();
-		const [t, w, m] = snoozePresets(wed).map((p) => new Date(p.at));
-		expect([t.getMonth(), t.getDate(), t.getHours(), t.getMinutes()]).toEqual([11, 10, 9, 0]);
-		expect([w.getDay(), w.getDate(), w.getHours()]).toEqual([1, 14, 9]);
-		expect([m.getFullYear(), m.getMonth(), m.getDate(), m.getHours()]).toEqual([2027, 0, 9, 9]);
+	it('tomorrow, this weekend, next week and a month at 9:00 local', () => {
+		const thu = new Date(2026, 11, 17, 15, 30).getTime();
+		const ps = snoozePresets(thu);
+		expect(ps.map((p) => p.key)).toEqual(['tomorrow', 'weekend', 'week', 'month']);
+		const [t, s, w, m] = ps.map((p) => new Date(p.at));
+		expect([t.getMonth(), t.getDate(), t.getHours(), t.getMinutes()]).toEqual([11, 18, 9, 0]);
+		expect([s.getDay(), s.getDate(), s.getHours()]).toEqual([6, 19, 9]);
+		expect([w.getDay(), w.getDate(), w.getHours()]).toEqual([1, 21, 9]);
+		expect([m.getFullYear(), m.getMonth(), m.getDate()]).toEqual([2027, 0, 17]);
+		expect(presetAt('weekend', thu)).toBe(ps[1].at);
+	});
+	it('on a Saturday the weekend is the next one', () => {
+		const sat = new Date(2026, 11, 19, 10).getTime();
+		expect(new Date(presetAt('weekend', sat)).getDate()).toBe(26);
 	});
 	it('next week from a Monday is seven days on; month clamps to month end', () => {
 		const mon = new Date(2026, 11, 7, 10).getTime();
-		expect(new Date(snoozePresets(mon)[1].at).getDate()).toBe(14);
+		expect(new Date(presetAt('week', mon)).getDate()).toBe(14);
 		const jan31 = new Date(2026, 0, 31, 10).getTime();
-		const m = new Date(snoozePresets(jan31)[2].at);
+		const m = new Date(presetAt('month', jan31));
 		expect([m.getMonth(), m.getDate()]).toEqual([1, 28]);
 	});
 });

@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
 	DAY,
+	LATER_MS,
+	answerKeep,
 	answerSnooze,
+	backLabel,
+	convertNow,
+	morningAfter,
+	snoozedUntil,
+	splitLater,
 	dueAt,
 	expiredTrash,
 	goneInDays,
 	isBlank,
 	isDue,
-	ladderLabel,
 	nextStep,
 	restore,
 	stackOrder
@@ -63,10 +69,6 @@ describe('due rules', () => {
 		expect(isDue(mk({ content: '', title: '', editedAt: now - 10 * DAY }), now)).toBe(false);
 	});
 
-	it('now notes are never due', () => {
-		expect(isDue(mk({ triage: 'now', editedAt: now - 10 * DAY }), now)).toBe(false);
-	});
-
 	it('archived and trashed notes are never due', () => {
 		const old = now - 10 * DAY;
 		expect(isDue(mk({ archived: true, editedAt: old }), now)).toBe(false);
@@ -74,21 +76,69 @@ describe('due rules', () => {
 	});
 });
 
-describe('snooze ladder', () => {
-	it('climbs the ladder and caps at 6 months', () => {
-		const offsets = [3, 7, 14, 30, 60, 120, 182, 182];
-		const steps = [1, 2, 3, 4, 5, 6, 6, 6];
-		offsets.forEach((days, step) => {
-			const patch = answerSnooze(mk({ snoozeStep: Math.min(step, 6) }), now);
-			expect(patch.triage).toBe('on');
-			expect(patch.triageDue).toBe(now + days * DAY);
-			expect(patch.snoozeStep).toBe(steps[step]);
-		});
-	});
+const thu = new Date(2026, 11, 17, 15).getTime();
+const at = (d: number, h = 9, mo = 11, y = 2026) => new Date(y, mo, d, h).getTime();
 
-	it('labels the next snooze', () => {
-		expect(ladderLabel(mk({ snoozeStep: 0 }))).toBe('3 days');
-		expect(ladderLabel(mk({ snoozeStep: 6 }))).toBe('6 months');
+describe('keep and snooze', () => {
+	it('answerKeep puts the note in Now until the next morning', () => {
+		expect(answerKeep(mk(), thu)).toEqual({ triage: 'now', triageDue: at(18) });
+		expect(morningAfter(thu)).toBe(at(18));
+	});
+	it('kept note is due at the next morning, not before', () => {
+		const n = mk({ ...answerKeep(mk(), thu), editedAt: thu });
+		expect(isDue(n, at(18, 8) + 59 * 60_000)).toBe(false);
+		expect(isDue(n, at(18))).toBe(true);
+	});
+	it('answerSnooze sets exactly triage and triageDue', () => {
+		expect(answerSnooze(mk(), at(20))).toEqual({ triage: 'on', triageDue: at(20) });
+	});
+});
+
+describe('snoozedUntil', () => {
+	it('is the return time for a live snooze, else null', () => {
+		expect(snoozedUntil(mk({ triage: 'on', triageDue: at(20) }), thu)).toBe(at(20));
+		expect(snoozedUntil(mk({ triage: 'on', triageDue: thu - 1 }), thu)).toBeNull();
+		expect(snoozedUntil(mk({ triage: 'now', triageDue: at(18) }), thu)).toBeNull();
+		expect(snoozedUntil(mk({ triage: 'new', triageDue: at(20) }), thu)).toBeNull();
+		expect(snoozedUntil(mk({ triage: 'on', triageDue: at(20), archived: true }), thu)).toBeNull();
+	});
+});
+
+describe('backLabel', () => {
+	it('words the return day', () => {
+		expect(backLabel(at(17, 20), thu)).toBe('today');
+		expect(backLabel(at(18), thu)).toBe('tomorrow');
+		expect(backLabel(at(22), thu)).toBe('Tue');
+		expect(backLabel(at(24), thu)).toBe('Dec 24');
+		expect(backLabel(at(3, 9, 0, 2027), thu)).toBe('Jan 3, 2027');
+	});
+});
+
+describe('splitLater', () => {
+	it('moves snoozes beyond a week into later, soonest first', () => {
+		const sn = (id: string, ms: number) => mk({ id, triage: 'on', triageDue: thu + ms });
+		const edge = sn('edge', LATER_MS);
+		const over = sn('over', LATER_MS + 1);
+		const far = sn('far', 30 * DAY);
+		const soon = sn('soon', DAY);
+		const { main, later } = splitLater([far, soon, over, edge], thu);
+		expect(main.map((n) => n.id)).toEqual(['soon', 'edge']);
+		expect(later.map((n) => n.id)).toEqual(['over', 'far']);
+	});
+});
+
+describe('convertNow', () => {
+	it('leaves converted and kept notes alone', () => {
+		const old = mk({ triage: 'now', triageDue: 0, fieldTimes: { triage: 5 } });
+		expect(convertNow(old, thu)).toEqual({ triageDue: at(18) });
+		const done = { ...old, ...convertNow(old, thu), fieldTimes: { triage: 5, triageDue: 9 } };
+		expect(convertNow(done, thu)).toBeNull();
+		const kept = mk({
+			...answerKeep(mk(), thu),
+			fieldTimes: { triage: 7, triageDue: 7 }
+		});
+		expect(convertNow(kept, thu)).toBeNull();
+		expect(convertNow(mk({ triage: 'on', fieldTimes: { triage: 5 } }), thu)).toBeNull();
 	});
 });
 

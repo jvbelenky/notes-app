@@ -4,19 +4,19 @@ import type { Note, Place } from './types';
 export const DAY = 24 * 3600_000;
 export const IDLE_MS = 3 * 3600_000;
 export const TRASH_DAYS = 30;
-export const SNOOZE_LADDER_DAYS = [3, 7, 14, 30, 60, 120, 182];
-export const LADDER_LABELS = [
-	'3 days',
-	'1 week',
-	'2 weeks',
-	'1 month',
-	'2 months',
-	'4 months',
-	'6 months'
-];
+export const LATER_MS = 7 * DAY;
 
-const TOP = SNOOZE_LADDER_DAYS.length - 1;
-const rung = (n: Note) => Math.min(n.snoozeStep, TOP);
+/** 09:00 local on the day of `d` (mutates and returns its time). */
+export function at9(d: Date): number {
+	d.setHours(9, 0, 0, 0);
+	return d.getTime();
+}
+
+/** 09:00 local on the calendar day after `now`. */
+export function morningAfter(now: number): number {
+	const d = new Date(now);
+	return at9(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
+}
 
 export function placeOf(n: Note): Place {
 	if (n.deleted) return 'gone';
@@ -31,12 +31,12 @@ export function isBlank(n: Pick<Note, 'type' | 'title' | 'content'>): boolean {
 
 export function dueAt(n: Note): number {
 	if (n.triage === 'new') return n.editedAt + IDLE_MS;
-	if (n.triage === 'on') return n.triageDue;
+	if (n.triage === 'on' || n.triage === 'now') return n.triageDue;
 	return Infinity;
 }
 
 export function isDue(n: Note, now: number): boolean {
-	return placeOf(n) === 'live' && !isBlank(n) && n.triage !== 'now' && dueAt(n) <= now;
+	return placeOf(n) === 'live' && !isBlank(n) && dueAt(n) <= now;
 }
 
 export function stackOrder(notes: Note[], now: number, skipped: Map<string, number>): Note[] {
@@ -48,20 +48,55 @@ export function stackOrder(notes: Note[], now: number, skipped: Map<string, numb
 	return [...fresh, ...passed];
 }
 
-export function ladderLabel(n: Note): string {
-	return LADDER_LABELS[rung(n)];
+export function answerKeep(n: Note, now: number): Partial<Note> {
+	return { triage: 'now', triageDue: morningAfter(now) };
 }
 
-export function answerNow(n: Note): Partial<Note> {
-	return { triage: 'now' };
+export function answerSnooze(n: Note, at: number): Partial<Note> {
+	return { triage: 'on', triageDue: at };
 }
 
-export function answerSnooze(n: Note, now: number): Partial<Note> {
-	return {
-		triage: 'on',
-		triageDue: now + SNOOZE_LADDER_DAYS[rung(n)] * DAY,
-		snoozeStep: Math.min(n.snoozeStep + 1, TOP)
+/** When a live snooze returns, or null if the note isn't snoozed. */
+export function snoozedUntil(n: Note, now: number): number | null {
+	return placeOf(n) === 'live' && n.triage === 'on' && n.triageDue > now ? n.triageDue : null;
+}
+
+/** "today", "tomorrow", "Fri" within a week, else "Mar 1" (with year if not this year). */
+export function backLabel(at: number, now: number): string {
+	const a = new Date(at);
+	const b = new Date(now);
+	const days = Math.round(
+		(new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime() -
+			new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime()) /
+			DAY
+	);
+	if (days <= 0) return 'today';
+	if (days === 1) return 'tomorrow';
+	if (days <= 6) return a.toLocaleDateString('en-US', { weekday: 'short' });
+	const opts: Intl.DateTimeFormatOptions =
+		a.getFullYear() === b.getFullYear()
+			? { month: 'short', day: 'numeric' }
+			: { month: 'short', day: 'numeric', year: 'numeric' };
+	return a.toLocaleDateString('en-US', opts);
+}
+
+/** Snoozes returning more than a week out go to Later, soonest first. */
+export function splitLater(notes: Note[], now: number): { main: Note[]; later: Note[] } {
+	const isLater = (n: Note) => {
+		const t = snoozedUntil(n, now);
+		return t !== null && t - now > LATER_MS;
 	};
+	return {
+		main: notes.filter((n) => !isLater(n)),
+		later: notes.filter(isLater).sort((a, b) => a.triageDue - b.triageDue)
+	};
+}
+
+/** One-time: old "Now" answers never set triageDue; give them a next-morning return. */
+export function convertNow(n: Note, now: number): Partial<Note> | null {
+	if (n.triage !== 'now') return null;
+	if ((n.fieldTimes.triageDue ?? 0) >= (n.fieldTimes.triage ?? 0)) return null;
+	return { triageDue: morningAfter(now) };
 }
 
 export function snoozeUntil(n: Note, at: number): Partial<Note> {
