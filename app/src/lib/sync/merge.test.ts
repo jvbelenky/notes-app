@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Note, Tag } from '../model/types';
 import { mergeNote, mergeTag, overStored, sameSynced } from './merge';
+import { answerSnooze, convertNow } from '../model/lifecycle';
 
 function note(over: Partial<Note> = {}): Note {
 	return {
@@ -283,5 +284,18 @@ describe('mergeTag', () => {
 		const a = tag({ name: 'a', changedAt: 10 });
 		const b = tag({ name: 'b', changedAt: 10 });
 		expect(mergeTag(a, b, 0)).toEqual(mergeTag(b, a, 0));
+	});
+});
+
+describe('old Now conversion across devices', () => {
+	it('a stale device converting later keeps the newer snooze', () => {
+		const old = note({ triage: 'now', triageDue: 0, fieldTimes: { triage: 5 } });
+		const a = { ...old, ...convertNow(old, 100) };
+		const snoozed = { ...a, ...answerSnooze(a, 9999), fieldTimes: { triage: 200, triageDue: 200 } };
+		const b = { ...old, ...convertNow(old, 500) };
+		const { note: m } = mergeNote(b, snoozed, ctx());
+		expect([m.triage, m.triageDue]).toEqual(['on', 9999]);
+		const { note: back } = mergeNote(snoozed, b, ctx());
+		expect([back.triage, back.triageDue]).toEqual(['on', 9999]);
 	});
 });

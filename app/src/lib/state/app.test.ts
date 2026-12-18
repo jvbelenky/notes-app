@@ -6,6 +6,8 @@ import { bootApp } from '../db/boot';
 import { newNote } from '../model/edits';
 import { DAY, morningAfter } from '../model/lifecycle';
 import { presetAt } from '../ui/noteActions';
+import { mergeNote } from '../sync/merge';
+import type { Note } from '../model/types';
 
 let dbCount = 0;
 const plainCopy = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -150,6 +152,86 @@ describe('AppState', () => {
 		t += 3 * DAY;
 		const again = await setup(repo);
 		expect(again.notes[0].triageDue).toBe(morningAfter(1_000_000));
+	});
+
+	it('a stale device converting later does not undo a newer snooze', async () => {
+		const old = (): Note => ({
+			...newNote('old', 0),
+			content: 'a',
+			triage: 'now',
+			triageDue: 0,
+			fieldTimes: { triage: 500 }
+		});
+		const repoA = await freshRepo();
+		await repoA.putNote(old());
+		const a = await setup(repoA);
+		t += 1000;
+		a.setUi('snoozeLength', 'month');
+		a.answer('old', 'snooze');
+		const fromA = a.noteSnapshot('old')!;
+		t += 5 * DAY;
+		const repoB = await freshRepo();
+		await repoB.putNote(old());
+		const b = await setup(repoB);
+		const { note } = mergeNote(b.noteSnapshot('old')!, fromA, {
+			localContentDirty: false,
+			agreedEditedAt: 0,
+			now: t,
+			newId: () => 'v'
+		});
+		expect(note.triage).toBe('on');
+		expect(note.triageDue).toBe(fromA.triageDue);
+	});
+
+	it('the conversion is stamped at the old answer', async () => {
+		const repo = await freshRepo();
+		await repo.putNote({
+			...newNote('old', 0),
+			content: 'a',
+			triage: 'now',
+			triageDue: 0,
+			fieldTimes: { triage: 500 }
+		});
+		const app = await setup(repo);
+		expect(app.notes[0].fieldTimes.triageDue).toBe(500);
+	});
+
+	it('an old Now note arriving from sync is converted too', async () => {
+		const app = await setup();
+		await app.applyRemote(
+			[
+				{
+					...newNote('old', 0),
+					content: 'a',
+					triage: 'now',
+					triageDue: 0,
+					fieldTimes: { triage: 500 }
+				}
+			],
+			[]
+		);
+		const n = app.notes.find((x) => x.id === 'old')!;
+		expect(n.triageDue).toBe(morningAfter(t));
+		expect(n.fieldTimes.triageDue).toBe(500);
+	});
+
+	it('keep stamps triageDue no older than triage, even with a clock behind', async () => {
+		const repo = await freshRepo();
+		await repo.putNote({
+			...newNote('n', 0),
+			content: 'a',
+			triage: 'on',
+			triageDue: 0,
+			fieldTimes: { triage: t + 5000, triageDue: t - 10 }
+		});
+		const app = await setup(repo);
+		app.answer('n', 'keep');
+		const ft = app.notes[0].fieldTimes;
+		expect(ft.triageDue).toBeGreaterThanOrEqual(ft.triage!);
+		const due = app.notes[0].triageDue;
+		await app.flush();
+		t += 3 * DAY;
+		expect((await setup(repo)).notes[0].triageDue).toBe(due);
 	});
 
 	it("done archives with toast 'Done'", async () => {

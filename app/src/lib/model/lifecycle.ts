@@ -92,11 +92,17 @@ export function splitLater(notes: Note[], now: number): { main: Note[]; later: N
 	};
 }
 
-/** One-time: old "Now" answers never set triageDue; give them a next-morning return. */
+/**
+ * One-time: old "Now" answers never set triageDue; give them a next-morning return. Stamped at
+ * the old answer, not now, so a newer change from another device still wins the merge.
+ */
 export function convertNow(n: Note, now: number): Partial<Note> | null {
 	if (n.triage !== 'now') return null;
 	if ((n.fieldTimes.triageDue ?? 0) >= (n.fieldTimes.triage ?? 0)) return null;
-	return { triageDue: morningAfter(now) };
+	return {
+		triageDue: morningAfter(now),
+		fieldTimes: { ...n.fieldTimes, triageDue: n.fieldTimes.triage }
+	};
 }
 
 export function answerLetGo(n: Note): Partial<Note> {

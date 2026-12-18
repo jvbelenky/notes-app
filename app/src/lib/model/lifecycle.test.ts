@@ -130,8 +130,12 @@ describe('splitLater', () => {
 describe('convertNow', () => {
 	it('leaves converted and kept notes alone', () => {
 		const old = mk({ triage: 'now', triageDue: 0, fieldTimes: { triage: 5 } });
-		expect(convertNow(old, thu)).toEqual({ triageDue: at(18) });
-		const done = { ...old, ...convertNow(old, thu), fieldTimes: { triage: 5, triageDue: 9 } };
+		expect(convertNow(old, thu)).toEqual({
+			triageDue: at(18),
+			fieldTimes: { triage: 5, triageDue: 5 }
+		});
+		expect(old.fieldTimes).toEqual({ triage: 5 });
+		const done = { ...old, ...convertNow(old, thu) };
 		expect(convertNow(done, thu)).toBeNull();
 		const kept = mk({
 			...answerKeep(mk(), thu),

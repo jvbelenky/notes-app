@@ -148,7 +148,9 @@ export class AppState {
 		// old Now notes get a next-morning return before anything renders; no toast, no undo
 		for (const n of this.notes) {
 			const p = life.convertNow(n, now());
-			if (p) this.patch(n.id, p);
+			if (!p) continue;
+			Object.assign(n, p); // stamped by convertNow itself, at the old answer
+			this.saveNote(n);
 		}
 		for (const id of life.expiredTrash(this.notes, now())) {
 			const n = this.note(id)!;
@@ -270,8 +272,11 @@ export class AppState {
 			const n = this.note(r.id);
 			// what this tab last read from storage: another tab may have stored more since
 			const base = this.baseAt.get(r.id);
-			if (n) Object.assign(n, structuredClone(r));
-			else this.notes.push(structuredClone(r));
+			// an old client's Now answer: converted here too, stamped as on load
+			const c = structuredClone(r);
+			Object.assign(c, life.convertNow(c, this.now()));
+			if (n) Object.assign(n, c);
+			else this.notes.push(c);
 			this.baseAt.set(r.id, r.editedAt);
 			this.unsaved.delete(r.id);
 			const plain = $state.snapshot(this.note(r.id)!);
@@ -801,10 +806,14 @@ export class AppState {
 		if (!n) return;
 		const now = this.now();
 		Object.assign(n, p);
+		const ft = n.fieldTimes;
 		for (const k of Object.keys(p)) {
-			if (META_FIELDS.has(k))
-				n.fieldTimes[k as MetaField] = after(now, n.fieldTimes[k as MetaField]);
+			if (META_FIELDS.has(k)) ft[k as MetaField] = after(now, ft[k as MetaField]);
 		}
+		// set together, never triageDue older than triage: a skewed clock must not leave a Keep
+		// looking like an old Now answer (see convertNow)
+		if ('triage' in p && 'triageDue' in p)
+			ft.triageDue = Math.max(ft.triage ?? 0, ft.triageDue ?? 0);
 		this.saveNote(n);
 	}
 
