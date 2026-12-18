@@ -144,7 +144,11 @@ test('after one online visit the app opens offline with its notes', async ({
 	page = await context.newPage();
 	await page.goto('/');
 	await expect(page.locator('[data-rail]')).toContainText('still here offline');
-	if (info.project.name === 'phone') await page.getByRole('button', { name: 'New note' }).click();
+	if (info.project.name === 'phone') {
+		// it reopens on the note it was left on, where ✓ stands in for New note
+		await page.getByRole('button', { name: 'Done' }).click();
+		await page.getByRole('button', { name: 'New note' }).click();
+	}
 	const again = page.getByRole('textbox', { name: 'Note', exact: true });
 	await again.fill('typed offline');
 	await expect(again).toHaveValue('typed offline');
