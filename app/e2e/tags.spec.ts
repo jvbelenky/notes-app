@@ -606,6 +606,17 @@ test.describe('tag editor (phone)', () => {
 		await expect(bub(page, 'guv-calcs')).toHaveAttribute('data-in', '');
 	});
 
+	test('android back closes the sheet first, then leaves', async ({ page }) => {
+		await bub(page, 'lab').tap();
+		await expect(sheet(page)).toBeVisible();
+		await page.goBack();
+		await expect(sheet(page)).toHaveCount(0);
+		await expect(cloud(page)).toBeVisible();
+		await page.goBack();
+		await expect(cloud(page)).toHaveCount(0);
+		await expect(page.locator('[data-rail]')).toBeVisible();
+	});
+
 	test('recolor and rename from the sheet', async ({ page }) => {
 		await bub(page, 'lab').tap();
 		await sheet(page).getByRole('button', { name: 'red' }).tap();

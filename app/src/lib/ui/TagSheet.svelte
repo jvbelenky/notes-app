@@ -30,6 +30,7 @@
 	import Breadcrumb from './Breadcrumb.svelte';
 	import TagPill from './TagPill.svelte';
 	import { ICON } from './icons';
+	import { pushBackLayer } from './backLayers';
 
 	// The phone's tag editor: the desktop canvas's circles, still, scaled toward the phone's width,
 	// one level at a time (`level` is the tag zoomed into, null for all tags). Tap a bubble with
@@ -167,6 +168,11 @@
 	onDestroy(() => {
 		stopPress();
 		commit();
+	});
+
+	// Android back closes the sheet before it leaves the screen
+	$effect(() => {
+		if (selId) return pushBackLayer(commit);
 	});
 
 	function recolor(id: string, c: string) {

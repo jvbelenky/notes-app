@@ -28,6 +28,7 @@
 	import TabBar from './TabBar.svelte';
 	import TagCanvas from './TagCanvas.svelte';
 	import TagSheet from './TagSheet.svelte';
+	import { closeBackLayer } from './backLayers';
 	import TagSpace from './TagSpace.svelte';
 	import Toast from './Toast.svelte';
 	import Triage from './Triage.svelte';
@@ -73,6 +74,11 @@
 	onMount(() => {
 		const pop = () => {
 			if (!pushed) return;
+			// an editor or sheet open on the screen closes first; the screen keeps its entry
+			if (app.ui.screen !== 'list' && closeBackLayer()) {
+				window.history.pushState({ screen: true }, '');
+				return;
+			}
 			pushed = false;
 			if (app.ui.screen !== 'list') app.setUi('screen', 'list');
 		};
@@ -615,7 +621,8 @@
 		}
 		/* room so the round ✓ never covers the last line */
 		.pane :global(.plain.flow),
-		.pane :global(.rich) {
+		.pane :global(.rich),
+		.pane :global(.readonly) {
 			padding-bottom: 84px;
 			scroll-padding-bottom: 120px;
 		}

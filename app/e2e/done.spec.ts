@@ -52,6 +52,25 @@ test.describe('phone', () => {
 		await expect(page.locator('[data-rail] [data-id="a"]')).toContainText('omega');
 	});
 
+	test('the ✓ never covers the last line of a whiteboard note', async ({ page }) => {
+		await open(page);
+		const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\n');
+		await page.evaluate(
+			(n) => (window as any).__seed(n, []),
+			[{ ...note('w', lines), type: 'whiteboard' }]
+		);
+		await page.locator('[data-rail] [data-id="w"]').click();
+		const body = page.locator('.readonly');
+		await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
+		const last = await body.evaluate((el) => {
+			const r = document.createRange();
+			r.selectNodeContents(el);
+			return r.getBoundingClientRect().bottom;
+		});
+		const done = await page.getByRole('button', { name: 'Done' }).boundingBox();
+		expect(last).toBeLessThanOrEqual(done!.y);
+	});
+
 	test('android back returns to the list and the app stays loaded', async ({ page }) => {
 		await open(page);
 		await page.locator('[data-rail] [data-id="a"]').click();

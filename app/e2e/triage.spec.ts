@@ -373,6 +373,20 @@ test.describe('triage, phone', () => {
 	const rail = (page: Page) => page.locator('[data-rail]');
 	const triageTab = (page: Page) => tabs(page).getByRole('button', { name: 'Triage' });
 
+	test('android back from the in-place editor returns to the stack, then to the list', async ({
+		page
+	}) => {
+		await openTriage(page, dueNotes(['a', 'b']));
+		await front(page).tap();
+		await expect(editor(page)).toBeVisible();
+		await page.goBack();
+		await expect(editor(page)).toHaveCount(0);
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+		await page.goBack();
+		await expect(front(page)).toHaveCount(0);
+		await expect(rail(page)).toBeVisible();
+	});
+
 	test('the answer toast keeps to one line', async ({ page }) => {
 		await openTriage(page, [note('a', { triageDue: T - HOUR })]);
 		await page.keyboard.press('ArrowLeft');

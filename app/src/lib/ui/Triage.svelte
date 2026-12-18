@@ -7,6 +7,7 @@
 	import { FATE, type Dir } from '../gestures/cardDrag';
 	import { ICON } from './icons';
 	import { clock } from './clock.svelte';
+	import { pushBackLayer } from './backLayers';
 	import type { SnoozeKey } from './noteActions';
 	import TriageCard from './TriageCard.svelte';
 	import TriageEditor from './TriageEditor.svelte';
@@ -32,6 +33,10 @@
 	const edited = $derived(editing ? app.notes.find((n) => n.id === editing) : undefined);
 	$effect(() => {
 		if (editing && !edited) editing = null;
+	});
+	// Android back leaves the editor for the stack, not triage
+	$effect(() => {
+		if (editing) return pushBackLayer(() => (editing = null));
 	});
 	// one answer at a time, until the card has left
 	let busy = $state(false);
