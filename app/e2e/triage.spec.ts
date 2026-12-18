@@ -177,7 +177,7 @@ test.describe('triage, desktop', () => {
 		await page.getByRole('button', { name: 'Snooze length' }).focus();
 		await page.keyboard.press('Enter');
 		await expect(page.getByRole('menu', { name: 'Snooze' })).toBeVisible();
-		await expect(page.locator('.tri-editor, [data-triage-editor]')).toHaveCount(0);
+		await expect(editor(page)).toHaveCount(0);
 		await expect(front(page)).toHaveAttribute('data-id', 'a');
 	});
 

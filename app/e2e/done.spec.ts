@@ -49,7 +49,19 @@ test.describe('phone', () => {
 		await page.keyboard.type(' omega');
 		await page.getByRole('button', { name: 'Done' }).click();
 		await expect(page.locator('[data-rail]')).toBeVisible();
-		await expect(page.locator('[data-rail] [data-id="a"]')).toContainText('omega');
+		// stored by the time the list shows, not just on screen
+		const content = await page.evaluate(
+			() =>
+				new Promise<string>((resolve, reject) => {
+					const open = indexedDB.open('notes');
+					open.onerror = () => reject(open.error);
+					open.onsuccess = () => {
+						const get = open.result.transaction('notes').objectStore('notes').get('a');
+						get.onsuccess = () => resolve(get.result.content);
+					};
+				})
+		);
+		expect(content).toContain('omega');
 	});
 
 	test('the ✓ never covers the last line of a whiteboard note', async ({ page }) => {
