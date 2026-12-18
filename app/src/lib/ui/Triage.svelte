@@ -6,16 +6,11 @@
 	import { chip, openTagSpace } from '../gestures/drops';
 	import { FATE, type Dir } from '../gestures/cardDrag';
 	import { ICON } from './icons';
+	import { clock } from './clock.svelte';
 	import type { SnoozeKey } from './noteActions';
 	import TriageCard from './TriageCard.svelte';
 	import TriageEditor from './TriageEditor.svelte';
 	import SnoozePicker from './SnoozePicker.svelte';
-
-	let tick = $state(Date.now());
-	$effect(() => {
-		const id = setInterval(() => (tick = Date.now()), 60_000);
-		return () => clearInterval(id);
-	});
 
 	// skipped this sitting: to the back, still due (not saved)
 	const skipped = new SvelteMap<string, number>();
@@ -24,7 +19,7 @@
 	const held = new SvelteMap<string, number>();
 
 	const stack = $derived.by(() => {
-		const now = Math.max(tick, Date.now());
+		const now = Math.max(clock.now, Date.now());
 		const byId = new Map(app.notes.map((n) => [n.id, n]));
 		const notes = app.notes.map((n) =>
 			n.triage === 'new' && held.has(n.id) ? { ...n, editedAt: held.get(n.id)! } : n
