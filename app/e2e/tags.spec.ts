@@ -155,7 +155,9 @@ test.describe('tag canvas (desktop)', () => {
 	});
 
 	test('a new tag has no Take out, so none is left unnamed', async ({ page }) => {
-		await t(page, 'illuminate').dblclick({ position: { x: 5, y: 5 } });
+		// on the rim: a bounding-box corner is outside the round membrane
+		const r = await rim(t(page, 'illuminate'));
+		await page.mouse.dblclick(r.x, r.y);
 		await crumbs(page).waitFor();
 		const before = await cv(page).locator('[data-t]').count();
 		await bar(page).getByRole('button', { name: '+ Tag' }).click();
