@@ -104,17 +104,6 @@ export function shortDay(at: number): string {
 	return `${w} ${d.getDate()} ${m}`;
 }
 
-/** "in 5 hours", "in 3 days", "in 2 weeks", "in 4 months" */
-export function inText(ms: number): string {
-	const h = Math.max(1, Math.round(ms / 3600_000));
-	if (h < 24) return `in ${h} hour${h === 1 ? '' : 's'}`;
-	const d = Math.round(h / 24);
-	const unit = (n: number, w: string) => `in ${n} ${w}${n === 1 ? '' : 's'}`;
-	if (d < 14) return unit(d, 'day');
-	if (d < 60) return unit(Math.round(d / 7), 'week');
-	return unit(Math.round(d / 30), 'month');
-}
-
 /** The Trash countdown: "gone in 1 day", "gone in 12 days". */
 export function goneText(days: number): string {
 	return `gone in ${days} ${days === 1 ? 'day' : 'days'}`;

@@ -26,7 +26,7 @@ export interface UiState {
 }
 
 export type Answer =
-	'keep' | 'snooze' | 'letGo' | 'restore' | 'trash' | 'untrash' | 'deleteForGood' | 'done';
+	'keep' | 'snooze' | 'letGo' | 'restore' | 'trash' | 'untrash' | 'deleteForGood';
 
 export type SyncStatus = 'off' | 'idle' | 'syncing' | 'offline' | 'refused';
 
@@ -472,15 +472,13 @@ export class AppState {
 						]
 					: a === 'letGo'
 						? [life.answerLetGo(n), 'Archived']
-						: a === 'done'
-							? [life.answerLetGo(n), 'Done']
-							: a === 'restore'
-								? [life.restore(n, now), 'Restored']
-								: a === 'trash'
-									? [life.toTrash(n, now), 'Trashed']
-									: a === 'untrash'
-										? [life.untrash(n), 'Back in Archive']
-										: [life.deleteForGood(n), 'Deleted'];
+						: a === 'restore'
+							? [life.restore(n, now), 'Restored']
+							: a === 'trash'
+								? [life.toTrash(n, now), 'Trashed']
+								: a === 'untrash'
+									? [life.untrash(n), 'Back in Archive']
+									: [life.deleteForGood(n), 'Deleted'];
 		this.organise(text, () => this.patch(id, patch));
 	}
 

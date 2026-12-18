@@ -234,14 +234,6 @@ describe('AppState', () => {
 		expect((await setup(repo)).notes[0].triageDue).toBe(due);
 	});
 
-	it("done archives with toast 'Done'", async () => {
-		const app = await setup();
-		const n = app.createNote();
-		app.answer(n.id, 'done');
-		expect(app.notes[0].archived).toBe(true);
-		expect(app.toast?.text).toBe('Done');
-	});
-
 	it('editContent stamps only the snoozeStep reset in fieldTimes', async () => {
 		const app = await setup();
 		const n = app.createNote();

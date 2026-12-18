@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	counts,
 	goneText,
-	inText,
 	noteOnScreen,
 	presetAt,
 	shortDay,
@@ -35,13 +34,7 @@ describe('snoozePresets', () => {
 	});
 });
 
-describe('inText and counts', () => {
-	it('words the wait', () => {
-		expect(inText(3 * 3600_000)).toBe('in 3 hours');
-		expect(inText(3 * 86400_000)).toBe('in 3 days');
-		expect(inText(14 * 86400_000)).toBe('in 2 weeks');
-		expect(inText(120 * 86400_000)).toBe('in 4 months');
-	});
+describe('counts', () => {
 	it('counts words and characters', () => {
 		expect(counts('hello brave new world')).toBe('4 words · 21 characters');
 		expect(counts('a')).toBe('1 word · 1 character');
