@@ -138,6 +138,8 @@ Vivian picked **A**, with **Cloudflare** for sync. SvelteKit was chosen because 
 
 ### Triage: getting notes back in front of you
 
+> Now is replaced by Keep, snoozes are short and chosen, and snoozed notes recede: see `docs/superpowers/specs/2026-12-17-usability-pass-design.md`, which supersedes this section where they differ.
+
 Why: once a note is sorted into a project, Vivian forgets it. Triage is the one place that brings notes back and asks what each one still needs. It's for blog-post stubs as much as small to-dos like answering an email, and it's also how quick scraps get cleared away.
 
 - **What enters:** every note that isn't archived and isn't in Now. There is nothing to opt into.
