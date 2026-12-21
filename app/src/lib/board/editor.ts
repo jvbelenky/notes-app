@@ -198,6 +198,8 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 	const onEscape = (e: KeyboardEvent) => {
 		if (e.key !== 'Escape' || !ed) return;
 		escaped = ed.getSelectedShapeIds().length > 0 || ed.getEditingShapeId() !== null;
+		// only for this keypress: the app's handlers run in the same dispatch, before the timeout
+		setTimeout(() => (escaped = false), 0);
 	};
 	el.addEventListener('keydown', onEscape, true);
 	// tldraw takes keys (on the body) while it counts itself focused: only while the person is

@@ -8,8 +8,9 @@
 
 	const uid = Math.random().toString(36).slice(2, 8);
 	const PAD = 24;
-	const LINE = 26;
-	const SIZE = 17;
+	const MIN = 17;
+	const MAX = 64;
+	const TARGET = 12;
 	const DRAWN = new Set(['text', 'note', 'image']);
 
 	function linesOf(i: BoardItem): string[] {
@@ -21,24 +22,34 @@
 		}
 	}
 
-	// a card is at least tall enough for the lines it shows
-	const items = $derived(
+	const bounds = (xs: BoardItem[]) => {
+		const x0 = Math.min(...xs.map((i) => i.x));
+		const y0 = Math.min(...xs.map((i) => i.y));
+		const x1 = Math.max(...xs.map((i) => i.x + Math.max(i.w, 1)));
+		const y1 = Math.max(...xs.map((i) => i.y + Math.max(i.h, 1)));
+		return { x: x0 - PAD, y: y0 - PAD, w: x1 - x0 + 2 * PAD, h: y1 - y0 + 2 * PAD };
+	};
+
+	const raw = $derived(
 		readingOrder(
-			parseBoard(content)
-				.items.filter((i) => DRAWN.has(i.kind) || (i.kind === 'shape' && i.type === 'geo'))
-				.map((i) =>
-					i.kind === 'image' ? i : { ...i, h: Math.max(i.h, linesOf(i).length * LINE + 20) }
-				)
+			parseBoard(content).items.filter(
+				(i) => DRAWN.has(i.kind) || (i.kind === 'shape' && i.type === 'geo')
+			)
 		)
 	);
-	const box = $derived.by(() => {
-		if (!items.length) return null;
-		const x0 = Math.min(...items.map((i) => i.x));
-		const y0 = Math.min(...items.map((i) => i.y));
-		const x1 = Math.max(...items.map((i) => i.x + Math.max(i.w, 1)));
-		const y1 = Math.max(...items.map((i) => i.y + Math.max(i.h, 1)));
-		return { x: x0 - PAD, y: y0 - PAD, w: x1 - x0 + 2 * PAD, h: y1 - y0 + 2 * PAD };
+	// text is sized so it reads about TARGET px on a card's thumbnail (about 400 x 260 px)
+	const fs = $derived.by(() => {
+		if (!raw.length) return MIN;
+		const b = bounds(raw);
+		return Math.min(MAX, Math.max(MIN, TARGET / Math.min(400 / b.w, 260 / b.h)));
 	});
+	// a card is at least tall enough for the lines it shows
+	const items = $derived(
+		raw.map((i) =>
+			i.kind === 'image' ? i : { ...i, h: Math.max(i.h, linesOf(i).length * fs * 1.5 + fs) }
+		)
+	);
+	const box = $derived(items.length ? bounds(items) : null);
 
 	const idOf = (i: BoardItem) => (i.src?.startsWith('img:') ? i.src.slice(4) : null);
 
@@ -98,7 +109,8 @@
 				/>
 				<g clip-path="url(#bt-{uid}-{n})">
 					{#each linesOf(i) as l, k (k)}
-						<text x={i.x + 14} y={i.y + 14 + SIZE + k * LINE}>{l}</text>
+						<text x={i.x + fs * 0.8} y={i.y + fs * 0.5 + fs + k * fs * 1.5} font-size={fs}>{l}</text
+						>
 					{/each}
 				</g>
 			{/if}
@@ -127,7 +139,6 @@
 	text {
 		fill: var(--fg);
 		font-family: var(--font-note, sans-serif);
-		font-size: 17px;
 		white-space: pre;
 	}
 	.empty {

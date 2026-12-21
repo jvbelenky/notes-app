@@ -298,3 +298,10 @@ it('opening a doc from another device writes nothing, and saves keep no user rec
 	await sleep(1000);
 	expect(edit).not.toHaveBeenCalled();
 });
+
+it('a board this build cannot read shows only its raw text', async () => {
+	const r = await render(BoardEditor, { note: boardNote('{"x":1}') });
+	await expect.element(r.getByText('{"x":1}')).toBeVisible();
+	expect(r.container.querySelector('svg[aria-label="Board"]')).toBeNull();
+	expect(r.container.textContent).not.toContain('Empty');
+});

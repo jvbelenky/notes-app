@@ -440,6 +440,33 @@ test.describe('triage, desktop', () => {
 		await expect(editor(page)).toHaveCount(0);
 		await expect(front(page)).toHaveAttribute('data-id', 'a');
 	});
+
+	test('an Esc outside the board is not swallowed after an earlier one deselected', async ({
+		page
+	}) => {
+		await openTriage(page, boards());
+		await front(page).click();
+		await expect(editor(page).locator('.tl-container')).toBeVisible({ timeout: 15_000 });
+		await expect.poll(() => page.evaluate(() => !!(window as any).__board)).toBe(true);
+		const c = await shapeCentre(page);
+		await page.mouse.click(c.x, c.y);
+		await expect.poll(() => selected(page)).toBe(1);
+		await page.keyboard.press('Escape');
+		await expect.poll(() => selected(page)).toBe(0);
+		await editor(page).getByRole('textbox', { name: 'Title' }).click();
+		await page.keyboard.press('Escape');
+		await expect(editor(page)).toHaveCount(0);
+	});
+
+	test('text on a board card is legible', async ({ page }) => {
+		await openTriage(page, boards());
+		const h = await thumb(page)
+			.locator('text')
+			.first()
+			.evaluate((t) => t.getBoundingClientRect().height);
+		// a line's box is about 1.2 em tall
+		expect(h).toBeGreaterThan(11 * 1.1);
+	});
 });
 
 test.describe('triage, phone', () => {

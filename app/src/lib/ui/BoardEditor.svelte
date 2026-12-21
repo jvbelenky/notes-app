@@ -132,7 +132,9 @@
 	{@render lead?.()}
 	{#if !board}
 		<div class="readonly">
-			<div class="thumb"><BoardThumb content={note.content} /></div>
+			{#if parseBoard(note.content).form !== 'bad'}
+				<div class="thumb"><BoardThumb content={note.content} /></div>
+			{/if}
 			<div class="text">{textOf(note)}</div>
 		</div>
 	{/if}
