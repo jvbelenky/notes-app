@@ -51,62 +51,68 @@
 		const lic = licenseState(KEY, window.location);
 		if (lic === 'missing') warnMissing();
 		if (parseBoard(note.content).form !== 'bad' && lic !== 'missing') {
-			void import('../board/editor').then(async (m) => {
-				if (gone) return;
-				last = note.content;
-				let b: BoardMount;
-				try {
-					b = await m.mountBoard(host, {
-						content: last,
-						// '' rather than undefined, which would have tldraw look for a key itself
-						licenseKey: lic === 'licensed' ? (KEY ?? '') : '',
-						colorScheme: app.ui.theme,
-						onChange: (content) => {
-							// a board that is no longer this note's board writes nothing
-							if (note.type !== 'whiteboard' || note.id !== id) return;
-							last = content;
-							app.editContent(id, { content });
-						},
-						undoPast: () => app.undoConversion(id),
-						onError: () => queueMicrotask(release),
-						signal: leaving.signal
-					});
-				} catch {
-					return; // a board this build can't read (or one left first) stays read-only
-				}
-				if (gone) {
-					b.destroy();
-					return;
-				}
-				board = b;
-				handle = {
-					noteId: id,
-					kind: 'board',
-					focus: () => b.focus(),
-					selectionText: () => '',
-					scrollToHeading: () => {},
-					transform: () => {},
-					find: () => false,
-					findStep: () => {},
-					replaceOne: () => {},
-					replaceAll: () => {},
-					endFind: () => {},
-					insertBelowImage: () => {},
-					flush: () => b.flush(),
-					exportPng: () => b.exportPng(),
-					escapes: () => b.escapes()
-				};
-				setEditor(handle);
-				// once the host is shown (a hidden one can't take focus), unless the person went on
-				// elsewhere while tldraw loaded
-				if (focusIt)
-					void tick().then(() => {
-						const at = document.activeElement;
-						if (gone || board !== b) return;
-						if (!at || at === document.body || at.closest('[data-type-switch]')) b.focus();
-					});
-				if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__board = b.editor;
-			});
+			void import('../board/editor')
+				.then(async (m) => {
+					if (gone) return;
+					last = note.content;
+					let b: BoardMount;
+					try {
+						b = await m.mountBoard(host, {
+							content: last,
+							// '' rather than undefined, which would have tldraw look for a key itself
+							licenseKey: lic === 'licensed' ? (KEY ?? '') : '',
+							colorScheme: app.ui.theme,
+							onChange: (content) => {
+								// a board that is no longer this note's board writes nothing
+								if (note.type !== 'whiteboard' || note.id !== id) return;
+								last = content;
+								app.editContent(id, { content });
+							},
+							undoPast: () => app.undoConversion(id),
+							onError: () => queueMicrotask(release),
+							signal: leaving.signal
+						});
+					} catch {
+						return; // a board this build can't read (or one left first) stays read-only
+					}
+					if (gone) {
+						b.destroy();
+						return;
+					}
+					board = b;
+					handle = {
+						noteId: id,
+						kind: 'board',
+						focus: () => b.focus(),
+						selectionText: () => '',
+						scrollToHeading: () => {},
+						transform: () => {},
+						find: () => false,
+						findStep: () => {},
+						replaceOne: () => {},
+						replaceAll: () => {},
+						endFind: () => {},
+						insertBelowImage: () => {},
+						flush: () => b.flush(),
+						exportPng: () => b.exportPng(),
+						escapes: () => b.escapes()
+					};
+					setEditor(handle);
+					// once the host is shown (a hidden one can't take focus), unless the person went on
+					// elsewhere while tldraw loaded
+					if (focusIt)
+						void tick().then(() => {
+							const at = document.activeElement;
+							if (gone || board !== b) return;
+							if (!at || at === document.body || at.closest('[data-type-switch]')) b.focus();
+						});
+					if (import.meta.env.DEV)
+						(window as unknown as Record<string, unknown>).__board = b.editor;
+				})
+				.catch((e) => {
+					// the editor's chunk didn't load (offline, or replaced by a deploy): read-only it stays
+					console.error(e);
+				});
 		}
 		const flush = () => board?.flush();
 		const onHide = () => {

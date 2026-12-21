@@ -62,7 +62,9 @@ it('a user change saves once after 500 ms', async () => {
 	ed.createShape({ type: 'geo', x: 600, y: 0, props: { w: 100, h: 80 } });
 	await sleep(400);
 	expect(edit).not.toHaveBeenCalled();
-	await sleep(250);
+	// a loaded machine can be late; the wait above is what pins the 500 ms
+	await expect.poll(() => edit.mock.calls.length, { timeout: 3000 }).toBe(1);
+	await sleep(600);
 	expect(edit).toHaveBeenCalledTimes(1);
 	const [id, change] = edit.mock.calls[0];
 	expect(id).toBe('b1');

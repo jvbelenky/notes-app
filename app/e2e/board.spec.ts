@@ -459,3 +459,23 @@ test("Ctrl+Z in the list after opening a converted board is only the app's", asy
 	expect(((await idbNote(page, 'p')) as unknown as { type: string }).type).toBe('whiteboard');
 	await expect(canvas(page)).toBeVisible();
 });
+
+test('Ctrl+Y redoes on a board', async ({ page }, info) => {
+	test.skip(info.project.name !== 'desktop');
+	await seed(page, [note('w')]);
+	await openBoard(page, 'w');
+	const x = () => page.evaluate(() => (window as any).__board.getCurrentPageShapes()[0].x);
+	const x0 = await x();
+	const c = await centre(page);
+	await page.mouse.move(c.x, c.y);
+	await page.mouse.down();
+	await page.mouse.move(c.x + 60, c.y + 40, { steps: 6 });
+	await page.mouse.move(c.x + 120, c.y + 80, { steps: 6 });
+	await page.mouse.up();
+	await expect.poll(x).not.toBe(x0);
+	const moved = await x();
+	await page.keyboard.press('Control+z');
+	await expect.poll(x).toBe(x0);
+	await page.keyboard.press('Control+y');
+	await expect.poll(x).toBe(moved);
+});

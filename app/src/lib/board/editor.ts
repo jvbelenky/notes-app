@@ -243,6 +243,8 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 				...kept,
 				// Ctrl+D keeps its app-wide meaning
 				duplicate: { ...actions.duplicate, kbd: undefined },
+				// Ctrl+Y redoes as it does everywhere else in the app
+				redo: { ...actions.redo, kbd: 'cmd+shift+z,ctrl+shift+z,cmd+y,ctrl+y' },
 				undo: {
 					...undo,
 					// with nothing to undo on the board tldraw would not run the action at all, and

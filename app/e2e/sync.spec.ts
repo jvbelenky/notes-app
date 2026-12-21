@@ -58,6 +58,7 @@ const syncNow = (page: Page) => page.evaluate(() => (window as any).__syncNow())
  * Newer stamps win a merge, but the host clock can step back (WSL2 does, by about a second),
  * which flips who wins. A test that depends on the order of edits on two devices sets the
  * clock itself (devices from `device()` can): each call moves both pages to a later time.
+ * Never on a page showing a board: the frozen clock stalls tldraw's frame throttle (use `skewer`).
  */
 function ticker(...pages: Page[]) {
 	let t = Date.now();
