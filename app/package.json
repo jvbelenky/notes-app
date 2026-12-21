@@ -31,6 +31,8 @@
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@tauri-apps/cli": "^2.13.0",
+		"@types/react": "19.3.4",
+		"@types/react-dom": "19.3.0",
 		"@vitest/browser-playwright": "^5.1.0",
 		"fake-indexeddb": "^6.2.9",
 		"playwright": "^1.65.1",
@@ -53,7 +55,17 @@
 		"@tiptap/extension-list": "3.35.2",
 		"@tiptap/pm": "3.35.2",
 		"@tiptap/starter-kit": "3.35.2",
+		"@tldraw/assets": "5.7.0",
 		"idb": "^8.0.4",
-		"tesseract.js": "7.0.0"
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"tesseract.js": "7.0.0",
+		"tldraw": "5.7.0"
+	},
+	"overrides": {
+		"@tiptap/react": "3.35.2",
+		"@tiptap/extension-highlight": "3.35.2",
+		"@tiptap/extension-bubble-menu": "3.35.2",
+		"@tiptap/extension-floating-menu": "3.35.2"
 	}
 }

@@ -28,8 +28,10 @@ export function placeOf(n: Note): Place {
 
 export function isBlank(n: Pick<Note, 'type' | 'title' | 'content'>): boolean {
 	if (n.title.trim() !== '' || textOf(n).trim() !== '') return false;
-	if (n.type === 'whiteboard')
-		return parseBoard(n.content).form !== 'bad' && parseBoard(n.content).items.length === 0;
+	if (n.type === 'whiteboard') {
+		const b = parseBoard(n.content);
+		return b.form !== 'bad' && b.items.length === 0;
+	}
 	return n.type !== 'rich' || imagesOf(parseDoc(n.content)).length === 0;
 }
 

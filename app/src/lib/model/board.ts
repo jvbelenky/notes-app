@@ -106,7 +106,8 @@ function fromDoc(doc: unknown): Board | null {
 		if (kind === 'image' && typeof props.assetId === 'string') {
 			const a = store[props.assetId];
 			const ap = isRec(a) && isRec(a.props) ? a.props : null;
-			if (ap && typeof ap.src === 'string') src = ap.src;
+			// tldraw only takes some URL schemes, so a board's doc holds `asset:img:<id>`
+			if (ap && typeof ap.src === 'string') src = ap.src.replace(/^asset:(?=img:)/, '');
 		}
 		const w = kind === 'note' ? NOTE_PX * scale : num(props.w) * scale;
 		const h =
@@ -166,12 +167,21 @@ export function readingOrder<T extends { x: number; y: number }>(items: T[]): T[
 	return rows.flatMap((r) => r.sort((a, b) => a.x - b.x));
 }
 
+/** A card's text; a damaged card gives none rather than throwing. */
+function cardText(d: PMNode): string | null {
+	try {
+		return toPlain(d);
+	} catch {
+		return null;
+	}
+}
+
 export function boardText(content: string): string {
 	const b = parseBoard(content);
 	if (b.form === 'bad') return content;
 	return readingOrder(b.items)
-		.filter((i) => i.doc)
-		.map((i) => toPlain(i.doc!))
+		.map((i) => (i.doc ? cardText(i.doc) : null))
+		.filter((t) => t !== null)
 		.join('\n');
 }
 
@@ -183,4 +193,123 @@ export function boardImages(content: string): string[] {
 		if (!ids.includes(id)) ids.push(id);
 	}
 	return ids;
+}
+
+/**
+ * The nodes and marks tldraw 5.7.0's text shapes can hold: `tipTapDefaultExtensions` in
+ * node_modules/tldraw/dist-esm/lib/utils/text/richText.mjs (StarterKit without blockquote,
+ * codeBlock and horizontalRule, plus Highlight, TaskList and TaskItem). board/schema.test.ts
+ * checks them against tldraw's own schema.
+ */
+export const TL_NODES: ReadonlySet<string> = new Set([
+	'doc',
+	'paragraph',
+	'text',
+	'hardBreak',
+	'heading',
+	'bulletList',
+	'orderedList',
+	'listItem',
+	'taskList',
+	'taskItem'
+]);
+export const TL_MARKS: ReadonlySet<string> = new Set([
+	'bold',
+	'italic',
+	'strike',
+	'code',
+	'underline',
+	'link',
+	'highlight'
+]);
+
+const TEXTBLOCKS = new Set(['paragraph', 'heading']);
+const ITEMS = new Set(['listItem', 'taskItem']);
+const kidsOf = (n: PMNode): PMNode[] =>
+	Array.isArray(n.content) ? n.content.filter((c) => isRec(c)) : [];
+const marksOf = (n: PMNode) =>
+	Array.isArray(n.marks) ? n.marks.filter((m) => isRec(m) && TL_MARKS.has(m.type)) : [];
+const textNode = (text: string, marks: PMNode['marks'] = []): PMNode =>
+	marks.length ? { type: 'text', text, marks } : { type: 'text', text };
+const para = (content: PMNode[]): PMNode =>
+	content.length ? { type: 'paragraph', content } : { type: 'paragraph' };
+
+/**
+ * A rich doc as a tldraw text card's content: what tldraw shows is kept, images are dropped, and
+ * every other block becomes paragraphs of its plain text (`> ` quotes, code lines, `---`), with
+ * footnote refs as `[n]` and the footnotes as `[n] text` paragraphs at the end.
+ */
+export function forBoardText(doc: PMNode): PMNode {
+	const refs = new Map<string, number>();
+	const number = (n: PMNode) => {
+		if (n.type === 'footnoteRef') {
+			const id = String(n.attrs?.id);
+			if (!refs.has(id)) refs.set(id, refs.size + 1);
+		}
+		kidsOf(n).forEach(number);
+	};
+	number(doc);
+	const ref = (n: PMNode) => `[${refs.get(String(n.attrs?.id)) ?? 0}]`;
+	// footnote refs as their text, so toPlain numbers them as the whole doc does
+	const withRefs = (n: PMNode): PMNode =>
+		n.type === 'footnoteRef'
+			? textNode(ref(n))
+			: Array.isArray(n.content)
+				? { ...n, content: kidsOf(n).map(withRefs) }
+				: n;
+	const plainLines = (n: PMNode): string[] =>
+		toPlain({ type: 'doc', content: [withRefs(n)] }).split('\n');
+
+	const inline = (c: PMNode): PMNode[] => {
+		if (c.type === 'text')
+			return typeof c.text === 'string' && c.text ? [textNode(c.text, marksOf(c))] : [];
+		if (c.type === 'hardBreak') return [{ type: 'hardBreak' }];
+		if (c.type === 'footnoteRef') return [textNode(ref(c))];
+		if (c.type === 'image') return [];
+		const text = plainLines({ type: 'paragraph', content: [c] }).join(' ');
+		return text ? [textNode(text)] : [];
+	};
+
+	const block = (n: PMNode): PMNode[] => {
+		if (n.type === 'image' || n.type === 'footnotes') return [];
+		if (TEXTBLOCKS.has(n.type)) {
+			const content = kidsOf(n).flatMap(inline);
+			const { content: _, ...rest } = n;
+			return [content.length ? { ...rest, content } : rest];
+		}
+		if (TL_NODES.has(n.type) && n.type !== 'text' && n.type !== 'hardBreak') {
+			const content = kidsOf(n).flatMap(block);
+			// a list item must start with a paragraph
+			if (ITEMS.has(n.type) && content[0]?.type !== 'paragraph') content.unshift(para([]));
+			return [{ ...n, content }];
+		}
+		if (n.type === 'codeBlock') {
+			const code = kidsOf(n)
+				.map((c) => (typeof c.text === 'string' ? c.text : ''))
+				.join('');
+			const marks = TL_MARKS.has('code') ? [{ type: 'code' }] : [];
+			return code.split('\n').map((l) => para(l ? [textNode(l, marks)] : []));
+		}
+		const lines = plainLines(n);
+		if (lines.length === 1 && lines[0] === '') return [];
+		return lines.map((l) => para(l ? [textNode(l)] : []));
+	};
+
+	const content = kidsOf(doc).flatMap(block);
+	const notes = new Map<string, string>();
+	for (const box of kidsOf(doc).filter((n) => n.type === 'footnotes'))
+		for (const f of kidsOf(box))
+			notes.set(
+				String(f.attrs?.id),
+				kidsOf(f)
+					.map((p) => plainLines(p).join(' '))
+					.join(' ')
+			);
+	const tail = [...refs].filter(([id]) => notes.has(id));
+	if (tail.length) {
+		content.push(para([]));
+		for (const [id, k] of tail) content.push(para([textNode(`[${k}] ${notes.get(id)}`)]));
+	}
+	if (!content.length) content.push(para([]));
+	return { type: 'doc', content };
 }

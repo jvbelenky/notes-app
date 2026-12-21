@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { boardImages, boardText, parseBoard, readingOrder, seedContent } from './board';
+import {
+	boardImages,
+	boardText,
+	forBoardText,
+	parseBoard,
+	readingOrder,
+	seedContent,
+	TL_NODES
+} from './board';
 import { textOf, noteImages } from './text';
-import { fromPlain } from './rich';
+import { fromPlain, toPlain, type PMNode } from './rich';
 
 const rt = (text: string) => ({
 	type: 'doc',
@@ -70,6 +78,14 @@ describe('parseBoard', () => {
 		);
 		expect(b.items).toHaveLength(1);
 		expect(b.items[0]).toMatchObject({ kind: 'image', src: 'img:b', w: 50, h: 40 });
+	});
+	it('reads the asset: form tldraw stores an image as', () => {
+		const c = docBoard([
+			shape('i', 'image', 0, 0, { assetId: 'asset:1', w: 50, h: 40 }),
+			{ id: 'asset:1', typeName: 'asset', props: { src: 'asset:img:b' } } as never
+		]);
+		expect(parseBoard(c).items[0].src).toBe('img:b');
+		expect(boardImages(c)).toEqual(['b']);
 	});
 	it('sizes use scale, notes are 200 square, text height by lines', () => {
 		const b = parseBoard(
@@ -143,5 +159,75 @@ describe('text', () => {
 		expect(textOf({ type: 'whiteboard', content })).toBe('hello');
 		expect(noteImages({ type: 'plain', content: 'x' })).toEqual([]);
 		expect(noteImages({ type: 'whiteboard', content })).toEqual([]);
+	});
+});
+
+describe('forBoardText', () => {
+	const t = (text: string, marks?: { type: string }[]) => ({
+		type: 'text',
+		text,
+		...(marks ? { marks } : {})
+	});
+	const p = (...content: object[]) => ({ type: 'paragraph', content });
+	const d = (...content: object[]) => ({ type: 'doc', content }) as PMNode;
+	const mixed = d(
+		{ type: 'heading', attrs: { level: 2 }, content: [t('Head')] },
+		p(t('bold', [{ type: 'bold' }]), t(' and '), t('gone', [{ type: 'unknownMark' }])),
+		{ type: 'blockquote', content: [p(t('q'))] },
+		{
+			type: 'taskList',
+			content: [{ type: 'taskItem', attrs: { checked: true }, content: [p(t('a'))] }]
+		},
+		{ type: 'codeBlock', content: [t('x = 1\ny = 2')] },
+		{ type: 'horizontalRule' },
+		{ type: 'image', attrs: { src: 'img:z' } },
+		p(t('see'), { type: 'footnoteRef', attrs: { id: 'f1' } }),
+		{
+			type: 'footnotes',
+			content: [{ type: 'footnote', attrs: { id: 'f1' }, content: [p(t('note'))] }]
+		}
+	);
+	const texts = (n: PMNode) => (n.content ?? []).map((c) => toPlain(d(c)));
+
+	it('keeps what tldraw shows', () => {
+		const out = forBoardText(mixed);
+		expect(out.content![0]).toEqual(mixed.content![0]);
+		expect(out.content![1].content![0]).toEqual(t('bold', [{ type: 'bold' }]));
+		expect(out.content![1].content![2]).toEqual(t('gone'));
+		// tldraw 5.7.0 has task lists
+		expect(out.content!.find((n) => n.type === 'taskList')).toEqual(mixed.content![3]);
+	});
+	it('flattens the rest', () => {
+		const out = forBoardText(mixed);
+		for (const n of out.content!) expect([...TL_NODES]).toContain(n.type);
+		const all = texts(out);
+		expect(all).toContain('> q');
+		expect(all).toContain('x = 1');
+		expect(all).toContain('y = 2');
+		expect(all).toContain('---');
+		expect(all).toContain('see[1]');
+		expect(all.at(-1)).toBe('[1] note');
+		expect(JSON.stringify(out)).not.toContain('img:z');
+		const code = out.content!.find((n) => toPlain(d(n)) === 'x = 1')!;
+		expect(code.content![0].marks).toEqual([{ type: 'code' }]);
+	});
+	it('upgrade loses no text', () => {
+		const got = toPlain(forBoardText(mixed));
+		for (const line of toPlain(mixed).split('\n').filter(Boolean)) expect(got).toContain(line);
+	});
+});
+
+describe('boardText', () => {
+	it('survives a malformed card', () => {
+		// nested deep enough that walking it overflows the stack
+		const N = 50_000;
+		const rich =
+			'{"type":"doc","content":[' +
+			'{"type":"x","content":['.repeat(N) +
+			'{"type":"text","text":"a"}' +
+			']}'.repeat(N) +
+			']}';
+		const c = `{"board":1,"doc":{"schema":{},"store":{"shape:t":{"id":"shape:t","typeName":"shape","type":"text","x":0,"y":0,"parentId":"page:p","props":{"richText":${rich}}},"shape:u":${JSON.stringify(shape('u', 'text', 0, 99, { richText: rt('fine') }))}}}}`;
+		expect(boardText(c)).toContain('fine');
 	});
 });
