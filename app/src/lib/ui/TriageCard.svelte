@@ -2,6 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { shownColor } from '../model/tree';
 	import { textOf } from '../model/text';
+	import BoardThumb from './BoardThumb.svelte';
 
 	import type { Note } from '../model/types';
 	import { chip, openTagSpace, vibrate } from '../gestures/drops';
@@ -184,7 +185,11 @@
 		{#if note.triage === 'new'}<span>· new</span>{/if}
 	</div>
 	{#if title}<div class="tc-title">{title}</div>{/if}
-	<div class="tc-body">{textOf(note).slice(0, 600) || 'Empty note'}</div>
+	{#if note.type === 'whiteboard'}
+		<div class="tc-body tc-board"><BoardThumb content={note.content} /></div>
+	{:else}
+		<div class="tc-body">{textOf(note).slice(0, 600) || 'Empty note'}</div>
+	{/if}
 	<div class="tc-tint"></div>
 	<div class="tc-fate" class:go={str >= 1}>
 		{#if fate}
@@ -271,6 +276,12 @@
 		color: var(--soft, var(--fg));
 		-webkit-mask-image: linear-gradient(#000 70%, transparent);
 		mask-image: linear-gradient(#000 70%, transparent);
+	}
+	.tc-body.tc-board {
+		flex: 0 1 260px;
+		max-height: 260px;
+		-webkit-mask-image: none;
+		mask-image: none;
 	}
 	.tc-tint {
 		position: absolute;

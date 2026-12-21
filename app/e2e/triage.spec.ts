@@ -365,6 +365,81 @@ test.describe('triage, desktop', () => {
 		await expect(front(page)).toHaveAttribute('data-id', 'a');
 		expect(await archivedCount(page)).toBe(0);
 	});
+
+	const card = (text: string) => ({
+		kind: 'text',
+		doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+		x: 0,
+		y: 0,
+		w: 480
+	});
+	const boards = () =>
+		dueNotes(['a', 'b']).map((n) => ({
+			...n,
+			type: 'whiteboard',
+			content: JSON.stringify({ board: 1, seed: [card('plan ' + n.id)] })
+		}));
+	const thumb = (page: Page) => front(page).locator('svg[aria-label="Board"]');
+	const shapeX = (page: Page) =>
+		page.evaluate(() => (window as any).__board.getCurrentPageShapes()[0].x as number);
+	const selected = (page: Page) =>
+		page.evaluate(() => (window as any).__board.getSelectedShapeIds().length as number);
+	const shapeCentre = (page: Page) =>
+		page.evaluate(() => {
+			const ed = (window as any).__board;
+			const b = ed.getShapePageBounds(ed.getCurrentPageShapes()[0].id);
+			return ed.pageToScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }) as { x: number; y: number };
+		});
+
+	test('a board card shows a small board', async ({ page }) => {
+		await openTriage(page, boards());
+		await expect(thumb(page)).toBeVisible();
+		await expect(thumb(page)).toContainText('plan a');
+		const c = await center(page);
+		await page.mouse.move(c.x, c.y);
+		await page.mouse.down();
+		await page.mouse.move(c.x + 140, c.y, { steps: 8 });
+		await expect(stamp(page)).toContainText('Keep');
+		await page.mouse.up();
+		await expect(front(page)).toHaveAttribute('data-id', 'b');
+	});
+
+	test('stepping into a board opens the full board', async ({ page }) => {
+		await openTriage(page, boards());
+		const rectX = () => thumb(page).locator('rect[data-card]').getAttribute('x');
+		await front(page).click();
+		await expect(editor(page).locator('.tl-container')).toBeVisible({ timeout: 15_000 });
+		await expect.poll(() => page.evaluate(() => !!(window as any).__board)).toBe(true);
+		const x0 = await shapeX(page);
+		const c = await shapeCentre(page);
+		await page.mouse.move(c.x, c.y);
+		await page.mouse.down();
+		await page.mouse.move(c.x + 50, c.y, { steps: 6 });
+		await page.mouse.move(c.x + 100, c.y, { steps: 6 });
+		await page.mouse.up();
+		await expect.poll(() => shapeX(page)).not.toBe(x0);
+		await page.getByRole('button', { name: 'Done' }).click();
+		await expect(editor(page)).toHaveCount(0);
+		// the only card now: its thumbnail's single rect sits where the board put it
+		await expect(thumb(page)).toBeVisible();
+		await expect.poll(async () => Number(await rectX())).toBeCloseTo(x0 + 100, -1);
+	});
+
+	test('esc first deselects, then leaves', async ({ page }) => {
+		await openTriage(page, boards());
+		await front(page).click();
+		await expect(editor(page).locator('.tl-container')).toBeVisible({ timeout: 15_000 });
+		await expect.poll(() => page.evaluate(() => !!(window as any).__board)).toBe(true);
+		const c = await shapeCentre(page);
+		await page.mouse.click(c.x, c.y);
+		await expect.poll(() => selected(page)).toBe(1);
+		await page.keyboard.press('Escape');
+		await expect.poll(() => selected(page)).toBe(0);
+		await expect(editor(page)).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(editor(page)).toHaveCount(0);
+		await expect(front(page)).toHaveAttribute('data-id', 'a');
+	});
 });
 
 test.describe('triage, phone', () => {

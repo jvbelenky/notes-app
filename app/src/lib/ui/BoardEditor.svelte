@@ -12,6 +12,7 @@
 	import { app } from '../state/app.svelte';
 	import { parseBoard } from '../model/board';
 	import { textOf } from '../model/text';
+	import BoardThumb from './BoardThumb.svelte';
 	import type { Note } from '../model/types';
 	import { licenseState } from '../board/license';
 	import type { BoardMount } from '../board/editor';
@@ -130,7 +131,10 @@
 <div class="board" class:compact>
 	{@render lead?.()}
 	{#if !board}
-		<div class="readonly">{textOf(note)}</div>
+		<div class="readonly">
+			<div class="thumb"><BoardThumb content={note.content} /></div>
+			<div class="text">{textOf(note)}</div>
+		</div>
 	{/if}
 	<div class="host" class:hidden={!board} data-board bind:this={host}></div>
 </div>
@@ -164,12 +168,18 @@
 		min-width: 0;
 		min-height: 0;
 		overflow: auto;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
 		padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px 16px;
 		font-family: var(--font-note);
 		font-size: var(--note-size);
 		line-height: 1.55;
+	}
+	.thumb {
+		height: min(320px, 45vh);
+	}
+	.text {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		margin-top: 12px;
 	}
 	.compact .readonly {
 		padding: 12px 0 0;

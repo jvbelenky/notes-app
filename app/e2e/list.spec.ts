@@ -566,7 +566,7 @@ test.describe('notes this build cannot edit', () => {
 		await seed(page, [note('w', { type: 'whiteboard', content: board })]);
 		await row(page, 'w').click();
 		const pane = page.locator('[data-main] .pane');
-		const body = pane.locator('.readonly');
+		const body = pane.locator('.readonly .text');
 		await expect(body).toHaveText(board);
 		await body.click();
 		await page.keyboard.type('xyz');

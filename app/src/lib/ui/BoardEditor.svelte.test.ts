@@ -125,7 +125,8 @@ it('newer schema stays read-only', async () => {
 	edit.mockClear();
 	const content = JSON.stringify(saved);
 	const r = await render(BoardEditor, { note: boardNote(content) });
-	await expect.element(r.getByText('later')).toBeVisible();
+	await expect.element(r.getByRole('img', { name: 'Board' })).toBeVisible();
+	await expect.element(r.getByText('later', { exact: true }).last()).toBeVisible();
 	await sleep(1000);
 	expect(document.querySelector('.tl-container')).toBeNull();
 	expect(board()).toBeUndefined();

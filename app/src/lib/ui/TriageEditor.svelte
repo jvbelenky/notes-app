@@ -2,6 +2,7 @@
 	import { app } from '../state/app.svelte';
 	import { shownColor } from '../model/tree';
 	import { pushKeyLayer } from '../keys';
+	import { getEditor } from './editorHandle';
 
 	import type { Note } from '../model/types';
 	import { ICON } from './icons';
@@ -19,6 +20,9 @@
 		pushKeyLayer((e) => {
 			const save = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's';
 			if (e.key !== 'Escape' && !save) return false;
+			// a board keeps Esc while something is selected or being edited (tldraw has seen it;
+			// returning false would let the app's own Esc leave triage)
+			if (e.key === 'Escape' && getEditor()?.escapes?.()) return true;
 			ondone();
 			return true;
 		})
