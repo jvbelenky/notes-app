@@ -7,6 +7,8 @@
 	import type { Note, Version } from '../model/types';
 	import { mergeVersions } from '../sync/versions';
 	import { ICON } from './icons';
+	import BoardThumb from './BoardThumb.svelte';
+	import { parseBoard } from '../model/board';
 
 	let {
 		note,
@@ -89,6 +91,9 @@
 	{#if chosen}
 		<div class="preview" data-preview>
 			{#if chosen.title}<b class="title">{chosen.title}</b>{/if}
+			{#if chosen.type === 'whiteboard' && parseBoard(chosen.content).form !== 'bad'}
+				<div class="thumb"><BoardThumb content={chosen.content} /></div>
+			{/if}
 			<div class="text">{textOf(chosen)}</div>
 		</div>
 		<div class="foot">
@@ -176,6 +181,10 @@
 	.title {
 		display: block;
 		margin-bottom: 6px;
+	}
+	.thumb {
+		height: 240px;
+		margin-bottom: 10px;
 	}
 	.text {
 		white-space: pre-wrap;

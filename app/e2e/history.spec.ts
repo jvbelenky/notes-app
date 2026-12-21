@@ -138,3 +138,80 @@ test('conflict banner: Compare opens the version, Dismiss hides the banner', asy
 	await page.getByRole('menuitem', { name: 'History' }).click();
 	await expect(panel(page).locator('[data-version]')).toHaveCount(2);
 });
+
+const card = (text: string, x = 0, y = 0) => ({
+	kind: 'text',
+	doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+	x,
+	y,
+	w: 300
+});
+const boardContent = (...texts: string[]) =>
+	JSON.stringify({ board: 1, seed: texts.map((t, i) => card(t, i * 340)) });
+
+async function openHistory(page: Page) {
+	await page.getByRole('button', { name: 'Note menu' }).click();
+	await page.getByRole('menuitem', { name: 'History' }).click();
+}
+
+test.describe('boards', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	async function convertedBoard(page: Page) {
+		await seed(page, [note('b', { type: 'whiteboard', content: boardContent('before') })], []);
+		await row(page, 'b').click();
+		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
+		await page.getByRole('button', { name: 'Plain text', exact: true }).click();
+		await expect(page.locator('textarea[data-editor]')).toBeVisible();
+	}
+
+	test('history previews a board version', async ({ page }) => {
+		await convertedBoard(page);
+		await openHistory(page);
+		await panel(page).locator('[data-version]').first().click();
+		const preview = panel(page).locator('[data-preview]');
+		await expect(preview.locator('svg[aria-label="Board"]')).toBeVisible();
+		await expect(preview).toContainText('before');
+	});
+
+	test('restoring a board version brings the board back', async ({ page }) => {
+		await convertedBoard(page);
+		await openHistory(page);
+		await panel(page).locator('[data-version]').first().click();
+		await panel(page).getByRole('button', { name: 'Restore' }).click();
+		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					(window as any).__board
+						?.getCurrentPageShapes()
+						.map((s: any) => JSON.stringify(s.props.richText))
+						.join()
+				)
+			)
+			.toContain('before');
+		const toast = page.getByRole('status');
+		await toast.getByRole('button', { name: 'Undo' }).click();
+		await expect(page.locator('textarea[data-editor]')).toBeVisible();
+	});
+
+	test('compare on a board conflict shows the other board', async ({ page }) => {
+		await seed(
+			page,
+			[note('b', { type: 'whiteboard', content: boardContent('mine'), conflict: 'c1' })],
+			[
+				version('c1', 'b', {
+					kind: 'conflict',
+					type: 'whiteboard',
+					content: boardContent('theirs'),
+					createdAt: T - 2000
+				})
+			]
+		);
+		await row(page, 'b').click();
+		await page.locator('[data-conflict]').getByRole('button', { name: 'Compare' }).click();
+		const preview = panel(page).locator('[data-preview]');
+		await expect(preview.locator('svg[aria-label="Board"]')).toBeVisible();
+		await expect(preview).toContainText('theirs');
+	});
+});
