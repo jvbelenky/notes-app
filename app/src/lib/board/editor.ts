@@ -312,15 +312,19 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 				},
 				flush: save,
 				exportPng: async () => {
-					const ids = [...editor.getCurrentPageShapeIds()];
-					if (!ids.length) return null;
-					const { blob } = await editor.toImage(ids, {
-						format: 'png',
-						background: true,
-						padding: 32,
-						pixelRatio: 2
-					});
-					return blob;
+					try {
+						const ids = [...editor.getCurrentPageShapeIds()];
+						if (!ids.length) return null;
+						const { blob } = await editor.toImage(ids, {
+							format: 'png',
+							background: true,
+							padding: 32,
+							pixelRatio: 2
+						});
+						return blob;
+					} catch {
+						return null;
+					}
 				},
 				escapes: () => escaped,
 				focus: () => editor.focus(),

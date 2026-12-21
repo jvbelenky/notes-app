@@ -3,12 +3,14 @@
 	import { ICON } from './icons';
 	import { popover } from './popover';
 	import {
+		copyImage,
 		copyText,
 		counts,
 		leaveCurrent,
 		openHistory,
 		readImages,
 		snoozeAt,
+		shareFile,
 		snoozePresets
 	} from './noteActions';
 	import { placeOf } from '../model/lifecycle';
@@ -49,10 +51,23 @@
 		if (at) snooze(at);
 	}
 
-	const exported = () => (note.type === 'rich' ? toMarkdown(parseDoc(note.content)) : note.content);
+	const board = $derived(editor?.kind === 'board' ? editor : null);
+	const exported = () =>
+		note.type === 'rich'
+			? toMarkdown(parseDoc(note.content))
+			: note.type === 'whiteboard'
+				? textOf(note)
+				: note.content;
 
 	function copy() {
 		onclose();
+		if (board?.exportPng) {
+			void board.exportPng().then((blob) => {
+				if (blob) return copyImage(app, blob);
+				app.toast = { text: 'Empty board' };
+			});
+			return;
+		}
 		void copyText(app, exported());
 	}
 
@@ -63,7 +78,12 @@
 
 	function share() {
 		onclose();
-		void navigator.share({ title: note.title || undefined, text: exported() }).catch(() => {});
+		const text = () =>
+			void navigator.share({ title: note.title || undefined, text: exported() }).catch(() => {});
+		if (!board?.exportPng) return text();
+		void board.exportPng().then((blob) => {
+			if (!blob || !shareFile(blob, 'board.png')) text();
+		});
 	}
 
 	function cleanUp(c: Cleanup) {
@@ -106,7 +126,7 @@
 		<button class="opt" role="menuitem" onclick={() => (snoozing = true)}>
 			<span class="ic">{@html ICON.clock}</span>Snooze until…
 		</button>
-		{#if editor}
+		{#if editor && !board}
 			<button class="opt" role="menuitem" onclick={() => (cleaning = true)}>
 				<span class="ic">{@html ICON.wand}</span>Clean up…
 			</button>

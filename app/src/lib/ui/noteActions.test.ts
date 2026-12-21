@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	copyImage,
 	counts,
 	goneText,
 	noteOnScreen,
@@ -76,5 +77,46 @@ describe('shortDay', () => {
 	it('weekday, day, month', () => {
 		expect(shortDay(new Date(2026, 11, 19, 9).getTime())).toBe('Sat 19 Dec');
 		expect(shortDay(new Date(2027, 0, 4, 9).getTime())).toBe('Mon 4 Jan');
+	});
+});
+
+describe('copyImage', () => {
+	afterEach(() => vi.unstubAllGlobals());
+	const fake = () => ({ toast: null as { text: string } | null }) as never;
+	it('writes one png item', async () => {
+		const write = vi.fn(async () => {});
+		class Item {
+			constructor(public data: Record<string, Blob>) {}
+		}
+		vi.stubGlobal('navigator', { clipboard: { write } });
+		vi.stubGlobal('ClipboardItem', Item);
+		const app = fake() as { toast: { text: string } | null };
+		const blob = new Blob(['x'], { type: 'image/png' });
+		await copyImage(app as never, blob);
+		const items = (write.mock.calls[0] as unknown as [Item[]])[0];
+		expect(items).toHaveLength(1);
+		expect(Object.keys(items[0].data)).toEqual(['image/png']);
+		expect(items[0].data['image/png']).toBe(blob);
+		expect(app.toast).toEqual({ text: 'Copied' });
+	});
+	it('failure toasts', async () => {
+		vi.stubGlobal('navigator', {
+			clipboard: {
+				write: async () => {
+					throw new Error('no');
+				}
+			}
+		});
+		vi.stubGlobal('ClipboardItem', class {});
+		const app = fake() as { toast: { text: string } | null };
+		await copyImage(app as never, new Blob(['x']));
+		expect(app.toast).toEqual({ text: 'Could not copy' });
+	});
+	it('a missing ClipboardItem toasts too', async () => {
+		vi.stubGlobal('navigator', { clipboard: {} });
+		vi.stubGlobal('ClipboardItem', undefined);
+		const app = fake() as { toast: { text: string } | null };
+		await copyImage(app as never, new Blob(['x']));
+		expect(app.toast).toEqual({ text: 'Could not copy' });
 	});
 });

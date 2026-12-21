@@ -162,3 +162,26 @@ export async function copyText(app: AppState, text: string): Promise<void> {
 		app.toast = { text: 'Could not copy' };
 	}
 }
+
+/** Puts a PNG on the clipboard, saying how it went. */
+export async function copyImage(app: AppState, blob: Blob): Promise<void> {
+	try {
+		await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+		app.toast = { text: 'Copied' };
+	} catch {
+		app.toast = { text: 'Could not copy' };
+	}
+}
+
+/** Starts sharing `blob` as a file; false when this device can't share files. */
+export function shareFile(blob: Blob, name: string): boolean {
+	try {
+		const file = new File([blob], name, { type: blob.type });
+		if (typeof navigator.share !== 'function' || !navigator.canShare?.({ files: [file] }))
+			return false;
+		void navigator.share({ files: [file] }).catch(() => {});
+		return true;
+	} catch {
+		return false;
+	}
+}
