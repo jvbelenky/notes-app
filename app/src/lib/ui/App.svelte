@@ -29,6 +29,7 @@
 	import TagCanvas from './TagCanvas.svelte';
 	import TagSheet from './TagSheet.svelte';
 	import { closeBackLayer } from './backLayers';
+	import { boardChrome } from './boardChrome.svelte';
 	import TagSpace from './TagSpace.svelte';
 	import Toast from './Toast.svelte';
 	import Triage from './Triage.svelte';
@@ -394,6 +395,7 @@
 					class="fab"
 					class:typing={kb > 0}
 					style:--kb="{kb}px"
+					style:--chrome="{boardChrome.bottom ? boardChrome.bottom + 12 : 0}px"
 					aria-label="Done"
 					onclick={done}
 				>
@@ -402,6 +404,7 @@
 			{:else}
 				<button
 					class="fab"
+					style:--chrome="{boardChrome.bottom ? boardChrome.bottom + 12 : 0}px"
 					aria-label="New note"
 					title="New note (Ctrl+N)"
 					onclick={() => newNote(app)}
@@ -574,7 +577,7 @@
 	.fab {
 		position: fixed;
 		right: max(20px, calc(env(safe-area-inset-right, 0px) + 12px));
-		bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+		bottom: calc(20px + env(safe-area-inset-bottom, 0px) + var(--chrome, 0px));
 		width: 44px;
 		height: 44px;
 		border-radius: 50%;
@@ -612,12 +615,12 @@
 			display: inline-flex;
 		}
 		.fab {
-			bottom: calc(var(--tabh) + 16px);
+			bottom: calc(var(--tabh) + 16px + var(--chrome, 0px));
 			width: 54px;
 			height: 54px;
 		}
 		.fab.typing {
-			bottom: calc(var(--kb) + 16px);
+			bottom: calc(var(--kb) + 16px + var(--chrome, 0px));
 		}
 		/* room so the round ✓ never covers the last line */
 		.pane :global(.plain.flow),

@@ -17,6 +17,7 @@
 	import { licenseState } from '../board/license';
 	import type { BoardMount } from '../board/editor';
 	import { getEditor, setEditor, takePendingFocus, type EditorHandle } from './editorHandle';
+	import { boardChrome } from './boardChrome.svelte';
 
 	let { note, compact = false, lead }: { note: Note; compact?: boolean; lead?: Snippet } = $props();
 
@@ -122,6 +123,38 @@
 		board.setContent(content);
 	});
 
+	// the floating buttons rise above tldraw's toolbar and watermark: measured, never covered
+	$effect(() => {
+		if (!board) return;
+		const measure = () => {
+			const bottom = host.getBoundingClientRect().bottom;
+			let top = Infinity;
+			// the bottom toolbar (not the style panel's rows, which are also .tlui-toolbar) and the watermark
+			for (const el of host.querySelectorAll('.tlui-main-toolbar, [class*="tl-watermark"]')) {
+				const r = el.getBoundingClientRect();
+				if (r.height > 0) top = Math.min(top, r.top);
+			}
+			boardChrome.bottom = top === Infinity ? 0 : Math.max(0, Math.round(bottom - top));
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(host);
+		const mo = new MutationObserver(measure);
+		mo.observe(host, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ['class']
+		});
+		window.addEventListener('resize', measure);
+		return () => {
+			ro.disconnect();
+			mo.disconnect();
+			window.removeEventListener('resize', measure);
+			boardChrome.bottom = 0;
+		};
+	});
+
 	$effect(() => {
 		const colorScheme = app.ui.theme;
 		board?.editor.user.updateUserPreferences({ colorScheme });
@@ -138,7 +171,18 @@
 			<div class="text">{textOf(note)}</div>
 		</div>
 	{/if}
-	<div class="host" class:hidden={!board} data-board bind:this={host}></div>
+	<div class="stage">
+		<div class="host" class:hidden={!board} data-board bind:this={host}></div>
+		{#if board}
+			<!-- the phone's edge swipe starts here: touches reach main, tldraw never sees them -->
+			<div
+				class="edge"
+				data-edge-strip
+				role="presentation"
+				onpointerdown={(e) => e.stopPropagation()}
+			></div>
+		{/if}
+	</div>
 </div>
 
 <style>
@@ -151,6 +195,28 @@
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
+	}
+	.stage {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.edge {
+		display: none;
+	}
+	@media (max-width: 700px) {
+		.edge {
+			display: block;
+			position: absolute;
+			z-index: 1000;
+			left: 0;
+			top: 0;
+			bottom: 0;
+			width: 20px;
+			touch-action: none;
+		}
 	}
 	.host {
 		position: relative;

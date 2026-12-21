@@ -3,6 +3,7 @@
 	import { shownColor } from '../model/tree';
 	import { pushKeyLayer } from '../keys';
 	import { getEditor } from './editorHandle';
+	import { boardChrome } from './boardChrome.svelte';
 
 	import type { Note } from '../model/types';
 	import { ICON } from './icons';
@@ -42,7 +43,12 @@
 	<NoteTitle {note} compact />
 	<NoteEditor {note} compact />
 </div>
-<button class="te-done" aria-label="Done" onclick={ondone}>{@html ICON.check}</button>
+<button
+	class="te-done"
+	style:--chrome="{boardChrome.bottom ? boardChrome.bottom + 12 : 0}px"
+	aria-label="Done"
+	onclick={ondone}>{@html ICON.check}</button
+>
 
 <style>
 	.tri-edit {
@@ -82,7 +88,7 @@
 	.te-done {
 		position: absolute;
 		right: max(16px, env(safe-area-inset-right, 0px));
-		bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+		bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--chrome, 0px));
 		z-index: 3;
 		display: inline-flex;
 		align-items: center;
