@@ -14,7 +14,7 @@
 	import { textOf } from '../model/text';
 	import BoardThumb from './BoardThumb.svelte';
 	import type { Note } from '../model/types';
-	import { licenseState } from '../board/license';
+	import { licenseFor } from '../board/license';
 	import type { BoardMount } from '../board/editor';
 	import { getEditor, setEditor, takePendingFocus, type EditorHandle } from './editorHandle';
 	import { boardChrome } from './boardChrome.svelte';
@@ -48,7 +48,7 @@
 		const leaving = new AbortController();
 		const id = note.id;
 		const focusIt = takePendingFocus(id);
-		const lic = licenseState(KEY, window.location);
+		const { state: lic, key } = licenseFor(KEY, window.location);
 		if (lic === 'missing') warnMissing();
 		if (parseBoard(note.content).form !== 'bad' && lic !== 'missing') {
 			void import('../board/editor')
@@ -59,8 +59,9 @@
 					try {
 						b = await m.mountBoard(host, {
 							content: last,
-							// '' rather than undefined, which would have tldraw look for a key itself
-							licenseKey: lic === 'licensed' ? (KEY ?? '') : '',
+							// the one key that fits this page; '' rather than undefined, which would
+							// have tldraw look for a key itself
+							licenseKey: key,
 							colorScheme: app.ui.theme,
 							onChange: (content) => {
 								// a board that is no longer this note's board writes nothing

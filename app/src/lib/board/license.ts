@@ -6,6 +6,8 @@
  * - `missing`: tldraw would stop drawing after 5 s (no key, or one for other hosts, or expired).
  *   A `*.localhost` host (the Tauri app's http://tauri.localhost) counts as production.
  * The key's signature is tldraw's to check; this only reads its hosts, flags and expiry.
+ * The configured value may hold several keys (one per line, or comma separated), e.g. one
+ * for the phone app's host and one for the Windows app; `licenseFor` picks the one that fits.
  */
 export type LicenseState = 'licensed' | 'dev' | 'missing';
 
@@ -14,6 +16,7 @@ const GRACE_DAYS = 5;
 const ANNUAL = 1;
 const PERPETUAL = 1 << 1;
 const EVALUATION = 1 << 4;
+const NATIVE = 1 << 5;
 // tldraw 5.7.0's minor release date (version.mjs): a perpetual key must outlast it
 const RELEASED = Date.parse('2026-12-02T13:51:58.876Z');
 
@@ -48,10 +51,20 @@ function isDev(protocol: string, host: string): boolean {
 	return protocol === 'http:' || (protocol === 'https:' && isLoopback(host));
 }
 
-function covers(hosts: string[], host: string): boolean {
-	return hosts.some((raw) => {
+type Loc = { protocol: string; hostname: string; href?: string };
+
+function covers(k: Key, host: string, href: string): boolean {
+	return k.hosts.some((raw) => {
 		const h = raw.toLowerCase().trim();
 		if (h === host || `www.${h}` === host || h === `www.${host}` || raw === '*') return true;
+		// a native key's hosts are patterns for the whole page address
+		if (k.flags & NATIVE) {
+			try {
+				return new RegExp(h).test(href);
+			} catch {
+				return false;
+			}
+		}
 		if (!raw.includes('*')) return false;
 		const glob = new RegExp(h.replace(/\./g, '\\.').replace(/\*/g, '.*?') + '$');
 		return glob.test(host) || glob.test(`www.${host}`);
@@ -65,13 +78,21 @@ function expired(k: Key, now: number): boolean {
 	return !!(k.flags & PERPETUAL) && RELEASED >= grace;
 }
 
-export function licenseState(
-	key: string | undefined,
-	loc: { protocol: string; hostname: string },
+export function licenseState(key: string | undefined, loc: Loc, now = Date.now()): LicenseState {
+	return licenseFor(key, loc, now).state;
+}
+
+/** The state for this page, and the one key to hand tldraw ('' unless licensed). */
+export function licenseFor(
+	keys: string | undefined,
+	loc: Loc,
 	now = Date.now()
-): LicenseState {
+): { state: LicenseState; key: string } {
 	const host = loc.hostname.toLowerCase();
-	const k = key ? decode(key) : null;
-	if (k && covers(k.hosts, host) && !expired(k, now)) return 'licensed';
-	return isDev(loc.protocol, host) ? 'dev' : 'missing';
+	const href = loc.href ?? `${loc.protocol}//${loc.hostname}/`;
+	for (const key of (keys ?? '').split(/[\s,]+/).filter(Boolean)) {
+		const k = decode(key);
+		if (k && covers(k, host, href) && !expired(k, now)) return { state: 'licensed', key };
+	}
+	return { state: isDev(loc.protocol, host) ? 'dev' : 'missing', key: '' };
 }

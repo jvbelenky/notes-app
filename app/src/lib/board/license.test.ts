@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { licenseState } from './license';
+import { licenseFor, licenseState } from './license';
 
 const at = (url: string) => {
 	const u = new URL(url);
-	return { protocol: u.protocol, hostname: u.hostname };
+	return { protocol: u.protocol, hostname: u.hostname, href: u.href };
 };
 /** A key shaped like tldraw's (not signed: tldraw checks the signature, licenseState reads hosts). */
 const key = (hosts: string[], flags = 73, expiry = '2027-12-21') =>
@@ -53,5 +53,37 @@ describe('licenseState', () => {
 		expect(licenseState(hobby, at('https://swipe-notes.pages.dev'), late - 2 * 86_400_000)).toBe(
 			'licensed'
 		);
+	});
+	// tldraw 5.7.0: a native key's hosts are regexes tested against the whole href
+	it('a native key matches the page address as a pattern', () => {
+		const native = key(['^http://tauri\\.localhost'], 73 | (1 << 5));
+		expect(licenseState(native, at('http://tauri.localhost/'), NOW)).toBe('licensed');
+		expect(licenseState(native, at('https://swipe-notes.pages.dev/'), NOW)).toBe('missing');
+	});
+});
+
+describe('licenseFor', () => {
+	const desktop = key(['tauri.localhost']);
+	const both = `${hobby}\n${desktop}`;
+	it('picks the key that covers this page from several', () => {
+		expect(licenseFor(both, at('http://tauri.localhost/'), NOW)).toEqual({
+			state: 'licensed',
+			key: desktop
+		});
+		expect(licenseFor(`${hobby}, ${desktop}`, at('https://swipe-notes.pages.dev/'), NOW)).toEqual({
+			state: 'licensed',
+			key: hobby
+		});
+	});
+	it('passes no key when none covers the page', () => {
+		expect(licenseFor(hobby, at('http://tauri.localhost/'), NOW)).toEqual({
+			state: 'missing',
+			key: ''
+		});
+		expect(licenseFor(both, at('http://localhost:4176/'), NOW)).toEqual({ state: 'dev', key: '' });
+		expect(licenseFor(undefined, at('https://swipe-notes.pages.dev/'), NOW)).toEqual({
+			state: 'missing',
+			key: ''
+		});
 	});
 });
