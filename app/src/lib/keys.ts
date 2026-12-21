@@ -58,7 +58,14 @@ export function installShortcuts(app: AppState): () => void {
 			if (!id || !noteOnScreen(app.ui.screen, isPhone()) || ed?.noteId !== id) return;
 			if (ed.kind === 'board') return;
 			run(() => openFind(k === 'h'));
-		} else if (mod && !e.altKey && ['z', 'y'].includes(k) && !inTextField(e.target)) {
+		} else if (
+			mod &&
+			!e.altKey &&
+			['z', 'y'].includes(k) &&
+			!inTextField(e.target) &&
+			// already a board's undo (its Undo can take the board itself away, and the target with it)
+			!e.defaultPrevented
+		) {
 			run(() => (k === 'y' || e.shiftKey ? app.redo() : app.undo()));
 		} else if (e.key === 'F2') {
 			run(() => {

@@ -9,7 +9,7 @@
 	import { parseBoard } from '../model/board';
 	import { imagesOf, parseDoc } from '../model/rich';
 	import { naturalSizes, type Sizes } from '../images/size';
-	import { getEditor } from './editorHandle';
+	import { getEditor, setPendingFocus } from './editorHandle';
 	import type { Loss } from '../model/rich';
 
 	import type { Note, NoteType } from '../model/types';
@@ -40,7 +40,7 @@
 		return naturalSizes(imagesOf(parseDoc(note.content)));
 	}
 
-	async function pick(to: NoteType) {
+	async function pick(to: NoteType, byKey = false) {
 		asked = null;
 		if (to === note.type) return;
 		flushBoard();
@@ -51,7 +51,11 @@
 		if (note.id !== id || note.content !== before || note.type === to) return;
 		const { losses, content } = convertContent(note, to, { sizes });
 		if (losses.length) asked = { id: note.id, to, losses };
-		else app.convert(note.id, to, { content });
+		else {
+			// clicked: the new board takes the keyboard, so Ctrl+Z right after undoes the switch
+			if (to === 'whiteboard' && !byKey) setPendingFocus(note.id);
+			app.convert(note.id, to, { content });
+		}
 	}
 </script>
 

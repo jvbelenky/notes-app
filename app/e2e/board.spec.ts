@@ -402,3 +402,60 @@ test('rich note never loads tldraw', async ({ page }) => {
 		urls.filter((u) => /board\/editor|tldraw|\/deps\/react(-dom)?(_[a-z]+)?\.js/.test(u))
 	).toEqual([]);
 });
+
+const tagIt = async (page: Page, name: string) => {
+	await page.getByRole('button', { name: 'Note tags' }).click();
+	await page.getByRole('menuitemcheckbox', { name }).click();
+	await page.keyboard.press('Escape');
+};
+const richDoc = JSON.stringify({
+	type: 'doc',
+	content: [{ type: 'paragraph', content: [{ type: 'text', text: 'words' }] }]
+});
+
+test('Ctrl+Z right after switching to a board undoes only the switch', async ({ page }, info) => {
+	test.skip(info.project.name !== 'desktop');
+	await seed(page, [note('r', { type: 'rich', content: richDoc })], [tag('proj')]);
+	await row(page, 'r').click();
+	await tagIt(page, 'proj');
+	await expect.poll(async () => (await idbNote(page, 'r')).tags).toEqual(['proj']);
+	await page.getByRole('button', { name: 'Board', exact: true }).click();
+	await expect(canvas(page)).toBeVisible({ timeout: 15_000 });
+	await expect.poll(() => shapes(page)).toBe(1);
+	await expect(page.locator('[data-board]')).toContainText('words');
+	await page.keyboard.press('Control+z');
+	await expect(page.locator('[data-editor][contenteditable="true"]')).toHaveText('words');
+	await page.waitForTimeout(300);
+	const r = (await idbNote(page, 'r')) as unknown as { type: string; tags: string[] };
+	expect(r.type).toBe('rich');
+	expect(r.tags).toEqual(['proj']);
+});
+
+test("Ctrl+Z in the list after opening a converted board is only the app's", async ({
+	page
+}, info) => {
+	test.skip(info.project.name !== 'desktop');
+	await seed(
+		page,
+		[
+			note('p', { type: 'plain', content: 'hello', order: 2 }),
+			note('q', { type: 'plain', content: 'other' })
+		],
+		[tag('proj')]
+	);
+	await row(page, 'p').click();
+	await page.getByRole('button', { name: 'Board', exact: true }).click();
+	await expect(canvas(page)).toBeVisible({ timeout: 15_000 });
+	await row(page, 'q').click();
+	await tagIt(page, 'proj');
+	await expect.poll(async () => (await idbNote(page, 'q')).tags).toEqual(['proj']);
+	await row(page, 'p').click();
+	await expect(canvas(page)).toBeVisible({ timeout: 15_000 });
+	await expect.poll(() => shapes(page)).toBe(1);
+	await row(page, 'p').focus();
+	await page.keyboard.press('Control+z');
+	await expect.poll(async () => (await idbNote(page, 'q')).tags).toEqual([]);
+	await page.waitForTimeout(500);
+	expect(((await idbNote(page, 'p')) as unknown as { type: string }).type).toBe('whiteboard');
+	await expect(canvas(page)).toBeVisible();
+});

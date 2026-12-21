@@ -58,13 +58,25 @@ export function takePendingCaret(noteId: string): number | null {
 	return b ?? null;
 }
 
-const focused = new Set<string>();
+const focused = new Map<string, ReturnType<typeof setTimeout>>();
+// the board mounts right after the conversion that asked; one that never did leaves no flag
+const PENDING_MS = 2000;
 
-/** This note's board takes the keyboard when it next mounts (the person was just typing in it). */
+/**
+ * This note's board takes the keyboard when it mounts, right after this (the person just made
+ * it a board).
+ */
 export function setPendingFocus(noteId: string): void {
-	focused.add(noteId);
+	clearTimeout(focused.get(noteId));
+	focused.set(
+		noteId,
+		setTimeout(() => focused.delete(noteId), PENDING_MS)
+	);
 }
 
 export function takePendingFocus(noteId: string): boolean {
+	const t = focused.get(noteId);
+	if (t === undefined) return false;
+	clearTimeout(t);
 	return focused.delete(noteId);
 }

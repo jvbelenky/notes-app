@@ -338,6 +338,9 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 			createElement(Tldraw, {
 				licenseKey: opts.licenseKey,
 				colorScheme: opts.colorScheme,
+				// focused only when the person is on it (see onPointerDown, and BoardMount.focus):
+				// tldraw focused with the page's focus elsewhere would take that key too
+				autoFocus: false,
 				assetUrls,
 				assets,
 				components,

@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, tick, type Snippet } from 'svelte';
 	import { app } from '../state/app.svelte';
 	import { parseBoard } from '../model/board';
 	import { textOf } from '../model/text';
@@ -97,7 +97,14 @@
 					escapes: () => b.escapes()
 				};
 				setEditor(handle);
-				if (focusIt) b.focus();
+				// once the host is shown (a hidden one can't take focus), unless the person went on
+				// elsewhere while tldraw loaded
+				if (focusIt)
+					void tick().then(() => {
+						const at = document.activeElement;
+						if (gone || board !== b) return;
+						if (!at || at === document.body || at.closest('[data-type-switch]')) b.focus();
+					});
 				if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__board = b.editor;
 			});
 		}

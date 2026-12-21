@@ -2,7 +2,14 @@
 	import type { NoteType } from '../model/types';
 	import { ICON } from './icons';
 
-	let { type, onpick }: { type: NoteType; onpick: (to: NoteType) => void } = $props();
+	let {
+		type,
+		onpick
+	}: {
+		type: NoteType;
+		/** `byKey`: picked with the arrow keys, so the keyboard stays on the switch. */
+		onpick: (to: NoteType, byKey: boolean) => void;
+	} = $props();
 
 	const TYPES = [
 		{ type: 'plain', label: 'Plain text', icon: ICON.plain },
@@ -18,7 +25,7 @@
 		if (!step || !next) return;
 		e.preventDefault();
 		group.querySelectorAll('button')[i + step]?.focus();
-		onpick(next.type);
+		onpick(next.type, true);
 	}
 </script>
 
@@ -31,7 +38,7 @@
 			title={t.label}
 			aria-pressed={type === t.type}
 			tabindex={type === t.type ? 0 : -1}
-			onclick={() => onpick(t.type)}
+			onclick={() => onpick(t.type, false)}
 			onkeydown={(e) => key(e, i)}
 		>
 			{@html t.icon}
