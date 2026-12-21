@@ -4,6 +4,7 @@
 	import type { Note } from '../model/types';
 	import PlainEditor from './PlainEditor.svelte';
 	import RichEditor from './RichEditor.svelte';
+	import BoardEditor from './BoardEditor.svelte';
 	import NoteTitle from './NoteTitle.svelte';
 	import NoteMeta from './NoteMeta.svelte';
 
@@ -24,6 +25,10 @@
 {:else if note.type === 'rich'}
 	{#key note.id}
 		<RichEditor {note} {compact} {top} lead={compact ? undefined : lead} />
+	{/key}
+{:else if note.type === 'whiteboard'}
+	{#key note.id}
+		<BoardEditor {note} {compact} lead={compact ? undefined : lead} />
 	{/key}
 {:else}
 	<div class="page">

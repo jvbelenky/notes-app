@@ -4,17 +4,16 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
-/** The file the build emitted for the chunk named `name` (chunk files are only hashes). */
-function chunkFile(name: string): string {
-	const manifest: Record<string, { file: string; name?: string }> = JSON.parse(
+/** The file the build emitted for module `src` (chunk files are only hashes). */
+function chunkFile(src: string): string {
+	const manifest: Record<string, { file: string }> = JSON.parse(
 		readFileSync(
 			new URL('../.svelte-kit/output/client/.vite/manifest.json', import.meta.url),
 			'utf8'
 		)
 	);
-	const hits = Object.values(manifest).filter((c) => c.name === name);
-	expect(hits).toHaveLength(1);
-	return hits[0].file;
+	expect(manifest[src]).toBeDefined();
+	return manifest[src].file;
 }
 
 test('the built app loads, keeps a typed note across reload, and has no dev hooks', async ({
@@ -45,6 +44,7 @@ test('the built app loads, keeps a typed note across reload, and has no dev hook
 	expect(await page.evaluate(() => typeof (window as any).__seed)).toBe('undefined');
 	expect(await page.evaluate(() => typeof (window as any).__openTagSpace)).toBe('undefined');
 	expect(await page.evaluate(() => typeof (window as any).__syncNow)).toBe('undefined');
+	expect(await page.evaluate(() => typeof (window as any).__board)).toBe('undefined');
 
 	await expect
 		.poll(() =>
@@ -80,15 +80,86 @@ test('plain note never loads the editor', async ({ page }, info) => {
 		performance.getEntriesByType('resource').map((r) => r.name)
 	);
 	expect(loaded.some((u) => u.includes('/_app/'))).toBe(true);
-	// rich/editor.ts is emitted as the chunk named `editor`; TipTap itself, wherever the
-	// bundler puts it, is known by its own log prefix
-	const editorChunk = chunkFile('editor');
+	// the rich and board editors are their own chunks; TipTap and tldraw, wherever the bundler
+	// puts them, are known by TipTap's log prefix and tldraw's container class
+	const chunks = [chunkFile('src/lib/rich/editor.ts'), chunkFile('src/lib/board/editor.ts')];
 	const scripts = loaded.filter((u) => new URL(u).pathname.endsWith('.js'));
-	const holdsTiptap = (u: string) =>
-		readFileSync(new URL('../build' + new URL(u).pathname, import.meta.url), 'utf8').includes(
-			'[tiptap'
-		);
-	expect(scripts.filter((u) => u.includes(editorChunk) || holdsTiptap(u))).toEqual([]);
+	const holds = (u: string) => {
+		const js = readFileSync(new URL('../build' + new URL(u).pathname, import.meta.url), 'utf8');
+		return js.includes('[tiptap') || js.includes('tl-container');
+	};
+	expect(scripts.filter((u) => chunks.some((c) => u.includes(c)) || holds(u))).toEqual([]);
+});
+
+test('a board works in the build with no key', async ({ page }, info) => {
+	const errors: Error[] = [];
+	page.on('pageerror', (e) => errors.push(e));
+	const elsewhere: string[] = [];
+	page.on('request', (r) => {
+		if (new URL(r.url()).origin !== 'http://localhost:4174') elsewhere.push(r.url());
+	});
+	await page.goto('/');
+	await page.locator('[data-rail]').waitFor({ state: 'attached' });
+	const now = Date.now();
+	const content = JSON.stringify({
+		board: 1,
+		seed: [
+			{
+				kind: 'text',
+				doc: {
+					type: 'doc',
+					content: [{ type: 'paragraph', content: [{ type: 'text', text: 'built board' }] }]
+				},
+				x: 0,
+				y: 0,
+				w: 480
+			}
+		]
+	});
+	await page.evaluate(
+		(n) =>
+			new Promise<void>((resolve, reject) => {
+				const open = indexedDB.open('notes');
+				open.onsuccess = () => {
+					const tx = open.result.transaction('notes', 'readwrite');
+					tx.objectStore('notes').put(n);
+					tx.oncomplete = () => resolve();
+					tx.onerror = () => reject(tx.error);
+				};
+			}),
+		{
+			id: 'board-1',
+			type: 'whiteboard',
+			content,
+			title: '',
+			createdAt: now,
+			editedAt: now,
+			tags: [],
+			order: 0,
+			archived: false,
+			trashedAt: null,
+			triage: 'on',
+			triageDue: now + 30 * 86_400_000,
+			snoozeStep: 0,
+			deleted: false,
+			conflict: null,
+			fieldTimes: {}
+		}
+	);
+	await page.reload();
+	const row = page.locator('[data-rail] [data-id="board-1"]');
+	if (info.project.name === 'phone')
+		await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible();
+	await row.click();
+	const canvas = page.locator('[data-board] .tl-container');
+	await expect(canvas).toBeVisible({ timeout: 15_000 });
+	await expect(canvas).toContainText('built board');
+	// tldraw stops drawing 5 s after it finds it needs a key it hasn't got
+	await page.waitForTimeout(6000);
+	await expect(canvas).toBeVisible();
+	await expect(canvas).toContainText('built board');
+	expect(errors).toEqual([]);
+	expect(elsewhere).toEqual([]);
 });
 
 test('the build is installable: manifest and icons are served', async ({ page, request }) => {

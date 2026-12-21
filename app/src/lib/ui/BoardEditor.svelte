@@ -1,0 +1,166 @@
+<script lang="ts" module>
+	let warned = false;
+	function warnMissing() {
+		if (warned) return;
+		warned = true;
+		console.error('tldraw license key missing');
+	}
+</script>
+
+<script lang="ts">
+	import { onMount, type Snippet } from 'svelte';
+	import { app } from '../state/app.svelte';
+	import { parseBoard } from '../model/board';
+	import { textOf } from '../model/text';
+	import type { Note } from '../model/types';
+	import { licenseState } from '../board/license';
+	import type { BoardMount } from '../board/editor';
+	import { getEditor, setEditor, type EditorHandle } from './editorHandle';
+
+	let { note, compact = false, lead }: { note: Note; compact?: boolean; lead?: Snippet } = $props();
+
+	const KEY = import.meta.env.PUBLIC_TLDRAW_LICENSE_KEY || undefined;
+
+	let host: HTMLDivElement;
+	let board = $state.raw<BoardMount | null>(null);
+	// the content this board last showed or wrote: anything else came from elsewhere
+	let last = '';
+	let handle: EditorHandle | null = null;
+
+	function release() {
+		const b = board;
+		board = null;
+		if (handle && getEditor() === handle) setEditor(null);
+		handle = null;
+		if (import.meta.env.DEV) {
+			const w = window as unknown as Record<string, unknown>;
+			if (b && w.__board === b.editor) delete w.__board;
+		}
+		b?.destroy();
+	}
+
+	onMount(() => {
+		let gone = false;
+		const id = note.id;
+		const lic = licenseState(KEY, window.location);
+		if (lic === 'missing') warnMissing();
+		if (parseBoard(note.content).form !== 'bad' && lic !== 'missing') {
+			void import('../board/editor').then(async (m) => {
+				if (gone) return;
+				last = note.content;
+				let b: BoardMount;
+				try {
+					b = await m.mountBoard(host, {
+						content: last,
+						licenseKey: lic === 'licensed' ? KEY : undefined,
+						colorScheme: app.ui.theme,
+						onChange: (content) => {
+							last = content;
+							app.editContent(id, { content });
+						},
+						undoPast: () => app.undoConversion(id),
+						onError: () => queueMicrotask(release)
+					});
+				} catch {
+					return; // a board this build can't read stays read-only
+				}
+				if (gone) {
+					b.destroy();
+					return;
+				}
+				board = b;
+				handle = {
+					noteId: id,
+					kind: 'board',
+					focus: () => b.focus(),
+					selectionText: () => '',
+					scrollToHeading: () => {},
+					transform: () => {},
+					find: () => false,
+					findStep: () => {},
+					replaceOne: () => {},
+					replaceAll: () => {},
+					endFind: () => {},
+					insertBelowImage: () => {},
+					exportPng: () => b.exportPng(),
+					escapes: () => b.escapes()
+				};
+				setEditor(handle);
+				if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__board = b.editor;
+			});
+		}
+		const flush = () => board?.flush();
+		const onHide = () => {
+			if (document.visibilityState === 'hidden') flush();
+		};
+		// in the capture phase: before the app's own handlers write what is unsaved
+		window.addEventListener('pagehide', flush, true);
+		document.addEventListener('visibilitychange', onHide, true);
+		return () => {
+			gone = true;
+			window.removeEventListener('pagehide', flush, true);
+			document.removeEventListener('visibilitychange', onHide, true);
+			release();
+		};
+	});
+
+	$effect(() => {
+		const content = note.content;
+		if (!board || content === last) return;
+		last = content;
+		board.setContent(content);
+	});
+
+	$effect(() => {
+		const colorScheme = app.ui.theme;
+		board?.editor.user.updateUserPreferences({ colorScheme });
+	});
+</script>
+
+<div class="board" class:compact>
+	{@render lead?.()}
+	{#if !board}
+		<div class="readonly">{textOf(note)}</div>
+	{/if}
+	<div class="host" class:hidden={!board} data-board bind:this={host}></div>
+</div>
+
+<style>
+	.board {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.host {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		touch-action: none;
+		overscroll-behavior: none;
+	}
+	.hidden {
+		/* laid out while tldraw loads, so it measures its real size */
+		position: absolute;
+		visibility: hidden;
+		inset: 0;
+	}
+	.readonly {
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		overflow: auto;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px 16px;
+		font-family: var(--font-note);
+		font-size: var(--note-size);
+		line-height: 1.55;
+	}
+	.compact .readonly {
+		padding: 12px 0 0;
+		line-height: 1.5;
+	}
+</style>

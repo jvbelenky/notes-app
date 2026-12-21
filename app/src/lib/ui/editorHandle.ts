@@ -4,7 +4,7 @@ import type { FindOptions } from '../model/find';
 /** What the rest of the app can ask of whichever note editor is open. */
 export interface EditorHandle {
 	noteId: string;
-	kind: 'plain' | 'rich';
+	kind: 'plain' | 'rich' | 'board';
 	focus(): void;
 	selectionText(): string;
 	/** Scrolls heading `index` (in headingsOf order) into view; plain notes have none. */
@@ -26,6 +26,10 @@ export interface EditorHandle {
 	endFind(): void;
 	/** Puts `text` after the block of image `imageId`, a paragraph a line; plain notes have none. */
 	insertBelowImage(imageId: string, text: string): void;
+	/** A board's whole page as a PNG; null when it is empty. Boards only. */
+	exportPng?(): Promise<Blob | null>;
+	/** Whether the last Escape was the board's (something was selected or being edited). */
+	escapes?(): boolean;
 }
 
 let current: EditorHandle | null = null;

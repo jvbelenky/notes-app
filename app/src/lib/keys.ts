@@ -20,9 +20,15 @@ export function openFind(replace: boolean): void {
 	window.dispatchEvent(new CustomEvent('notes:find', { detail: { replace } }));
 }
 
+/** A field that takes its own keys: a text field, or anywhere inside a board. */
 function inTextField(t: EventTarget | null): boolean {
 	const el = t as HTMLElement | null;
-	return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+	return (
+		!!el &&
+		(el.isContentEditable ||
+			['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
+			!!el.closest?.('[data-board]'))
+	);
 }
 
 export function installShortcuts(app: AppState): () => void {
@@ -48,7 +54,9 @@ export function installShortcuts(app: AppState): () => void {
 			else if (k === 'd') run(() => stepOn(app, id));
 		} else if (mod && !e.altKey && !e.shiftKey && (k === 'f' || k === 'h')) {
 			// the browser's own find, except in an open plain or rich note
-			if (!id || !noteOnScreen(app.ui.screen, isPhone()) || getEditor()?.noteId !== id) return;
+			const ed = getEditor();
+			if (!id || !noteOnScreen(app.ui.screen, isPhone()) || ed?.noteId !== id) return;
+			if (ed.kind === 'board') return;
 			run(() => openFind(k === 'h'));
 		} else if (mod && !e.altKey && ['z', 'y'].includes(k) && !inTextField(e.target)) {
 			run(() => (k === 'y' || e.shiftKey ? app.redo() : app.undo()));

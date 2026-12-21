@@ -6,6 +6,8 @@ import { sveltekit } from '@sveltejs/kit/vite';
 export default defineConfig({
 	// PUBLIC_SYNC_URL is read as import.meta.env at build time; unset, sync is left out
 	envPrefix: ['VITE_', 'PUBLIC_'],
+	// its `?url` imports (tldraw's fonts, icons, translations) are left to Vite, not pre-bundled
+	optimizeDeps: { exclude: ['@tldraw/assets'] },
 	plugins: [
 		sveltekit({
 			compilerOptions: {

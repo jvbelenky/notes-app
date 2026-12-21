@@ -116,7 +116,7 @@ test.describe('rich notes', () => {
 		await expect(editor(page).locator('a[href="https://example.com"]')).toHaveText('start');
 	});
 
-	test('whiteboard opens read-only', async ({ page }) => {
+	test('unreadable whiteboard opens read-only', async ({ page }) => {
 		await seed(page, [note('w', { type: 'whiteboard', content: '{"x":1}' })]);
 		await row(page, 'w').click();
 		const pane = page.locator('[data-main] .pane');
