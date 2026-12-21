@@ -1,5 +1,6 @@
 // A finger that starts at the left edge and slides right goes back, like Android's own gesture.
-const EDGE = 24;
+/** Touches starting within this many px of the left edge may go back (a board's strip matches it). */
+export const EDGE = 24;
 const REACH = 80;
 
 export function edgeBack(el: HTMLElement, onback: () => void): () => void {

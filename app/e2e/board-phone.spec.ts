@@ -86,12 +86,41 @@ test.describe('phone', () => {
 			return ed.pageToScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }) as { x: number; y: number };
 		});
 		await touchDrag(page, c, [{ x: c.x + 60, y: c.y + 40 }], 6, 0);
-		await expect.poll(at).not.toBe(x0);
+		// no wait: ✓ must flush before the 500 ms save debounce
 		const x1 = await at();
+		expect(x1).not.toBe(x0);
 		await page.getByRole('button', { name: 'Done' }).click();
 		await expect(page.locator('[data-rail]')).toBeVisible();
 		await reopen(page);
 		expect(await at()).toBe(x1);
+	});
+
+	test('triage: done is clear of the toolbar and its extras row', async ({ page }) => {
+		await page.goto('/');
+		await page.locator('[data-tabbar]').waitFor();
+		await page.waitForFunction(() => '__seed' in window);
+		await page.evaluate((n) => (window as any).__seed([n], []), {
+			...board,
+			triage: 'new',
+			editedAt: T - 10 * 3_600_000
+		});
+		await page.locator('[data-tabbar]').getByRole('button', { name: 'Triage' }).click();
+		await page.locator('.tri-card.front').click();
+		await expect(page.locator('[data-triage-editor] .tl-container')).toBeVisible({
+			timeout: 15_000
+		});
+		await expect.poll(() => count(page)).toBeGreaterThan(0);
+		await page.evaluate(() => {
+			const e = (window as any).__board;
+			e.select(e.getCurrentPageShapes()[0].id);
+		});
+		await page.waitForTimeout(400);
+		await page.screenshot({
+			path: '/home/jvbelenky/notes-app/.superpowers/sdd/2026-12-18-whiteboard/screens/task9-triage-phone.png'
+		});
+		const f = (await page.locator('.te-done').boundingBox())!;
+		const tb = (await page.locator('[data-triage-editor] .tlui-main-toolbar').boundingBox())!;
+		expect(f.y + f.height, 'above the toolbar and its extras').toBeLessThanOrEqual(tb.y);
 	});
 
 	test('android back from a board goes to the list', async ({ page }) => {
@@ -132,4 +161,6 @@ test('floating button is clear of the watermark and toolbar on a board', async (
 		a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 	expect(hit(f, wm), 'watermark').toBe(false);
 	expect(hit(f, tb), 'toolbar').toBe(false);
+	// above them all, not just beside
+	expect(f.y + f.height, 'above the chrome').toBeLessThanOrEqual(Math.min(wm.y, tb.y));
 });

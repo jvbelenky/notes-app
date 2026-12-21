@@ -18,6 +18,7 @@
 	import type { BoardMount } from '../board/editor';
 	import { getEditor, setEditor, takePendingFocus, type EditorHandle } from './editorHandle';
 	import { boardChrome } from './boardChrome.svelte';
+	import { EDGE } from '../gestures/edgeBack';
 
 	let { note, compact = false, lead }: { note: Note; compact?: boolean; lead?: Snippet } = $props();
 
@@ -135,11 +136,21 @@
 				if (r.height > 0) top = Math.min(top, r.top);
 			}
 			boardChrome.bottom = top === Infinity ? 0 : Math.max(0, Math.round(bottom - top));
+			boardChrome.top = top === Infinity ? null : Math.round(top);
 		};
 		measure();
 		const ro = new ResizeObserver(measure);
 		ro.observe(host);
-		const mo = new MutationObserver(measure);
+		// at most one layout read a frame, however many class toggles tldraw makes
+		let frame = 0;
+		const soon = () => {
+			if (frame) return;
+			frame = requestAnimationFrame(() => {
+				frame = 0;
+				measure();
+			});
+		};
+		const mo = new MutationObserver(soon);
 		mo.observe(host, {
 			childList: true,
 			subtree: true,
@@ -150,8 +161,10 @@
 		return () => {
 			ro.disconnect();
 			mo.disconnect();
+			if (frame) cancelAnimationFrame(frame);
 			window.removeEventListener('resize', measure);
 			boardChrome.bottom = 0;
+			boardChrome.top = null;
 		};
 	});
 
@@ -179,6 +192,7 @@
 				class="edge"
 				data-edge-strip
 				role="presentation"
+				style:width="{EDGE + 1}px"
 				onpointerdown={(e) => e.stopPropagation()}
 			></div>
 		{/if}
@@ -214,7 +228,6 @@
 			left: 0;
 			top: 0;
 			bottom: 0;
-			width: 20px;
 			touch-action: none;
 		}
 	}

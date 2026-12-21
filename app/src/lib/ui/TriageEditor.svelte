@@ -12,6 +12,25 @@
 
 	let { note, ondone }: { note: Note; ondone: () => void } = $props();
 
+	// the ✓ sits in the card, not at the board's bottom: lift it above tldraw's chrome by its own offset
+	let doneBtn: HTMLButtonElement;
+	let lift = $state(0);
+	$effect(() => {
+		const top = boardChrome.top;
+		const parent = doneBtn?.offsetParent;
+		if (top === null || !parent) {
+			lift = 0;
+			return;
+		}
+		const measure = () => {
+			lift = Math.max(0, Math.round(parent.getBoundingClientRect().bottom - top + 12 - 16));
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(parent);
+		return () => ro.disconnect();
+	});
+
 	const tags = $derived(
 		note.tags.map((id) => app.tags.find((t) => t.id === id)).filter((t) => !!t)
 	);
@@ -45,7 +64,8 @@
 </div>
 <button
 	class="te-done"
-	style:--chrome="{boardChrome.bottom ? boardChrome.bottom + 12 : 0}px"
+	bind:this={doneBtn}
+	style:--chrome="{lift}px"
 	aria-label="Done"
 	onclick={ondone}>{@html ICON.check}</button
 >
