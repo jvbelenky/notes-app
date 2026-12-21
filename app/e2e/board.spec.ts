@@ -190,6 +190,200 @@ test('keys inside a board', async ({ page }, info) => {
 	await expect.poll(() => shapes(page)).toBe(1);
 });
 
+const idbNote = (page: Page, id: string) =>
+	page.evaluate(
+		(id) =>
+			new Promise<{ tags: string[]; content: string }>((resolve) => {
+				const open = indexedDB.open('notes');
+				open.onsuccess = () => {
+					const get = open.result.transaction('notes').objectStore('notes').get(id);
+					get.onsuccess = () => resolve(get.result);
+				};
+			}),
+		id
+	);
+
+test("keys outside a board are not the board's", async ({ page }, info) => {
+	test.skip(info.project.name !== 'desktop');
+	await seed(page, [note('w')], [tag('proj')]);
+	await openBoard(page, 'w');
+	const x = () => page.evaluate(() => (window as any).__board.getCurrentPageShapes()[0].x);
+	const x0 = await x();
+	// a board change tldraw could undo
+	const c = await centre(page);
+	await page.mouse.move(c.x, c.y);
+	await page.mouse.down();
+	await page.mouse.move(c.x + 60, c.y + 40, { steps: 6 });
+	await page.mouse.move(c.x + 120, c.y + 80, { steps: 6 });
+	await page.mouse.up();
+	await expect.poll(x).not.toBe(x0);
+	const moved = await x();
+	// an organising change the app could undo
+	await page.getByRole('button', { name: 'Note tags' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'proj' }).click();
+	await page.keyboard.press('Escape');
+	await expect.poll(async () => (await idbNote(page, 'w')).tags).toEqual(['proj']);
+
+	await page.getByRole('button', { name: 'Note tags' }).focus();
+	await page.keyboard.press('Control+z');
+	await expect.poll(async () => (await idbNote(page, 'w')).tags).toEqual([]);
+	await page.waitForTimeout(300);
+	expect(await x()).toBe(moved);
+
+	// a click on the meta line, outside the canvas, then Delete: the selected shape stays
+	await page.mouse.click(c.x + 120, c.y + 80);
+	await expect
+		.poll(() => page.evaluate(() => (window as any).__board.getSelectedShapeIds().length))
+		.toBe(1);
+	await page.locator('[data-main] [data-title]').click();
+	await page.locator('[data-main] [data-title]').blur();
+	await page.mouse.click(
+		...(await page
+			.locator('[data-main] .bar')
+			.first()
+			.boundingBox()
+			.then((b) => [b!.x + b!.width / 2, b!.y + b!.height / 2] as [number, number]))
+	);
+	await page.keyboard.press('Delete');
+	await page.keyboard.press('r');
+	await page.waitForTimeout(300);
+	expect(await shapes(page)).toBe(1);
+	expect(await page.evaluate(() => (window as any).__board.getCurrentToolId())).toBe('select');
+});
+
+test('undo and redo stay on the desktop, the main menu does not', async ({ page }, info) => {
+	test.skip(info.project.name !== 'desktop');
+	await seed(page, [note('w')]);
+	await openBoard(page, 'w');
+	await expect(page.getByRole('button', { name: /^Undo/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Redo/ })).toBeVisible();
+	await expect(page.locator('.tlui-main-menu, [data-testid="main-menu.button"]')).toHaveCount(0);
+});
+
+test('a pasted link stays text and nothing leaves the app', async ({ page }) => {
+	const elsewhere: string[] = [];
+	page.on('request', (r) => {
+		const u = new URL(r.url());
+		if (/^https?:$/.test(u.protocol) && u.hostname !== 'localhost') elsewhere.push(r.url());
+	});
+	await seed(page, [note('w')]);
+	await openBoard(page, 'w');
+	await page.evaluate(async () => {
+		const ed = (window as any).__board;
+		await ed.putExternalContent({
+			type: 'url',
+			url: 'https://example.com/page',
+			point: { x: 0, y: 300 }
+		});
+	});
+	await expect.poll(() => shapes(page)).toBe(2);
+	const types = await page.evaluate(() =>
+		(window as any).__board.getCurrentPageShapes().map((s: any) => s.type)
+	);
+	expect(types).toEqual(['text', 'text']);
+	await expect(canvas(page)).toContainText('https://example.com/page');
+	await page.waitForTimeout(500);
+	expect(elsewhere).toEqual([]);
+});
+
+test('a synced board with remote images loads nothing from elsewhere', async ({ page }) => {
+	const elsewhere: string[] = [];
+	page.on('request', (r) => {
+		const u = new URL(r.url());
+		if (/^https?:$/.test(u.protocol) && u.hostname !== 'localhost') elsewhere.push(r.url());
+	});
+	const rec = (r: Record<string, unknown>) => r;
+	const store = {
+		'document:document': rec({
+			id: 'document:document',
+			typeName: 'document',
+			gridSize: 10,
+			name: '',
+			meta: {}
+		}),
+		'page:page': rec({ id: 'page:page', typeName: 'page', name: 'Page 1', index: 'a1', meta: {} }),
+		'asset:r': rec({
+			id: 'asset:r',
+			typeName: 'asset',
+			type: 'image',
+			meta: {},
+			props: {
+				name: 'x',
+				src: 'https://example.com/x.png',
+				w: 100,
+				h: 100,
+				mimeType: 'image/png',
+				isAnimated: false
+			}
+		}),
+		'shape:i': rec({
+			id: 'shape:i',
+			typeName: 'shape',
+			type: 'image',
+			x: 0,
+			y: 0,
+			rotation: 0,
+			index: 'a1',
+			parentId: 'page:page',
+			isLocked: false,
+			opacity: 1,
+			meta: {},
+			props: {
+				w: 100,
+				h: 100,
+				assetId: 'asset:r',
+				playing: true,
+				url: '',
+				crop: null,
+				flipX: false,
+				flipY: false,
+				altText: ''
+			}
+		}),
+		'shape:e': rec({
+			id: 'shape:e',
+			typeName: 'shape',
+			type: 'embed',
+			x: 200,
+			y: 0,
+			rotation: 0,
+			index: 'a2',
+			parentId: 'page:page',
+			isLocked: false,
+			opacity: 1,
+			meta: {},
+			props: { w: 300, h: 200, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }
+		})
+	};
+	const content = JSON.stringify({
+		board: 1,
+		doc: {
+			store,
+			schema: {
+				schemaVersion: 2,
+				sequences: {
+					'com.tldraw.store': 5,
+					'com.tldraw.asset': 1,
+					'com.tldraw.asset.image': 6,
+					'com.tldraw.document': 2,
+					'com.tldraw.page': 1,
+					'com.tldraw.shape': 4,
+					'com.tldraw.shape.image': 7,
+					'com.tldraw.shape.embed': 4
+				}
+			}
+		}
+	});
+	await seed(page, [note('w', { content })]);
+	await row(page, 'w').click();
+	await expect(canvas(page)).toBeVisible({ timeout: 15_000 });
+	await page.waitForTimeout(1500);
+	expect(elsewhere).toEqual([]);
+	await expect(page.locator('[data-board] iframe')).toHaveCount(0);
+	// shown, not rewritten
+	expect((await idbNote(page, 'w')).content).toBe(content);
+});
+
 test('rich note never loads tldraw', async ({ page }) => {
 	const urls: string[] = [];
 	page.on('request', (r) => urls.push(r.url()));

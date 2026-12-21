@@ -7,6 +7,7 @@ import {
 	getSnapshot,
 	loadSnapshot,
 	Tldraw,
+	toRichText,
 	type Editor,
 	type TLAssetStore,
 	type TLComponents,
@@ -17,19 +18,23 @@ import {
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite';
 import 'tldraw/tldraw.css';
 import { forBoardText, parseBoard } from '../model/board';
+import { IMG, imageId, REMOTE_SHAPES, safeAsset, safeStore } from './safe';
 import { addImage, imageUrl } from '../images/store';
 
 export type { Editor };
 
 export type BoardOpts = {
 	content: string;
-	licenseKey: string | undefined;
+	/** Empty when there is none: undefined would have tldraw look for one in the environment. */
+	licenseKey: string;
 	colorScheme: 'light' | 'dark' | 'system';
 	onChange: (content: string) => void;
 	/** Ctrl+Z with nothing left to undo on the board; true when something outside it was undone. */
 	undoPast: () => boolean;
 	/** Content from elsewhere could not be shown: the board should give way to its read-only view. */
 	onError: (e: unknown) => void;
+	/** Aborting before the board is ready takes the half-made board away. */
+	signal?: AbortSignal;
 };
 
 export type BoardMount = {
@@ -47,15 +52,14 @@ const SAVE_MS = 500;
 
 const assetUrls = getAssetUrlsByImport();
 
-// Images live in the app's image store. tldraw only takes some URL schemes for an asset's src,
-// so a board's doc holds image `<id>` as `asset:img:<id>` (model/board reads it as `img:<id>`).
-const IMG = 'asset:img:';
+// Images live in the app's image store, and only those are ever shown: nothing on a board
+// loads from outside the app. tldraw only takes some URL schemes for an asset's src, so a board's
+// doc holds image `<id>` as `asset:img:<id>` (model/board reads it as `img:<id>`).
 const assets: TLAssetStore = {
 	upload: async (_asset, file) => ({ src: IMG + (await addImage(file)) }),
 	resolve: (asset) => {
-		const src = asset.props.src;
-		if (typeof src === 'string' && src.startsWith(IMG)) return imageUrl(src.slice(IMG.length));
-		return src;
+		const id = imageId(asset.props.src);
+		return id ? imageUrl(id) : null;
 	}
 };
 
@@ -65,15 +69,22 @@ const components: TLComponents = {
 	HelpMenu: null,
 	DebugMenu: null,
 	DebugPanel: null,
-	MenuPanel: null,
 	SharePanel: null
 };
 
-/** Builds the content into the editor's empty document, as a remote change outside the undo history. */
-function load(editor: Editor, blank: TLStoreSnapshot, content: string): void {
+/**
+ * Builds the content into the editor's empty document, as a remote change outside the undo
+ * history; `fit` zooms to it (at most 100%), which only a board just opened does.
+ */
+function load(editor: Editor, blank: TLStoreSnapshot, content: string, fit: boolean): void {
 	const board = parseBoard(content);
 	if (board.form === 'bad') throw new Error('unreadable board');
-	const doc = board.form === 'doc' ? (JSON.parse(content) as { doc: TLStoreSnapshot }).doc : blank;
+	let doc = blank;
+	if (board.form === 'doc') {
+		const stored = (JSON.parse(content) as { doc: TLStoreSnapshot }).doc;
+		// what loads from elsewhere is left out of what is shown, not of what is stored
+		doc = { ...stored, store: safeStore(stored.store) as TLStoreSnapshot['store'] };
+	}
 	editor.run(
 		() =>
 			editor.store.mergeRemoteChanges(() => {
@@ -92,7 +103,7 @@ function load(editor: Editor, blank: TLStoreSnapshot, content: string): void {
 								w: it.w
 							}
 						});
-					} else if (it.kind === 'image' && it.src) {
+					} else if (it.kind === 'image' && it.src?.startsWith('img:')) {
 						const assetId = AssetRecordType.createId();
 						editor.createAssets([
 							AssetRecordType.create({
@@ -100,7 +111,7 @@ function load(editor: Editor, blank: TLStoreSnapshot, content: string): void {
 								type: 'image',
 								props: {
 									name: 'image',
-									src: it.src.startsWith('img:') ? `asset:${it.src}` : it.src,
+									src: `asset:${it.src}`,
 									w: it.w,
 									h: it.h,
 									mimeType: null,
@@ -121,12 +132,45 @@ function load(editor: Editor, blank: TLStoreSnapshot, content: string): void {
 		{ history: 'ignore' }
 	);
 	editor.clearHistory();
-	const bounds = editor.getCurrentPageBounds();
+	const bounds = fit ? editor.getCurrentPageBounds() : undefined;
 	if (bounds) editor.zoomToBounds(bounds, { targetZoom: 1, immediate: true });
+}
+
+/** What would reach outside the app becomes what can't: links are text, embeds never stay. */
+function keepLocal(editor: Editor): () => void {
+	const asText = (text: string, point?: { x: number; y: number }) => {
+		const at = point ?? editor.getViewportPageBounds().center;
+		editor.createShape({
+			id: createShapeId(),
+			type: 'text',
+			x: at.x,
+			y: at.y,
+			props: { richText: toRichText(text) }
+		});
+	};
+	editor.registerExternalContentHandler('url', ({ url, point }) => asText(url, point));
+	editor.registerExternalContentHandler('embed', ({ url, point }) => asText(url, point));
+	editor.registerExternalContentHandler('svg-text', ({ text, point }) =>
+		editor.putExternalContent({
+			type: 'files',
+			files: [new File([text], 'image.svg', { type: 'image/svg+xml' })],
+			point
+		})
+	);
+	editor.registerExternalAssetHandler('url', null);
+	const offs = [
+		editor.sideEffects.registerBeforeCreateHandler('asset', (a) => safeAsset(a)),
+		editor.sideEffects.registerBeforeChangeHandler('asset', (_prev, next) => safeAsset(next)),
+		editor.sideEffects.registerAfterCreateHandler('shape', (s) => {
+			if (REMOTE_SHAPES.has(s.type)) editor.deleteShape(s.id);
+		})
+	];
+	return () => offs.forEach((off) => off());
 }
 
 /** Mounts tldraw into `el` with the board's content; rejects when the content can't be loaded. */
 export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount> {
+	if (opts.signal?.aborted) return Promise.reject(opts.signal.reason);
 	const root = createRoot(el);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let pending = false;
@@ -141,26 +185,57 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 		clearTimeout(timer);
 		if (!pending || !ed) return;
 		pending = false;
-		opts.onChange(JSON.stringify({ board: 1, doc: getSnapshot(ed.store).document }));
+		const doc = getSnapshot(ed.store).document;
+		// each device's `user` record stays on that device
+		const store = Object.fromEntries(
+			Object.entries(doc.store).filter(([, r]) => r.typeName !== 'user')
+		) as typeof doc.store;
+		opts.onChange(JSON.stringify({ board: 1, doc: { ...doc, store } }));
 	};
 	const onEscape = (e: KeyboardEvent) => {
 		if (e.key !== 'Escape' || !ed) return;
 		escaped = ed.getSelectedShapeIds().length > 0 || ed.getEditingShapeId() !== null;
 	};
 	el.addEventListener('keydown', onEscape, true);
+	// tldraw takes keys (on the body) while it counts itself focused: only while the person is
+	// on the board, so keys pressed elsewhere in the app are never also the board's
+	const onPointerDown = (e: PointerEvent) => {
+		if (!ed) return;
+		if (e.composedPath().includes(el)) ed.focus();
+		else ed.blur({ blurContainer: false });
+	};
+	const onFocusOut = (e: FocusEvent) => {
+		const to = e.relatedTarget;
+		if (ed && to instanceof Node && !el.contains(to)) ed.blur({ blurContainer: false });
+	};
+	document.addEventListener('pointerdown', onPointerDown, true);
+	el.addEventListener('focusout', onFocusOut);
+	let local = () => {};
 	const unmount = () => {
 		if (gone) return;
 		gone = true;
 		clearTimeout(timer);
 		el.removeEventListener('keydown', onEscape, true);
+		document.removeEventListener('pointerdown', onPointerDown, true);
+		el.removeEventListener('focusout', onFocusOut);
+		local();
 		root.unmount();
 	};
 
 	const overrides: TLUiOverrides = {
 		actions: (editor, actions) => {
 			const undo = actions.undo;
+			const kept = { ...actions };
+			// embeds show another site
+			for (const id of [
+				'insert-embed',
+				'convert-to-embed',
+				'convert-to-bookmark',
+				'open-embed-link'
+			])
+				delete kept[id];
 			return {
-				...actions,
+				...kept,
 				// Ctrl+D keeps its app-wide meaning
 				duplicate: { ...actions.duplicate, kbd: undefined },
 				undo: {
@@ -171,30 +246,51 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 					}
 				}
 			};
+		},
+		tools: (_editor, tools) => {
+			const kept = { ...tools };
+			delete kept.embed;
+			return kept;
 		}
 	};
 
 	return new Promise<BoardMount>((resolve, reject) => {
+		let ready = false;
+		opts.signal?.addEventListener('abort', () => {
+			if (ready) return;
+			unmount();
+			reject(opts.signal!.reason);
+		});
 		const onMount = (editor: Editor) => {
+			if (gone) return;
 			ed = editor;
+			local = keepLocal(editor);
 			// tldraw keeps its own colour scheme preference, which would win over the prop
 			editor.user.updateUserPreferences({ colorScheme: opts.colorScheme });
 			const blank = editor.store.getStoreSnapshot('document');
 			try {
-				load(editor, blank, opts.content);
+				load(editor, blank, opts.content, true);
 			} catch (e) {
 				queueMicrotask(unmount);
 				reject(e);
 				return;
 			}
 			const stop = editor.store.listen(
-				() => {
+				({ changes }) => {
+					// tldraw adds this device's own `user` record to a doc it opens: not an edit
+					const records = [
+						...Object.values(changes.added),
+						...Object.values(changes.updated).map(([, to]) => to),
+						...Object.values(changes.removed)
+					];
+					if (records.every((r) => r.typeName === 'user')) return;
 					pending = true;
 					clearTimeout(timer);
 					timer = setTimeout(save, SAVE_MS);
 				},
 				{ source: 'user', scope: 'document' }
 			);
+			ready = true;
 			resolve({
 				editor,
 				setContent: (content) => {
@@ -203,7 +299,8 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 					pending = false;
 					clearTimeout(timer);
 					try {
-						load(editor, blank, content);
+						// the camera stays where the person left it
+						load(editor, blank, content, false);
 					} catch (e) {
 						opts.onError(e);
 					}

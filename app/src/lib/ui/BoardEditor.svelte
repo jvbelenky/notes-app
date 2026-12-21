@@ -41,6 +41,8 @@
 
 	onMount(() => {
 		let gone = false;
+		// a mount still under way when the note is left is called off
+		const leaving = new AbortController();
 		const id = note.id;
 		const lic = licenseState(KEY, window.location);
 		if (lic === 'missing') warnMissing();
@@ -52,17 +54,19 @@
 				try {
 					b = await m.mountBoard(host, {
 						content: last,
-						licenseKey: lic === 'licensed' ? KEY : undefined,
+						// '' rather than undefined, which would have tldraw look for a key itself
+						licenseKey: lic === 'licensed' ? (KEY ?? '') : '',
 						colorScheme: app.ui.theme,
 						onChange: (content) => {
 							last = content;
 							app.editContent(id, { content });
 						},
 						undoPast: () => app.undoConversion(id),
-						onError: () => queueMicrotask(release)
+						onError: () => queueMicrotask(release),
+						signal: leaving.signal
 					});
 				} catch {
-					return; // a board this build can't read stays read-only
+					return; // a board this build can't read (or one left first) stays read-only
 				}
 				if (gone) {
 					b.destroy();
@@ -98,6 +102,7 @@
 		document.addEventListener('visibilitychange', onHide, true);
 		return () => {
 			gone = true;
+			leaving.abort();
 			window.removeEventListener('pagehide', flush, true);
 			document.removeEventListener('visibilitychange', onHide, true);
 			release();

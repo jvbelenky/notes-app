@@ -2,7 +2,7 @@
  * Whether tldraw will run a board on this page. Mirrors tldraw 5.7.0's LicenseManager in a
  * production build (node_modules/@tldraw/editor/dist-esm/lib/license/LicenseManager.mjs):
  * - `licensed`: the key lists this host and has not expired; it is passed to tldraw.
- * - `dev`: tldraw needs no key here (http, or https on localhost or loopback); none is passed.
+ * - `dev`: tldraw needs no key here (http, or https on localhost or loopback); '' is passed.
  * - `missing`: tldraw would stop drawing after 5 s (no key, or one for other hosts, or expired).
  *   A `*.localhost` host (the Tauri app's http://tauri.localhost) counts as production.
  * The key's signature is tldraw's to check; this only reads its hosts, flags and expiry.
