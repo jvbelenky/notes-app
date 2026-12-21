@@ -2,7 +2,7 @@
 	import { onMount, type Snippet } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import { app } from '../state/app.svelte';
-	import { textOf } from '../model/rich';
+	import { textOf } from '../model/text';
 	import type { Note } from '../model/types';
 	import type { RichEditor } from '../rich/editor';
 	import {

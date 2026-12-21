@@ -23,6 +23,27 @@ const tags: Tag[] = [
 ];
 
 describe('search', () => {
+	it('search finds board text', () => {
+		const content = JSON.stringify({
+			board: 1,
+			seed: [
+				{
+					kind: 'text',
+					doc: {
+						type: 'doc',
+						content: [{ type: 'paragraph', content: [{ type: 'text', text: 'wifi password' }] }]
+					},
+					x: 0,
+					y: 0,
+					w: 480
+				}
+			]
+		});
+		const n = mk('b', { type: 'whiteboard', content });
+		expect(search([n], tags, 'wifi').live.map((x) => x.id)).toEqual(['b']);
+		expect(snippet(n)).toBe('wifi password');
+	});
+
 	it('sorts into live / archived, drops trashed, blank and deleted', () => {
 		const notes = [
 			mk('live', { editedAt: 1 }),

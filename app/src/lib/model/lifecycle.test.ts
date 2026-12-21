@@ -65,6 +65,15 @@ describe('due rules', () => {
 		expect(isBlank(rich({ type: 'paragraph', content: [image] }))).toBe(false);
 	});
 
+	it('empty board is blank, a board with a card is not', () => {
+		expect(isBlank(mk({ type: 'whiteboard', content: '' }))).toBe(true);
+		expect(isBlank(mk({ type: 'whiteboard', content: '{"board":1,"seed":[]}' }))).toBe(true);
+		const card = { kind: 'image', src: 'img:a', x: 0, y: 0, w: 1, h: 1 };
+		expect(
+			isBlank(mk({ type: 'whiteboard', content: JSON.stringify({ board: 1, seed: [card] }) }))
+		).toBe(false);
+	});
+
 	it('blank notes are never due', () => {
 		expect(isDue(mk({ content: '', title: '', editedAt: now - 10 * DAY }), now)).toBe(false);
 	});

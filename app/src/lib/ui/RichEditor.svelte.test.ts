@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { app } from '../state/app.svelte';
-import { textOf } from '../model/rich';
+import { textOf } from '../model/text';
 import type { Note } from '../model/types';
 import RichEditor from './RichEditor.svelte';
 import { setPendingCaret, takePendingCaret } from './editorHandle';

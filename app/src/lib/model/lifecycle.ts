@@ -1,4 +1,6 @@
-import { imagesOf, parseDoc, textOf } from './rich';
+import { imagesOf, parseDoc } from './rich';
+import { parseBoard } from './board';
+import { textOf } from './text';
 import type { Note, Place } from './types';
 
 export const DAY = 24 * 3600_000;
@@ -26,6 +28,8 @@ export function placeOf(n: Note): Place {
 
 export function isBlank(n: Pick<Note, 'type' | 'title' | 'content'>): boolean {
 	if (n.title.trim() !== '' || textOf(n).trim() !== '') return false;
+	if (n.type === 'whiteboard')
+		return parseBoard(n.content).form !== 'bad' && parseBoard(n.content).items.length === 0;
 	return n.type !== 'rich' || imagesOf(parseDoc(n.content)).length === 0;
 }
 

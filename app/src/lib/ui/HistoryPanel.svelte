@@ -3,7 +3,7 @@
 	import { app } from '../state/app.svelte';
 	import { pushKeyLayer } from '../keys';
 	import { formatDate } from '../model/date';
-	import { textOf } from '../model/rich';
+	import { textOf } from '../model/text';
 	import type { Note, Version } from '../model/types';
 	import { mergeVersions } from '../sync/versions';
 	import { ICON } from './icons';

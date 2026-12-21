@@ -9,11 +9,11 @@ import {
 	imagesOf,
 	losses,
 	parseDoc,
-	textOf,
 	toMarkdown,
 	toPlain,
 	type PMNode
 } from './rich';
+import { textOf } from './text';
 
 const t = (text: string, marks?: PMNode['marks']): PMNode => ({ type: 'text', text, marks });
 const p = (...content: PMNode[]): PMNode => ({ type: 'paragraph', content });

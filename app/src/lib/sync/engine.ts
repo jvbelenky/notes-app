@@ -4,7 +4,7 @@ import { isBlank } from '../model/lifecycle';
 import type { AppState, RemovedTag } from '../state/app.svelte';
 import { Offline, Refused, Rejected, type PushItem, type Row, type Transport } from './client';
 import { open, openBytes, seal, sealBytes } from './crypto';
-import { imagesOf, parseDoc } from '../model/rich';
+import { noteImages } from '../model/text';
 import { imageArrived } from '../images/store';
 import { mergeNote, mergeTag, sameSynced } from './merge';
 
@@ -364,16 +364,16 @@ export function createEngine({
 		}
 	}
 
-	/** The images a live or archived rich note shows. */
+	/** The images a live or archived rich note or board shows. */
 	function imagesShown(n: Note | undefined): string[] {
 		if (!n) return [];
-		if (n.deleted || n.trashedAt !== null || n.type !== 'rich') {
+		if (n.deleted || n.trashedAt !== null || n.type === 'plain') {
 			imagesSeen.delete(n.id);
 			return [];
 		}
 		const seen = imagesSeen.get(n.id);
 		if (seen?.at === n.editedAt) return seen.ids;
-		const ids = imagesOf(parseDoc(n.content)).filter((id) => IMAGE_ID.test(id));
+		const ids = noteImages(n).filter((id) => IMAGE_ID.test(id));
 		imagesSeen.set(n.id, { at: n.editedAt, ids });
 		return ids;
 	}

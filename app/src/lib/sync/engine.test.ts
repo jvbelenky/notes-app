@@ -797,6 +797,20 @@ describe('image sync', () => {
 		expect(await b.repo.unuploadedImages()).toEqual([]);
 	});
 
+	it('pull fetches images a board references', async () => {
+		const a = await device();
+		const b = await device();
+		const id = crypto.randomUUID();
+		const bytes = bytesOf(100);
+		await a.repo.putImage({ id, hash: `h${id}`, bytes: bytes.slice().buffer, uploaded: false });
+		const n = a.app.createNote();
+		const seed = [{ kind: 'image', src: `img:${id}`, x: 0, y: 0, w: 320, h: 240 }];
+		a.app.editContent(n.id, { type: 'whiteboard', content: JSON.stringify({ board: 1, seed }) });
+		await sync(a);
+		await sync(b);
+		expect(new Uint8Array((await b.repo.getImage(id))!.bytes)).toEqual(bytes);
+	});
+
 	it('an image not on the server yet is fetched on a later run', async () => {
 		const failing = flaky(server.connect(TOKEN));
 		const a = await device(failing.transport);

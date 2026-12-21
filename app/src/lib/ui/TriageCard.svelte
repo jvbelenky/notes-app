@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { shownColor } from '../model/tree';
-	import { textOf } from '../model/rich';
+	import { textOf } from '../model/text';
 
 	import type { Note } from '../model/types';
 	import { chip, openTagSpace, vibrate } from '../gestures/drops';

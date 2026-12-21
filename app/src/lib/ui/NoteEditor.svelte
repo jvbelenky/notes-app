@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { textOf } from '../model/rich';
+	import { textOf } from '../model/text';
 	import type { Note } from '../model/types';
 	import PlainEditor from './PlainEditor.svelte';
 	import RichEditor from './RichEditor.svelte';

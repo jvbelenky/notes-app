@@ -1,5 +1,5 @@
 import { isBlank, placeOf } from './lifecycle';
-import { textOf } from './rich';
+import { textOf } from './text';
 import { ancestors } from './tree';
 import type { Note, Tag } from './types';
 

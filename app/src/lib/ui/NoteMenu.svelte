@@ -12,7 +12,8 @@
 		snoozePresets
 	} from './noteActions';
 	import { placeOf } from '../model/lifecycle';
-	import { imagesOf, parseDoc, textOf, toMarkdown } from '../model/rich';
+	import { parseDoc, toMarkdown } from '../model/rich';
+	import { noteImages, textOf } from '../model/text';
 	import { CLEANUPS, type Cleanup } from '../model/cleanups';
 	import { getEditor } from './editorHandle';
 	import { openFind } from '../keys';
@@ -29,7 +30,7 @@
 	const editor = $derived(opened?.noteId === note.id ? opened : null);
 	const counted = $derived(editor?.selectionText() || textOf(note));
 	const place = $derived(placeOf(note));
-	const images = $derived(note.type === 'rich' ? imagesOf(parseDoc(note.content)) : []);
+	const images = $derived(noteImages(note));
 	const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 	const presets = snoozePresets(Date.now());
 	const tomorrow = new Date(presets[0].at - new Date().getTimezoneOffset() * 60_000)

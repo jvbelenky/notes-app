@@ -1,5 +1,3 @@
-import type { Note } from './types';
-
 export type Mark = { type: string; attrs?: Record<string, unknown> };
 export type PMNode = {
 	type: string;
@@ -222,23 +220,4 @@ export function headingsOf(d: PMNode): { level: number; text: string }[] {
 		if (n.type === 'heading') out.push({ level: levelOf(n), text: inline(n, ctx) });
 	});
 	return out;
-}
-
-const MEMO_MAX = 300;
-const memo = new Map<string, string>();
-
-/** A note's text as plain lines: what search, counts and previews read. */
-export function textOf(n: Pick<Note, 'type' | 'content'>): string {
-	if (n.type !== 'rich') return n.content;
-	const hit = memo.get(n.content);
-	if (hit !== undefined) return hit;
-	let text: string;
-	try {
-		text = toPlain(parseDoc(n.content));
-	} catch {
-		return n.content;
-	}
-	if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value!);
-	memo.set(n.content, text);
-	return text;
 }
