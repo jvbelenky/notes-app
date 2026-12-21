@@ -5,6 +5,7 @@ import {
 	goneText,
 	noteOnScreen,
 	presetAt,
+	shareFile,
 	shortDay,
 	snoozeAt,
 	snoozePresets
@@ -118,5 +119,67 @@ describe('copyImage', () => {
 		const app = fake() as { toast: { text: string } | null };
 		await copyImage(app as never, new Blob(['x']));
 		expect(app.toast).toEqual({ text: 'Could not copy' });
+	});
+});
+
+describe('shareFile', () => {
+	afterEach(() => vi.unstubAllGlobals());
+	const blob = new Blob(['x'], { type: 'image/png' });
+	it('false when files cannot be shared', async () => {
+		vi.stubGlobal('navigator', { share: async () => {}, canShare: () => false });
+		expect(await shareFile(blob, 'board.png')).toBe(false);
+		vi.stubGlobal('navigator', { share: async () => {} });
+		expect(await shareFile(blob, 'board.png')).toBe(false);
+	});
+	it('true once the share settles, and passes one named file', async () => {
+		const share = vi.fn(async () => {});
+		vi.stubGlobal('navigator', { share, canShare: () => true });
+		expect(await shareFile(blob, 'board.png')).toBe(true);
+		const d = (share.mock.calls[0] as unknown as [{ files: File[] }])[0];
+		expect(d.files.map((f) => [f.name, f.type])).toEqual([['board.png', 'image/png']]);
+	});
+	it('a dismissed sheet counts as shared', async () => {
+		vi.stubGlobal('navigator', {
+			canShare: () => true,
+			share: async () => {
+				throw new DOMException('x', 'AbortError');
+			}
+		});
+		expect(await shareFile(blob, 'board.png')).toBe(true);
+	});
+	it('any other rejection reaches the caller', async () => {
+		vi.stubGlobal('navigator', {
+			canShare: () => true,
+			share: async () => {
+				throw new DOMException('x', 'NotAllowedError');
+			}
+		});
+		await expect(shareFile(blob, 'board.png')).rejects.toThrow();
+	});
+});
+describe('copyImage from a promise', () => {
+	afterEach(() => vi.unstubAllGlobals());
+	it('hands the promise to the item, retrying with the blob if that is refused', async () => {
+		const blob = new Blob(['x'], { type: 'image/png' });
+		const seen: unknown[] = [];
+		vi.stubGlobal('navigator', {
+			clipboard: {
+				write: async (items: { data: Record<string, unknown> }[]) => {
+					seen.push(items[0].data['image/png']);
+					if (seen.length === 1) throw new TypeError('no promises');
+				}
+			}
+		});
+		vi.stubGlobal(
+			'ClipboardItem',
+			class {
+				constructor(public data: Record<string, unknown>) {}
+			}
+		);
+		const app = { toast: null } as { toast: { text: string } | null };
+		const p = Promise.resolve(blob);
+		await copyImage(app as never, p);
+		expect(seen).toEqual([p, blob]);
+		expect(app.toast).toEqual({ text: 'Copied' });
 	});
 });

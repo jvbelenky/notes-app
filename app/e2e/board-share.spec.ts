@@ -133,3 +133,47 @@ test.describe('board share', () => {
 		await expect(item(page, 'Find and replace')).toHaveCount(0);
 	});
 });
+
+test.describe('board share timing', () => {
+	test('share uses the picture rendered as the menu opened', async ({ page }, info) => {
+		test.skip(info.project.name !== 'desktop');
+		await page.addInitScript(() => {
+			const w = window as any;
+			w.shared = [];
+			navigator.canShare = () => true;
+			navigator.share = async (d?: ShareData) => {
+				w.shared.push({ name: d?.files?.[0]?.name, size: d?.files?.[0]?.size });
+			};
+		});
+		await seed(page, [note('w')]);
+		await openBoard(page, 'w');
+		await menu(page).click();
+		await item(page, 'Share').click();
+		await expect.poll(() => page.evaluate(() => (window as any).shared.length)).toBe(1);
+		expect(await page.evaluate(() => (window as any).shared[0])).toMatchObject({
+			name: 'board.png'
+		});
+	});
+
+	test('a failed share falls back to text and says so', async ({ page }, info) => {
+		test.skip(info.project.name !== 'desktop');
+		await page.addInitScript(() => {
+			const w = window as any;
+			w.shared = [];
+			navigator.canShare = () => true;
+			navigator.share = async (d?: ShareData) => {
+				w.shared.push({ files: d?.files?.length ?? 0, text: d?.text });
+				if (d?.files) throw new DOMException('expired', 'NotAllowedError');
+			};
+		});
+		await seed(page, [note('w')]);
+		await openBoard(page, 'w');
+		await menu(page).click();
+		await item(page, 'Share').click();
+		await expect(toast(page)).toHaveText('Could not share');
+		expect(await page.evaluate(() => (window as any).shared)).toEqual([
+			{ files: 1 },
+			{ files: 0, text: 'plan' }
+		]);
+	});
+});

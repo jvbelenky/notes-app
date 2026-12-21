@@ -42,6 +42,7 @@ export type BoardMount = {
 	editor: Editor;
 	setContent(content: string): void;
 	flush(): void;
+	/** The page as a PNG; null when empty, rejects when the render fails. */
 	exportPng(): Promise<Blob | null>;
 	/** Whether the last Escape went to tldraw (something was selected or being edited). */
 	escapes(): boolean;
@@ -312,19 +313,15 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 				},
 				flush: save,
 				exportPng: async () => {
-					try {
-						const ids = [...editor.getCurrentPageShapeIds()];
-						if (!ids.length) return null;
-						const { blob } = await editor.toImage(ids, {
-							format: 'png',
-							background: true,
-							padding: 32,
-							pixelRatio: 2
-						});
-						return blob;
-					} catch {
-						return null;
-					}
+					const ids = [...editor.getCurrentPageShapeIds()];
+					if (!ids.length) return null;
+					const { blob } = await editor.toImage(ids, {
+						format: 'png',
+						background: true,
+						padding: 32,
+						pixelRatio: 2
+					});
+					return blob;
 				},
 				escapes: () => escaped,
 				focus: () => editor.focus(),

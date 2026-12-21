@@ -59,16 +59,33 @@
 				? textOf(note)
 				: note.content;
 
+	// a board's picture starts rendering as the menu opens, so the tap that follows is not spent
+	// waiting; it is rendered again whenever the board changes, never reused once the menu closes
+	let render: Promise<Blob | null> | null = null;
+	$effect(() => {
+		void note.content;
+		const r = board?.exportPng?.() ?? null;
+		r?.catch(() => {});
+		render = r;
+	});
+
 	function copy() {
 		onclose();
-		if (board?.exportPng) {
-			void board.exportPng().then((blob) => {
-				if (blob) return copyImage(app, blob);
-				app.toast = { text: 'Empty board' };
-			});
-			return;
-		}
-		void copyText(app, exported());
+		const r = render;
+		if (!r) return void copyText(app, exported());
+		let empty = false;
+		void copyImage(
+			app,
+			r.then((b) => {
+				if (!b) {
+					empty = true;
+					throw new Error('empty');
+				}
+				return b;
+			})
+		).then(() => {
+			if (empty) app.toast = { text: 'Empty board' };
+		});
 	}
 
 	function copyImagesText() {
@@ -76,14 +93,29 @@
 		void readImages(app, images, (text) => copyText(app, text));
 	}
 
-	function share() {
+	function shareText() {
+		const text = exported();
+		if (!text.trim()) {
+			app.toast = { text: 'Empty board' };
+			return;
+		}
+		void navigator.share({ title: note.title || undefined, text }).catch(() => {});
+	}
+
+	async function share() {
 		onclose();
-		const text = () =>
-			void navigator.share({ title: note.title || undefined, text: exported() }).catch(() => {});
-		if (!board?.exportPng) return text();
-		void board.exportPng().then((blob) => {
-			if (!blob || !shareFile(blob, 'board.png')) text();
-		});
+		const r = render;
+		if (!r)
+			return void navigator
+				.share({ title: note.title || undefined, text: exported() })
+				.catch(() => {});
+		try {
+			const blob = await r;
+			if (!blob || !(await shareFile(blob, 'board.png'))) shareText();
+		} catch {
+			app.toast = { text: 'Could not share' };
+			shareText();
+		}
 	}
 
 	function cleanUp(c: Cleanup) {

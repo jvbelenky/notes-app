@@ -163,25 +163,38 @@ export async function copyText(app: AppState, text: string): Promise<void> {
 	}
 }
 
-/** Puts a PNG on the clipboard, saying how it went. */
-export async function copyImage(app: AppState, blob: Blob): Promise<void> {
+/**
+ * Puts a PNG on the clipboard, saying how it went. A promise goes in as the item's value (Safari
+ * needs the write made inside the tap); where that is refused, the blob is awaited and written.
+ */
+export async function copyImage(app: AppState, blob: Blob | Promise<Blob>): Promise<void> {
+	const write = (b: Blob | Promise<Blob>) =>
+		navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);
 	try {
-		await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+		try {
+			await write(blob);
+		} catch (e) {
+			if (!(blob instanceof Promise)) throw e;
+			await write(await blob);
+		}
 		app.toast = { text: 'Copied' };
 	} catch {
 		app.toast = { text: 'Could not copy' };
 	}
 }
 
-/** Starts sharing `blob` as a file; false when this device can't share files. */
-export function shareFile(blob: Blob, name: string): boolean {
-	try {
-		const file = new File([blob], name, { type: blob.type });
-		if (typeof navigator.share !== 'function' || !navigator.canShare?.({ files: [file] }))
-			return false;
-		void navigator.share({ files: [file] }).catch(() => {});
-		return true;
-	} catch {
+/**
+ * Shares `blob` as a file and resolves once the share settles: false when this device can't
+ * share files, true when shared or when the sheet was dismissed. Any other failure rejects.
+ */
+export async function shareFile(blob: Blob, name: string): Promise<boolean> {
+	const file = new File([blob], name, { type: blob.type });
+	if (typeof navigator.share !== 'function' || !navigator.canShare?.({ files: [file] }))
 		return false;
+	try {
+		await navigator.share({ files: [file] });
+	} catch (e) {
+		if (!(e instanceof DOMException && e.name === 'AbortError')) throw e;
 	}
+	return true;
 }
