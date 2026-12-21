@@ -81,6 +81,8 @@ const extensions: Extensions = [
 	NoteImage
 ];
 const schema = getSchema(extensions);
+/** The rich editor's schema, for tests that check what conversions write. */
+export const richSchema = schema;
 
 /** The stored doc as this schema reads it; throws when it holds something the editor would drop. */
 function docOf(json: string): JSONContent {

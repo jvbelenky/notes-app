@@ -192,6 +192,49 @@ describe('boards', () => {
 		expect(() => convertContent({ type: 'whiteboard', content: '{no' }, 'rich')).toThrow();
 	});
 
+	it('formatting rich text cannot hold is dropped and named', () => {
+		const h5: PMNode = {
+			type: 'heading',
+			attrs: { level: 5 },
+			content: [{ type: 'text', text: 'deep' }]
+		};
+		const content = seedContent([
+			{
+				kind: 'text',
+				doc: {
+					type: 'doc',
+					content: [
+						h5,
+						txt('marked', [{ type: 'highlight' }, { type: 'bold' }]),
+						txt('under', [{ type: 'underline' }])
+					]
+				},
+				x: 0,
+				y: 0,
+				w: 300
+			}
+		]);
+		const r = convertContent({ type: 'whiteboard', content }, 'rich');
+		expect(r.losses).toEqual(['formatting']);
+		const d = JSON.parse(r.content);
+		expect(d.content[0]).toEqual({ ...h5, attrs: { level: 3 } });
+		expect(d.content[1].content[0].marks).toEqual([{ type: 'bold' }]);
+		expect(d.content[2].content[0]).toEqual({ type: 'text', text: 'under' });
+		expect(toPlain(d)).toBe('### deep\nmarked\nunder');
+		const p = convertContent({ type: 'whiteboard', content }, 'plain');
+		expect(p.losses).toEqual(['formatting']);
+	});
+
+	it('rich text it can hold is kept without a loss', () => {
+		const content = seedContent([
+			card('b', 0, 0, [
+				{ type: 'bold' },
+				{ type: 'link', attrs: { href: 'https://x' } } as { type: string }
+			])
+		]);
+		expect(convertContent({ type: 'whiteboard', content }, 'rich').losses).toEqual([]);
+	});
+
 	it('plain text and an empty board', () => {
 		expect(
 			parseBoard(convertContent({ type: 'plain', content: '' }, 'whiteboard').content).items

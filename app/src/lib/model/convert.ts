@@ -22,12 +22,17 @@ export function convertContent(
 	if (n.type === 'whiteboard' && (to === 'plain' || to === 'rich')) {
 		const b = parseBoard(n.content);
 		if (b.form === 'bad') throw new Error('this board cannot be read');
-		const { doc, drawings, positions, dropped } = boardToDoc(b);
+		const { doc, drawings, positions, dropped, formatting } = boardToDoc(b);
 		const flat: Loss[] = [
 			...(drawings ? ['drawings' as const] : []),
 			...(positions ? ['positions' as const] : [])
 		];
-		const lost = (l: Loss[]) => (dropped && !l.includes('images') ? ['images' as const, ...l] : l);
+		const lost = (l: Loss[]) => {
+			const out: Loss[] = [...l];
+			if (formatting && !out.includes('formatting')) out.unshift('formatting');
+			if (dropped && !out.includes('images')) out.unshift('images');
+			return LOSS_ORDER.filter((x) => out.includes(x));
+		};
 		if (to === 'rich') return { content: JSON.stringify(doc), losses: lost(flat) };
 		const l = lost(losses(doc));
 		return {

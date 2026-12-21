@@ -359,18 +359,73 @@ export function richToSeed(
 	return out;
 }
 
+/** The marks the rich editor has (rich/editor.ts); board/schema.test.ts checks them. */
+export const RICH_MARKS: ReadonlySet<string> = new Set([
+	'bold',
+	'italic',
+	'strike',
+	'code',
+	'link'
+]);
+const RICH_LEVEL = 3;
+
+/**
+ * A card's blocks as the rich editor can hold them: marks it lacks are dropped, deeper headings
+ * become level 3, and blocks tldraw doesn't make become paragraphs of their text. `changed`
+ * hears when any of that happened.
+ */
+function forRich(blocks: PMNode[], changed: () => void): PMNode[] {
+	const inline = (c: PMNode): PMNode[] => {
+		if (c.type === 'hardBreak') return [{ type: 'hardBreak' }];
+		if (c.type !== 'text') {
+			changed();
+			const t = cardText({ type: 'doc', content: [{ type: 'paragraph', content: [c] }] }) ?? '';
+			return t ? [textNode(t)] : [];
+		}
+		if (typeof c.text !== 'string' || !c.text) return [];
+		const all = Array.isArray(c.marks) ? c.marks : [];
+		const kept = all.filter((m) => isRec(m) && RICH_MARKS.has(m.type));
+		if (kept.length !== all.length) changed();
+		return [textNode(c.text, kept)];
+	};
+	const block = (n: PMNode): PMNode[] => {
+		if (TEXTBLOCKS.has(n.type)) {
+			const content = kidsOf(n).flatMap(inline);
+			const { content: _, ...rest } = n;
+			let out: PMNode = content.length ? { ...rest, content } : rest;
+			if (n.type === 'heading' && num(n.attrs?.level, 1) > RICH_LEVEL) {
+				changed();
+				out = { ...out, attrs: { ...n.attrs, level: RICH_LEVEL } };
+			}
+			return [out];
+		}
+		if (TL_NODES.has(n.type) && !['doc', 'text', 'hardBreak'].includes(n.type)) {
+			const content = kidsOf(n).flatMap(block);
+			if (ITEMS.has(n.type) && content[0]?.type !== 'paragraph') content.unshift(para([]));
+			return [{ ...n, content }];
+		}
+		changed();
+		const t = cardText({ type: 'doc', content: [n] }) ?? '';
+		return t.split('\n').map((l) => para(l ? [textNode(l)] : []));
+	};
+	return blocks.flatMap(block);
+}
+
 /**
  * A board as a rich doc, in reading order, and what that flattens. `dropped` is true when an
- * image this build can't keep (not `img:`) or a damaged card was left out.
+ * image this build can't keep (not `img:`) or a damaged card was left out; `formatting` when
+ * a card held formatting the rich editor lacks (tldraw's highlight and underline).
  */
 export function boardToDoc(b: Board): {
 	doc: PMNode;
 	drawings: boolean;
 	positions: boolean;
 	dropped: boolean;
+	formatting: boolean;
 } {
 	const blocks: PMNode[] = [];
 	let dropped = false;
+	let formatting = false;
 	let held = 0;
 	for (const i of readingOrder(b.items)) {
 		if (i.kind === 'image') {
@@ -382,7 +437,7 @@ export function boardToDoc(b: Board): {
 			const t = cardText(i.doc);
 			if (t === null) dropped = true;
 			else if (t !== '') {
-				blocks.push(...kidsOf(i.doc));
+				blocks.push(...forRich(kidsOf(i.doc), () => (formatting = true)));
 				held++;
 			}
 		}
@@ -392,7 +447,8 @@ export function boardToDoc(b: Board): {
 		doc: { type: 'doc', content: blocks },
 		drawings: b.items.some((i) => i.kind === 'shape'),
 		positions: held >= 2,
-		dropped
+		dropped,
+		formatting
 	};
 }
 

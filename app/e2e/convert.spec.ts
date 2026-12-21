@@ -216,6 +216,33 @@ test.describe('boards', () => {
 		await expect(rich(page).locator('p')).toHaveText(['A', 'B']);
 	});
 
+	test('board formatting rich text lacks is named and the note stays editable', async ({
+		page
+	}) => {
+		await seed(page, [
+			board('b', [
+				{
+					...card('marked', 0, 0),
+					doc: {
+						type: 'doc',
+						content: [para('marked', [{ type: 'highlight' }, { type: 'underline' }])]
+					}
+				}
+			])
+		]);
+		await row(page, 'b').click();
+		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
+		await button(page, 'Rich text').click();
+		const banner = page.locator('[data-loss]');
+		await expect(banner).toHaveText(/Rich text drops formatting/);
+		await banner.getByRole('button', { name: 'Convert' }).click();
+		await expect(rich(page)).toHaveText('marked');
+		await rich(page).click();
+		await page.keyboard.press('End');
+		await page.keyboard.type(' more');
+		await expect(rich(page)).toHaveText('marked more');
+	});
+
 	test('board row shows the board icon', async ({ page }) => {
 		await seed(page, [board('b', [card('x', 0, 0)]), note('p', { order: 2 })]);
 		await expect(row(page, 'b').getByLabel('Board')).toBeVisible();
