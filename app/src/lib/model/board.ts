@@ -395,3 +395,62 @@ export function boardToDoc(b: Board): {
 		dropped
 	};
 }
+
+const LISTS = new Set(['bulletList', 'orderedList', 'taskList']);
+const docOf = (blocks: PMNode[]): PMNode => ({ type: 'doc', content: blocks });
+const hasText = (n: PMNode): boolean =>
+	cardText(docOf([n])) !== null && cardText(docOf([n])) !== '';
+
+/** A doc as separate docs, one per heading section, or with no headings one per line. */
+export function splitParts(doc: PMNode): PMNode[] {
+	const blocks = kidsOf(doc);
+	let parts: PMNode[];
+	if (blocks.some((b) => b.type === 'heading')) {
+		const sections: PMNode[][] = [];
+		for (const b of blocks) {
+			if (b.type === 'heading' || !sections.length) sections.push([b]);
+			else sections[sections.length - 1].push(b);
+		}
+		parts = sections.filter((s) => s.some(hasText)).map(docOf);
+	} else {
+		const out: PMNode[] = [];
+		const walk = (n: PMNode) => {
+			if (LISTS.has(n.type)) kidsOf(n).forEach(walk);
+			else if (ITEMS.has(n.type)) {
+				const own = kidsOf(n).filter((c) => !LISTS.has(c.type));
+				if (own.some(hasText)) out.push(docOf(own));
+				kidsOf(n)
+					.filter((c) => LISTS.has(c.type))
+					.forEach(walk);
+			} else if (hasText(n)) out.push(docOf([n]));
+		};
+		blocks.forEach(walk);
+		parts = out;
+	}
+	return parts.length < 2 ? [doc] : parts;
+}
+
+/** Positions for cards in `ceil(√n)` columns from `origin`, a column as wide as its widest card. */
+export function gridOf(
+	sizes: { w: number; h: number }[],
+	origin: { x: number; y: number },
+	gap = 24
+): { x: number; y: number }[] {
+	const cols = Math.ceil(Math.sqrt(sizes.length));
+	const colW: number[] = [];
+	const rowH: number[] = [];
+	sizes.forEach((s, i) => {
+		const c = i % cols;
+		const r = Math.floor(i / cols);
+		colW[c] = Math.max(colW[c] ?? 0, s.w);
+		rowH[r] = Math.max(rowH[r] ?? 0, s.h);
+	});
+	return sizes.map((_, i) => {
+		const c = i % cols;
+		const r = Math.floor(i / cols);
+		return {
+			x: origin.x + colW.slice(0, c).reduce((a, w) => a + w + gap, 0),
+			y: origin.y + rowH.slice(0, r).reduce((a, h) => a + h + gap, 0)
+		};
+	});
+}

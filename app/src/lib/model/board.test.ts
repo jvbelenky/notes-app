@@ -3,11 +3,13 @@ import {
 	boardImages,
 	boardText,
 	forBoardText,
+	gridOf,
 	isFreeDrop,
 	parseBoard,
 	readingOrder,
 	richToSeed,
 	seedContent,
+	splitParts,
 	TL_NODES
 } from './board';
 import { textOf, noteImages } from './text';
@@ -268,5 +270,66 @@ describe('isFreeDrop', () => {
 		expect(isFreeDrop(300, 900, 395)).toBe(false);
 		expect(isFreeDrop(300, 900, 900)).toBe(true);
 		expect(isFreeDrop(300, 900, 901)).toBe(false);
+	});
+});
+
+describe('splitParts', () => {
+	const p = (text: string): PMNode =>
+		text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' };
+	const h = (text: string): PMNode => ({
+		type: 'heading',
+		attrs: { level: 1 },
+		content: [{ type: 'text', text }]
+	});
+	const d = (...content: PMNode[]): PMNode => ({ type: 'doc', content });
+	const li = (text: string): PMNode => ({ type: 'listItem', content: [p(text)] });
+
+	it('splitParts by headings', () => {
+		const parts = splitParts(d(p('intro'), h('A'), p('a1'), h('B')));
+		expect(parts.map((x) => toPlain(x))).toEqual(['intro', '# A\na1', '# B']);
+		expect(parts[1].content?.[0].type).toBe('heading');
+	});
+
+	it('splitParts by lines', () => {
+		const parts = splitParts(
+			d(p('x'), p(''), p('y'), { type: 'bulletList', content: [li('z1'), li('z2')] })
+		);
+		expect(parts.map((x) => toPlain(x))).toEqual(['x', 'y', 'z1', 'z2']);
+	});
+
+	it('one line does not split', () => {
+		const one = d(p('only'));
+		expect(splitParts(one)).toEqual([one]);
+	});
+});
+
+describe('gridOf', () => {
+	it('lays five cards out in three columns', () => {
+		const sizes = Array.from({ length: 5 }, () => ({ w: 100, h: 50 }));
+		expect(gridOf(sizes, { x: 10, y: 10 })).toEqual([
+			{ x: 10, y: 10 },
+			{ x: 134, y: 10 },
+			{ x: 258, y: 10 },
+			{ x: 10, y: 84 },
+			{ x: 134, y: 84 }
+		]);
+	});
+
+	it('columns take the widest card and rows the tallest', () => {
+		const out = gridOf(
+			[
+				{ w: 100, h: 20 },
+				{ w: 50, h: 80 },
+				{ w: 200, h: 10 },
+				{ w: 10, h: 10 }
+			],
+			{ x: 0, y: 0 }
+		);
+		expect(out).toEqual([
+			{ x: 0, y: 0 },
+			{ x: 224, y: 0 },
+			{ x: 0, y: 104 },
+			{ x: 224, y: 104 }
+		]);
 	});
 });

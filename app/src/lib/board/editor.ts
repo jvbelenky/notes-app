@@ -19,6 +19,7 @@ import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite';
 import 'tldraw/tldraw.css';
 import { forBoardText, parseBoard } from '../model/board';
 import { IMG, imageId, REMOTE_SHAPES, safeAsset, safeStore } from './safe';
+import { Scissors } from './split';
 import { addImage, imageUrl } from '../images/store';
 
 export type { Editor };
@@ -69,7 +70,8 @@ const components: TLComponents = {
 	HelpMenu: null,
 	DebugMenu: null,
 	DebugPanel: null,
-	SharePanel: null
+	SharePanel: null,
+	InFrontOfTheCanvas: Scissors
 };
 
 /**
