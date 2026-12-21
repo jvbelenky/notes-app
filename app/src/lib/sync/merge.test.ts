@@ -92,6 +92,31 @@ describe('mergeNote', () => {
 		expect(m.fieldTimes.conflict).toBe(1001);
 	});
 
+	it('board content conflict keeps the other board as a copy', () => {
+		const board = (text: string) =>
+			JSON.stringify({
+				board: 1,
+				doc: { store: { 'shape:a': { id: 'shape:a', text } }, schema: {} }
+			});
+		const local = note({ type: 'whiteboard', title: 'L', content: board('mine'), editedAt: 15 });
+		const remote = note({ type: 'whiteboard', title: 'R', content: board('theirs'), editedAt: 20 });
+		const { note: m, loser } = mergeNote(local, remote, ctx({ localContentDirty: true }));
+		expect(m.type).toBe('whiteboard');
+		expect(m.content).toBe(remote.content);
+		expect(m.editedAt).toBe(20);
+		expect(loser).toEqual({
+			id: 'v1',
+			noteId: 'n1',
+			createdAt: 15,
+			kind: 'conflict',
+			type: 'whiteboard',
+			title: 'L',
+			content: local.content,
+			dismissed: false
+		});
+		expect(m.conflict).toBe('v1');
+	});
+
 	it("the conflict stamp is after both sides' stamps, whatever the clock", () => {
 		const local = note({ content: 'lc', editedAt: 15, fieldTimes: { conflict: 5000 } });
 		const remote = note({ content: 'rc', editedAt: 20, fieldTimes: { conflict: 7000 } });
