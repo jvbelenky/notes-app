@@ -7,6 +7,7 @@ import { open, openBytes, seal, sealBytes } from './crypto';
 import { noteImages } from '../model/text';
 import { imageArrived } from '../images/store';
 import { mergeNote, mergeTag, sameSynced } from './merge';
+import { getEditor } from '../ui/editorHandle';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'refused';
 
@@ -454,6 +455,8 @@ export function createEngine({
 			const opened = (
 				await Promise.all(fresh.map(async (row) => ({ row, value: await unseal(row) })))
 			).filter((o): o is { row: Row; value: Note | Tag | null } => o.value !== undefined);
+			// an open board's change still in its save wait is local typing too: in the note first
+			getEditor()?.flush?.();
 			const dirty = new Set(await repo.outbox());
 
 			// Merge against what is on screen now and hand it over with no await in between,
@@ -526,6 +529,8 @@ export function createEngine({
 			scanImages = true;
 			// an image goes up before the note that shows it, so a device that pulls it finds it
 			await uploadImages();
+			// what an open board has not written yet goes up with this push
+			getEditor()?.flush?.();
 			await push(m);
 			const touched = new Set<string>();
 			if (await pull(m, touched)) await push(m);

@@ -7,6 +7,7 @@ import { onImageArrived } from '../images/store';
 import { createEngine, type Engine } from './engine';
 import { fakeServer, type FakeServer } from './fakeServer';
 import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
+import { setEditor, type EditorHandle } from '../ui/editorHandle';
 
 const TOKEN = 'token';
 let key: CryptoKey;
@@ -238,6 +239,38 @@ describe('sync engine', () => {
 		await sync(b, a);
 		// both edits survive: the newer on the note, the other as a conflict version
 		for (const d of [a, b]) expect(noteOf(d, n.id)?.content).toBe('typing on B');
+		const vs = server.versionsOf(n.id);
+		expect(vs).toHaveLength(1);
+		expect((await open<{ content: string }>(key, 'version', vs[0].id, vs[0].blob)).content).toBe(
+			'from A'
+		);
+	});
+
+	it("an open board's change still in its save wait is kept, the remote as a conflict", async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'base' });
+		await sync(a, b);
+		t += 1000;
+		a.app.editContent(n.id, { content: 'from A' });
+		await sync(a);
+		t += 1000;
+		// B's board has a move it has not written yet
+		let unsaved = true;
+		const flush = () => {
+			if (unsaved) b.app.editContent(n.id, { content: 'moved on B' });
+			unsaved = false;
+		};
+		setEditor({ noteId: n.id, kind: 'board', flush } as unknown as EditorHandle);
+		try {
+			await b.engine.run();
+		} finally {
+			setEditor(null);
+		}
+		expect(noteOf(b, n.id)?.content).toBe('moved on B');
+		await sync(b, a);
+		expect(noteOf(a, n.id)?.content).toBe('moved on B');
 		const vs = server.versionsOf(n.id);
 		expect(vs).toHaveLength(1);
 		expect((await open<{ content: string }>(key, 'version', vs[0].id, vs[0].blob)).content).toBe(

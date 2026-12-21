@@ -6,6 +6,7 @@ import { bootApp } from '../db/boot';
 import { newNote } from '../model/edits';
 import { DAY, morningAfter } from '../model/lifecycle';
 import { presetAt } from '../ui/noteActions';
+import { setEditor, type EditorHandle } from '../ui/editorHandle';
 import { mergeNote } from '../sync/merge';
 import type { Note } from '../model/types';
 
@@ -843,6 +844,23 @@ describe('conversion', () => {
 		app.editContent(n.id, { title: 'renamed' });
 		expect(app.undoConversion(n.id)).toBe(false);
 		expect(app.notes[0].type).toBe('rich');
+	});
+
+	it("undo first takes in the open board's unsaved change", async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'a' });
+		app.convert(n.id, 'whiteboard');
+		const moved = JSON.stringify({ board: 1, seed: [] });
+		const flush = () => app.editContent(n.id, { content: moved });
+		setEditor({ noteId: n.id, kind: 'board', flush } as unknown as EditorHandle);
+		try {
+			app.toast!.undo!();
+		} finally {
+			setEditor(null);
+		}
+		expect(app.notes[0]).toMatchObject({ type: 'whiteboard', content: moved });
+		expect(app.toast).toBe(null);
 	});
 
 	it('undoConversion restores once, and closes its toast', async () => {

@@ -4,6 +4,7 @@ import { contentEdit, newNote, orderBetween } from '../model/edits';
 import { convertContent } from '../model/convert';
 import * as life from '../model/lifecycle';
 import { presetAt, snoozePresets, type SnoozeKey } from '../ui/noteActions';
+import { getEditor } from '../ui/editorHandle';
 import * as tagRules from '../model/tags';
 import * as tree from '../model/tree';
 import { META_FIELDS as MERGED_FIELDS, sameSynced } from '../sync/merge';
@@ -412,6 +413,9 @@ export class AppState {
 
 	/** Undoes `id`'s last conversion; false when the note no longer holds what it made. */
 	undoConversion(id: string): boolean {
+		// an open board's change still in its save wait counts as typing over
+		const ed = getEditor();
+		if (ed?.noteId === id) ed.flush?.();
 		const c = this.conversions.get(id);
 		const n = this.note(id);
 		// typed over since: undoing would lose that typing
