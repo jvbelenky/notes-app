@@ -1,3 +1,4 @@
+import { boardToDoc, parseBoard, richToSeed, seedContent } from './board';
 import { fromPlain, losses, parseDoc, toPlain, type Loss } from './rich';
 import type { Note, NoteType } from './types';
 
@@ -13,16 +14,35 @@ export function convertContent(
 		const doc = parseDoc(n.content);
 		return { content: toPlain(doc), losses: losses(doc) };
 	}
+	if (to === 'whiteboard' && (n.type === 'plain' || n.type === 'rich')) {
+		const doc = n.type === 'plain' ? fromPlain(n.content) : parseDoc(n.content);
+		return { content: seedContent(richToSeed(doc)), losses: [] };
+	}
+	if (n.type === 'whiteboard' && (to === 'plain' || to === 'rich')) {
+		const b = parseBoard(n.content);
+		if (b.form === 'bad') throw new Error('this board cannot be read');
+		const { doc, drawings, positions } = boardToDoc(b);
+		const flat: Loss[] = [
+			...(drawings ? ['drawings' as const] : []),
+			...(positions ? ['positions' as const] : [])
+		];
+		if (to === 'rich') return { content: JSON.stringify(doc), losses: flat };
+		const l = losses(doc);
+		return {
+			content: toPlain(doc),
+			losses: [...l, ...flat]
+		};
+	}
 	throw new Error(`no conversion from ${n.type} to ${to}`);
 }
 
-export function lossText(l: Loss[]): string {
-	const what = l.includes('images')
-		? l.includes('formatting')
-			? 'images and formatting'
-			: 'images'
-		: 'formatting';
-	return `Plain text drops ${what}`;
+const LOSS_ORDER: Loss[] = ['images', 'formatting', 'drawings', 'positions'];
+
+export function lossText(to: NoteType, l: Loss[]): string {
+	const what = LOSS_ORDER.filter((x) => l.includes(x));
+	const list =
+		what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}` : what[0];
+	return `${to === 'rich' ? 'Rich' : 'Plain'} text drops ${list}`;
 }
 
 /** The caret's line when the space just typed makes it a `#`–`###` heading line; else null. */

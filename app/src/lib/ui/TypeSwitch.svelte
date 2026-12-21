@@ -6,7 +6,8 @@
 
 	const TYPES = [
 		{ type: 'plain', label: 'Plain text', icon: ICON.plain },
-		{ type: 'rich', label: 'Rich text', icon: ICON.rich }
+		{ type: 'rich', label: 'Rich text', icon: ICON.rich },
+		{ type: 'whiteboard', label: 'Board', icon: ICON.board }
 	] as const;
 
 	let group: HTMLElement;

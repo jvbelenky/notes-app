@@ -153,4 +153,79 @@ test.describe('type switch', () => {
 		await expect(button(page, 'Rich text')).toHaveAttribute('aria-pressed', 'true');
 		await expect(button(page, 'Rich text')).toBeFocused();
 	});
+
+	test('arrow keys reach the board', async ({ page }) => {
+		await seed(page, [note('n', { content: 'some text' })]);
+		await row(page, 'n').click();
+		await button(page, 'Rich text').click();
+		await button(page, 'Rich text').focus();
+		await page.keyboard.press('ArrowRight');
+		await expect(button(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
+		await expect(button(page, 'Board')).toBeFocused();
+		await expect(page.locator('[data-board]')).toBeVisible();
+	});
+});
+
+const card = (text: string, x: number, y: number) => ({
+	kind: 'text',
+	doc: { type: 'doc', content: [para(text)] },
+	x,
+	y,
+	w: 300
+});
+const board = (id: string, cards: unknown[]) =>
+	note(id, { type: 'whiteboard', content: JSON.stringify({ board: 1, seed: cards }) });
+
+test.describe('boards', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
+
+	test('switch plain to board', async ({ page }) => {
+		await seed(page, [note('n', { content: 'hello board' })]);
+		await row(page, 'n').click();
+		await button(page, 'Board').click();
+		await expect(page.locator('[data-loss]')).toHaveCount(0);
+		await expect(button(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('[data-board] .tl-container')).toBeVisible();
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					(window as any).__board
+						?.getCurrentPageShapes()
+						.map((s: any) => JSON.stringify(s.props.richText))
+						.join()
+				)
+			)
+			.toContain('hello board');
+		await toast(page).getByRole('button', { name: 'Undo' }).click();
+		await expect(plain(page)).toHaveValue('hello board');
+	});
+
+	test('board to rich with losses asks', async ({ page }) => {
+		await seed(page, [board('b', [card('B', 320, 0), card('A', 0, 0)])]);
+		await row(page, 'b').click();
+		await expect(page.locator('[data-board]')).toBeVisible();
+		await button(page, 'Rich text').click();
+		const banner = page.locator('[data-loss]');
+		await expect(banner).toHaveText(/Rich text drops positions/);
+		await banner.getByRole('button', { name: 'Cancel' }).click();
+		await expect(banner).toHaveCount(0);
+		await expect(page.locator('[data-board]')).toBeVisible();
+
+		await button(page, 'Rich text').click();
+		await banner.getByRole('button', { name: 'Convert' }).click();
+		await expect(rich(page).locator('p')).toHaveText(['A', 'B']);
+	});
+
+	test('board row shows the board icon', async ({ page }) => {
+		await seed(page, [board('b', [card('x', 0, 0)]), note('p', { order: 2 })]);
+		await expect(row(page, 'b').getByLabel('Board')).toBeVisible();
+		await expect(row(page, 'p').locator('[aria-label="Board"]')).toHaveCount(0);
+		await expect(row(page, 'p').locator('[aria-label="Rich text"]')).toHaveCount(0);
+	});
+
+	test('an unreadable board has no switch', async ({ page }) => {
+		await seed(page, [note('x', { type: 'whiteboard', content: '{broken' })]);
+		await row(page, 'x').click();
+		await expect(page.locator('[data-type-switch]')).toHaveCount(0);
+	});
 });

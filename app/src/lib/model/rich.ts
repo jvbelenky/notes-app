@@ -6,7 +6,7 @@ export type PMNode = {
 	text?: string;
 	marks?: Mark[];
 };
-export type Loss = 'images' | 'formatting';
+export type Loss = 'images' | 'formatting' | 'drawings' | 'positions';
 
 const LISTS = new Set(['bulletList', 'orderedList', 'taskList']);
 const FORMATTING = new Set(['bold', 'italic', 'strike', 'code']);

@@ -5,6 +5,7 @@ import {
 	forBoardText,
 	parseBoard,
 	readingOrder,
+	richToSeed,
 	seedContent,
 	TL_NODES
 } from './board';
@@ -229,5 +230,23 @@ describe('boardText', () => {
 			']}';
 		const c = `{"board":1,"doc":{"schema":{},"store":{"shape:t":{"id":"shape:t","typeName":"shape","type":"text","x":0,"y":0,"parentId":"page:p","props":{"richText":${rich}}},"shape:u":${JSON.stringify(shape('u', 'text', 0, 99, { richText: rt('fine') }))}}}}`;
 		expect(boardText(c)).toContain('fine');
+	});
+});
+
+describe('richToSeed', () => {
+	const imgN = (id: string) => ({ type: 'image', attrs: { src: `img:${id}` } });
+	const d = { type: 'doc', content: [imgN('a'), imgN('b'), imgN('c')] };
+
+	it('an empty doc gives nothing', () => {
+		expect(richToSeed({ type: 'doc', content: [{ type: 'paragraph' }] })).toEqual([]);
+	});
+
+	it('the placed image goes at its height and the rest stack without it', () => {
+		const items = richToSeed(d, { src: 'img:b', y: 700 });
+		expect(items.map((i) => (i.kind === 'image' ? [i.src, i.x, i.y] : null))).toEqual([
+			['img:a', 520, 0],
+			['img:c', 520, 264],
+			['img:b', 520, 700]
+		]);
 	});
 });

@@ -1,4 +1,4 @@
-import { toPlain, type PMNode } from './rich';
+import { imageNode, imagesOf, toPlain, type PMNode } from './rich';
 
 export type SeedItem =
 	| { kind: 'text'; doc: PMNode; x: number; y: number; w: number }
@@ -312,4 +312,53 @@ export function forBoardText(doc: PMNode): PMNode {
 	}
 	if (!content.length) content.push(para([]));
 	return { type: 'doc', content };
+}
+
+const COL_X = 520;
+const IMG_W = 320;
+const IMG_H = 240;
+
+/**
+ * A rich doc as a board's seed: all its text in one card at (0, 0), its images in a column at
+ * x 520, 24 apart. `placed` puts that image at (520, y) and stacks the others without it.
+ */
+export function richToSeed(doc: PMNode, placed?: { src: string; y: number }): SeedItem[] {
+	const out: SeedItem[] = [];
+	const text = forBoardText(doc);
+	if (toPlain(text) !== '') out.push({ kind: 'text', doc: text, x: 0, y: 0, w: 480 });
+	let y = 0;
+	let found = false;
+	for (const id of imagesOf(doc)) {
+		const src = `img:${id}`;
+		if (placed && src === placed.src) {
+			found = true;
+			continue;
+		}
+		out.push({ kind: 'image', src, x: COL_X, y, w: IMG_W, h: IMG_H });
+		y += IMG_H + ROW_PX;
+	}
+	if (placed && found)
+		out.push({ kind: 'image', src: placed.src, x: COL_X, y: placed.y, w: IMG_W, h: IMG_H });
+	return out;
+}
+
+/** A board as a rich doc, in reading order, and what that flattens. */
+export function boardToDoc(b: Board): { doc: PMNode; drawings: boolean; positions: boolean } {
+	const blocks: PMNode[] = [];
+	const shown = b.items.filter((i) => i.kind !== 'image' || i.src?.startsWith('img:'));
+	for (const i of readingOrder(shown)) {
+		if (i.kind === 'image') {
+			blocks.push(imageNode(i.src!.slice('img:'.length)));
+			continue;
+		}
+		const content = i.doc && cardText(i.doc) !== null ? kidsOf(i.doc) : [];
+		if (i.doc && cardText(i.doc) === '') continue;
+		blocks.push(...content);
+	}
+	if (!blocks.length) blocks.push({ type: 'paragraph' });
+	return {
+		doc: { type: 'doc', content: blocks },
+		drawings: shown.some((i) => i.kind === 'shape'),
+		positions: shown.filter((i) => i.kind !== 'shape').length >= 2
+	};
 }

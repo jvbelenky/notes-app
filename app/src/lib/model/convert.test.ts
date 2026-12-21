@@ -1,5 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import { convertContent, lossText, promotesAt } from './convert';
+import { parseBoard, seedContent, type SeedItem } from './board';
+import { fromPlain, toPlain, type PMNode } from './rich';
+
+const txt = (text: string, marks?: { type: string }[]): PMNode => ({
+	type: 'paragraph',
+	content: [{ type: 'text', text, ...(marks ? { marks } : {}) }]
+});
+const card = (text: string, x: number, y: number, marks?: { type: string }[]): SeedItem => ({
+	kind: 'text',
+	doc: { type: 'doc', content: [txt(text, marks)] },
+	x,
+	y,
+	w: 300
+});
+const img = (id: string, x: number, y: number): SeedItem => ({
+	kind: 'image',
+	src: `img:${id}`,
+	x,
+	y,
+	w: 320,
+	h: 240
+});
+const imgNode = (id: string): PMNode => ({ type: 'image', attrs: { src: `img:${id}` } });
+const doc = (...content: PMNode[]) => JSON.stringify({ type: 'doc', content });
+const arrow = (x: number, y: number) =>
+	JSON.stringify({
+		board: 1,
+		doc: {
+			store: {
+				'shape:a': { typeName: 'shape', id: 'shape:a', type: 'arrow', x, y, props: {} }
+			}
+		}
+	});
 
 describe('convertContent', () => {
 	it('plain to rich and back', () => {
@@ -39,10 +72,111 @@ describe('convertContent', () => {
 	});
 });
 
+describe('boards', () => {
+	it('plain to board is one text card', () => {
+		const r = convertContent({ type: 'plain', content: 'a\n# B' }, 'whiteboard');
+		expect(r.losses).toEqual([]);
+		const b = parseBoard(r.content);
+		expect(b.form).toBe('seed');
+		expect(b.items).toHaveLength(1);
+		expect(b.items[0]).toMatchObject({ kind: 'text', x: 0, y: 0, w: 480 });
+		expect(toPlain(b.items[0].doc!)).toBe('a\n# B');
+	});
+
+	it('rich to board puts images in a column', () => {
+		const content = doc(txt('hi'), imgNode('p'), imgNode('q'));
+		const b = parseBoard(convertContent({ type: 'rich', content }, 'whiteboard').content);
+		const images = b.items.filter((i) => i.kind === 'image');
+		expect(images.map((i) => [i.src, i.x, i.y, i.w])).toEqual([
+			['img:p', 520, 0, 320],
+			['img:q', 520, 264, 320]
+		]);
+	});
+
+	it('board to rich in reading order', () => {
+		const content = seedContent([card('B', 300, 0), card('A', 0, 0), img('x', 0, 400)]);
+		const r = convertContent({ type: 'whiteboard', content }, 'rich');
+		expect(r.losses).toEqual(['positions']);
+		const d = JSON.parse(r.content);
+		expect(d.content.map((n: PMNode) => n.type)).toEqual(['paragraph', 'paragraph', 'image']);
+		expect(toPlain(d)).toBe('A\nB');
+		expect(d.content[2].attrs.src).toBe('img:x');
+	});
+
+	it('board to plain names everything', () => {
+		const withArrow = JSON.parse(arrow(0, 600));
+		const both = {
+			board: 1,
+			doc: {
+				store: {
+					...withArrow.doc.store,
+					'shape:t': {
+						typeName: 'shape',
+						id: 'shape:t',
+						type: 'text',
+						x: 0,
+						y: 0,
+						props: {
+							w: 100,
+							richText: { type: 'doc', content: [txt('b', [{ type: 'bold' }])] }
+						}
+					},
+					'shape:i': {
+						typeName: 'shape',
+						id: 'shape:i',
+						type: 'image',
+						x: 0,
+						y: 300,
+						props: { w: 100, h: 100, assetId: 'asset:i' }
+					},
+					'asset:i': { props: { src: 'asset:img:x' } }
+				}
+			}
+		};
+		const r = convertContent({ type: 'whiteboard', content: JSON.stringify(both) }, 'plain');
+		expect(r.losses).toEqual(['images', 'formatting', 'drawings', 'positions']);
+		expect(r.content).toBe('b');
+	});
+
+	it('one card converts without losses', () => {
+		const content = seedContent([card('only', 0, 0)]);
+		expect(convertContent({ type: 'whiteboard', content }, 'rich').losses).toEqual([]);
+		expect(convertContent({ type: 'whiteboard', content }, 'plain')).toEqual({
+			content: 'only',
+			losses: []
+		});
+	});
+
+	it('a drawing alone is a drawings loss', () => {
+		expect(convertContent({ type: 'whiteboard', content: arrow(0, 0) }, 'rich').losses).toEqual([
+			'drawings'
+		]);
+	});
+
+	it('an unreadable board does not convert', () => {
+		expect(() => convertContent({ type: 'whiteboard', content: '{no' }, 'rich')).toThrow();
+	});
+
+	it('plain text and an empty board', () => {
+		expect(
+			parseBoard(convertContent({ type: 'plain', content: '' }, 'whiteboard').content).items
+		).toEqual([]);
+		expect(fromPlain('').type).toBe('doc');
+	});
+});
+
 it('lossText', () => {
-	expect(lossText(['images'])).toBe('Plain text drops images');
-	expect(lossText(['formatting'])).toBe('Plain text drops formatting');
-	expect(lossText(['images', 'formatting'])).toBe('Plain text drops images and formatting');
+	expect(lossText('plain', ['images'])).toBe('Plain text drops images');
+	expect(lossText('plain', ['formatting'])).toBe('Plain text drops formatting');
+	expect(lossText('plain', ['images', 'formatting'])).toBe(
+		'Plain text drops images and formatting'
+	);
+	expect(lossText('rich', ['drawings', 'positions'])).toBe(
+		'Rich text drops drawings and positions'
+	);
+	expect(lossText('plain', ['images', 'formatting', 'drawings', 'positions'])).toBe(
+		'Plain text drops images, formatting, drawings and positions'
+	);
 });
 
 describe('promotesAt', () => {

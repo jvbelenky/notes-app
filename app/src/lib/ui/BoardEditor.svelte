@@ -133,6 +133,8 @@
 <style>
 	.board {
 		position: relative;
+		/* tldraw's high z-indexes stay inside, under the toast */
+		isolation: isolate;
 		flex: 1;
 		min-width: 0;
 		min-height: 0;

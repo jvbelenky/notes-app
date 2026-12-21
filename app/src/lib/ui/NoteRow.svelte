@@ -150,7 +150,9 @@
 		<div class="s" class:named={!!name}>
 			<span class="t">{name || snippet(note) || 'Empty note'}</span>
 			{#if back}<span class="back cb">{@html ICON.clock}back {back}</span>{/if}
-			{#if kind}<span class="kind-i" title={kind.label}>{@html kind.icon}</span>{/if}
+			{#if kind}<span class="kind-i" role="img" aria-label={kind.label} title={kind.label}
+					>{@html kind.icon}</span
+				>{/if}
 		</div>
 	{/if}
 	<div class="m">

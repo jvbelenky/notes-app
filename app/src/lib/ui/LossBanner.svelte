@@ -1,17 +1,19 @@
 <script lang="ts">
 	import { lossText } from '../model/convert';
 	import type { Loss } from '../model/rich';
+	import type { NoteType } from '../model/types';
 
 	let {
+		to,
 		losses,
 		onconvert,
 		oncancel
-	}: { losses: Loss[]; onconvert: () => void; oncancel: () => void } = $props();
+	}: { to: NoteType; losses: Loss[]; onconvert: () => void; oncancel: () => void } = $props();
 </script>
 
 {#if losses.length}
 	<div class="banner" data-loss>
-		<span>{lossText(losses)}</span>
+		<span>{lossText(to, losses)}</span>
 		<span class="spacer"></span>
 		<button onclick={onconvert}>Convert</button>
 		<button onclick={oncancel}>Cancel</button>

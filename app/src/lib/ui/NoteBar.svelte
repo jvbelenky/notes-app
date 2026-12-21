@@ -6,6 +6,7 @@
 	import TypeSwitch from './TypeSwitch.svelte';
 	import LossBanner from './LossBanner.svelte';
 	import { convertContent } from '../model/convert';
+	import { parseBoard } from '../model/board';
 	import type { Loss } from '../model/rich';
 
 	import type { Note, NoteType } from '../model/types';
@@ -57,7 +58,7 @@
 		{@html ICON.outline}
 	</button>
 	<span class="grow"></span>
-	{#if note.type === 'plain' || note.type === 'rich'}
+	{#if note.type !== 'whiteboard' || parseBoard(note.content).form !== 'bad'}
 		<TypeSwitch type={note.type} onpick={pick} />
 	{/if}
 	<button
@@ -90,6 +91,7 @@
 </div>
 {#if pending}
 	<LossBanner
+		to={pending.to}
 		losses={pending.losses}
 		onconvert={() => {
 			app.convert(note.id, pending.to);
