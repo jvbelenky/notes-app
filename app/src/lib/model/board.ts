@@ -19,6 +19,13 @@ export type BoardItem = {
 export type Board = { form: 'seed' | 'doc' | 'bad'; items: BoardItem[] };
 
 export const ROW_PX = 24;
+/** How far right of a block's content an image must be dropped to leave the text for a board. */
+export const FREE_PX = 96;
+
+/** Whether a drop at `x` is beside a block (past its content by FREE_PX) and still in the column. */
+export function isFreeDrop(contentRight: number, columnRight: number, x: number): boolean {
+	return x >= contentRight + FREE_PX && x <= columnRight;
+}
 const LINE_PX = 26;
 const NOTE_PX = 200;
 

@@ -3,12 +3,16 @@
 	import type { Editor } from '@tiptap/core';
 	import { app } from '../state/app.svelte';
 	import { textOf } from '../model/text';
+	import { richToSeed, seedContent } from '../model/board';
+	import { imagesOf, parseDoc } from '../model/rich';
+	import { naturalSizes } from '../images/size';
 	import type { Note } from '../model/types';
 	import type { RichEditor } from '../rich/editor';
 	import {
 		getEditor,
 		setEditor,
 		setPendingCaret,
+		setPendingFocus,
 		takePendingCaret,
 		type EditorHandle
 	} from './editorHandle';
@@ -58,6 +62,19 @@
 		return pos;
 	}
 
+	/** An image was dragged free beside the text: the note becomes a board with it at that height. */
+	async function promote(id: string, src: string, y: number) {
+		const before = note.content;
+		const doc = parseDoc(before);
+		const sizes = await naturalSizes(imagesOf(doc));
+		// typed in, or left, while the sizes were read: the note stays as it is
+		if (note.id !== id || note.content !== before || note.type !== 'rich') return;
+		const content = seedContent(richToSeed(doc, { src, y }, sizes));
+		// Ctrl+Z right after goes to the board, which hands it to the conversion's Undo
+		setPendingFocus(id);
+		app.convert(id, 'whiteboard', { content });
+	}
+
 	onMount(() => {
 		let gone = false;
 		const id = note.id;
@@ -99,6 +116,7 @@
 							if (counted && rich) counted(m.findCount(rich.editor.state));
 						});
 					},
+					onFreeDrag: (src, y) => void promote(id, src, y),
 					onNotSaved: () => (app.toast = { text: 'Not saved' }),
 					onCopied: (ok) => (app.toast = { text: ok ? 'Copied' : 'Could not copy' }),
 					onLink: (url, at) => {

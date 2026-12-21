@@ -15,7 +15,7 @@
 	import type { Note } from '../model/types';
 	import { licenseState } from '../board/license';
 	import type { BoardMount } from '../board/editor';
-	import { getEditor, setEditor, type EditorHandle } from './editorHandle';
+	import { getEditor, setEditor, takePendingFocus, type EditorHandle } from './editorHandle';
 
 	let { note, compact = false, lead }: { note: Note; compact?: boolean; lead?: Snippet } = $props();
 
@@ -44,6 +44,7 @@
 		// a mount still under way when the note is left is called off
 		const leaving = new AbortController();
 		const id = note.id;
+		const focusIt = takePendingFocus(id);
 		const lic = licenseState(KEY, window.location);
 		if (lic === 'missing') warnMissing();
 		if (parseBoard(note.content).form !== 'bad' && lic !== 'missing') {
@@ -93,6 +94,7 @@
 					escapes: () => b.escapes()
 				};
 				setEditor(handle);
+				if (focusIt) b.focus();
 				if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__board = b.editor;
 			});
 		}

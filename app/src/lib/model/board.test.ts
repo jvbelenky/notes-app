@@ -3,6 +3,7 @@ import {
 	boardImages,
 	boardText,
 	forBoardText,
+	isFreeDrop,
 	parseBoard,
 	readingOrder,
 	richToSeed,
@@ -258,5 +259,14 @@ describe('richToSeed', () => {
 			['img:b', 104, 320, 240],
 			['img:c', 368, 320, 240]
 		]);
+	});
+});
+
+describe('isFreeDrop', () => {
+	it('is beside the block, 96 px past its content and inside the column', () => {
+		expect(isFreeDrop(300, 900, 396)).toBe(true);
+		expect(isFreeDrop(300, 900, 395)).toBe(false);
+		expect(isFreeDrop(300, 900, 900)).toBe(true);
+		expect(isFreeDrop(300, 900, 901)).toBe(false);
 	});
 });

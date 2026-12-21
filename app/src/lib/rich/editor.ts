@@ -3,10 +3,11 @@
 import { Editor, Extension, getSchema, type Extensions, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
-import { Fragment, type Mark, type Node as PMDoc } from '@tiptap/pm/model';
+import { Fragment, type Mark, type Node as PMDoc, type Slice } from '@tiptap/pm/model';
 import { Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView, NodeViewConstructor } from '@tiptap/pm/view';
 import { docJson, imageNode, type PMNode } from '../model/rich';
+import { isFreeDrop } from '../model/board';
 import type { Cleanup } from '../model/cleanups';
 import { imageFiles, storeImages } from '../images/store';
 import { openUrl } from '../links';
@@ -445,6 +446,39 @@ export function transform(editor: Editor, c: Pick<Cleanup, 'id' | 'fn'>): void {
 	}
 }
 
+/**
+ * A moved slice that is one image, dropped beside a top-level block (see `isFreeDrop`): tells
+ * `onFree` where, and leaves the doc as it is.
+ */
+function freeDrag(
+	view: EditorView,
+	event: DragEvent,
+	slice: Slice,
+	onFree: (src: string, y: number) => void
+): boolean {
+	const img = slice.content.childCount === 1 ? slice.content.firstChild : null;
+	const src = img?.type.name === 'image' ? img.attrs.src : null;
+	if (typeof src !== 'string' || slice.openStart || slice.openEnd) return false;
+	const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+	if (!at) return false;
+	const $pos = view.state.doc.resolve(at.pos);
+	// the block under the pointer, or (pointer in the margin) the one the position is in
+	const index = $pos.depth ? $pos.index(0) : Math.min($pos.index(0), view.state.doc.childCount - 1);
+	let start = 0;
+	for (let i = 0; i < index; i++) start += view.state.doc.child(i).nodeSize;
+	const dom = view.nodeDOM(start);
+	if (!(dom instanceof HTMLElement)) return false;
+	const range = document.createRange();
+	range.selectNodeContents(dom);
+	let right = -Infinity;
+	for (const r of range.getClientRects()) right = Math.max(right, r.right);
+	if (right === -Infinity) return false;
+	const column = view.dom.getBoundingClientRect();
+	if (!isFreeDrop(right, column.right, event.clientX)) return false;
+	onFree(src, event.clientY - column.top);
+	return true;
+}
+
 export function createRichEditor(
 	el: HTMLElement,
 	opts: {
@@ -460,6 +494,8 @@ export function createRichEditor(
 		onCopied?: (ok: boolean) => void;
 		/** A link was clicked without Ctrl (Ctrl+click opens it). */
 		onLink?: (url: string, at: DOMRect) => void;
+		/** An image was dragged free, beside a block: its `img:` src and its height in the note. */
+		onFreeDrag?: (src: string, y: number) => void;
 		/** Something was picked from an image's Text button. */
 		onImageText?: (imageId: string, action: ImageTextAction) => void;
 	}
@@ -507,7 +543,8 @@ export function createRichEditor(
 				void insertImages(editor, files).then((saved) => saved || opts.onNotSaved?.());
 				return true;
 			},
-			handleDrop: (view, event, _slice, moved) => {
+			handleDrop: (view, event, slice, moved) => {
+				if (moved && opts.onFreeDrag && freeDrag(view, event, slice, opts.onFreeDrag)) return true;
 				const files = moved ? [] : imageFiles(event.dataTransfer);
 				if (!files.length) return false;
 				// they go where they were dropped

@@ -57,3 +57,14 @@ export function takePendingCaret(noteId: string): number | null {
 	carets.delete(noteId);
 	return b ?? null;
 }
+
+const focused = new Set<string>();
+
+/** This note's board takes the keyboard when it next mounts (the person was just typing in it). */
+export function setPendingFocus(noteId: string): void {
+	focused.add(noteId);
+}
+
+export function takePendingFocus(noteId: string): boolean {
+	return focused.delete(noteId);
+}

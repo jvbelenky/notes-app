@@ -240,6 +240,9 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 				duplicate: { ...actions.duplicate, kbd: undefined },
 				undo: {
 					...undo,
+					// with nothing to undo on the board tldraw would not run the action at all, and
+					// Ctrl+Z could never reach the conversion's Undo
+					isEnabled: () => true,
 					onSelect: (source) => {
 						if (!editor.getCanUndo() && opts.undoPast()) return;
 						return undo.onSelect(source);
