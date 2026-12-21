@@ -249,4 +249,14 @@ describe('richToSeed', () => {
 			['img:b', 520, 700]
 		]);
 	});
+
+	it('a size lookup gives images their natural aspect at 320 wide', () => {
+		const sizes = (id: string) => (id === 'a' ? { w: 640, h: 160 } : undefined);
+		const items = richToSeed(d, undefined, sizes);
+		expect(items.map((i) => (i.kind === 'image' ? [i.src, i.y, i.w, i.h] : null))).toEqual([
+			['img:a', 0, 320, 80],
+			['img:b', 104, 320, 240],
+			['img:c', 368, 320, 240]
+		]);
+	});
 });

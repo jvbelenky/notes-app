@@ -138,6 +138,41 @@ describe('boards', () => {
 		expect(r.content).toBe('b');
 	});
 
+	it('conversion passes image sizes on', () => {
+		const content = doc(imgNode('p'));
+		const r = convertContent({ type: 'rich', content }, 'whiteboard', {
+			sizes: () => ({ w: 100, h: 50 })
+		});
+		expect(parseBoard(r.content).items[0]).toMatchObject({ w: 320, h: 160 });
+	});
+
+	it('dropped images and damaged cards are named', () => {
+		const foreign = JSON.stringify({
+			board: 1,
+			doc: {
+				store: {
+					'shape:i': {
+						typeName: 'shape',
+						id: 'shape:i',
+						type: 'image',
+						x: 0,
+						y: 0,
+						props: { w: 1, h: 1, assetId: 'asset:i' }
+					},
+					'asset:i': { props: { src: 'https://x/y.png' } }
+				}
+			}
+		});
+		expect(convertContent({ type: 'whiteboard', content: foreign }, 'rich').losses).toEqual([
+			'images'
+		]);
+	});
+
+	it('empty cards do not make positions', () => {
+		const content = seedContent([card('only', 0, 0), card('', 400, 0)]);
+		expect(convertContent({ type: 'whiteboard', content }, 'rich').losses).toEqual([]);
+	});
+
 	it('one card converts without losses', () => {
 		const content = seedContent([card('only', 0, 0)]);
 		expect(convertContent({ type: 'whiteboard', content }, 'rich').losses).toEqual([]);

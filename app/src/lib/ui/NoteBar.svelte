@@ -7,6 +7,9 @@
 	import LossBanner from './LossBanner.svelte';
 	import { convertContent } from '../model/convert';
 	import { parseBoard } from '../model/board';
+	import { imagesOf, parseDoc } from '../model/rich';
+	import { naturalSizes, type Sizes } from '../images/size';
+	import { getEditor } from './editorHandle';
 	import type { Loss } from '../model/rich';
 
 	import type { Note, NoteType } from '../model/types';
@@ -25,12 +28,30 @@
 	let asked = $state<{ id: string; to: NoteType; losses: Loss[] } | null>(null);
 	const pending = $derived(asked && asked.id === note.id && asked.to !== note.type ? asked : null);
 
-	function pick(to: NoteType) {
+	/** An open board's unsaved change lands in the note first (it can be 500 ms behind). */
+	function flushBoard() {
+		const e = getEditor();
+		if (e?.kind === 'board' && e.noteId === note.id) e.flush?.();
+	}
+
+	/** A rich note's images on this device, by shape, for the board they are about to become. */
+	async function sizesFor(): Promise<Sizes | undefined> {
+		if (note.type !== 'rich') return undefined;
+		return naturalSizes(imagesOf(parseDoc(note.content)));
+	}
+
+	async function pick(to: NoteType) {
 		asked = null;
 		if (to === note.type) return;
-		const { losses } = convertContent(note, to);
+		flushBoard();
+		const id = note.id;
+		const before = note.content;
+		const sizes = to === 'whiteboard' ? await sizesFor() : undefined;
+		// something changed while the sizes were read: the choice is made again
+		if (note.id !== id || note.content !== before || note.type === to) return;
+		const { losses, content } = convertContent(note, to, { sizes });
 		if (losses.length) asked = { id: note.id, to, losses };
-		else app.convert(note.id, to);
+		else app.convert(note.id, to, { content });
 	}
 </script>
 
@@ -94,6 +115,7 @@
 		to={pending.to}
 		losses={pending.losses}
 		onconvert={() => {
+			flushBoard();
 			app.convert(note.id, pending.to);
 			asked = null;
 		}}

@@ -322,43 +322,69 @@ const IMG_H = 240;
  * A rich doc as a board's seed: all its text in one card at (0, 0), its images in a column at
  * x 520, 24 apart. `placed` puts that image at (520, y) and stacks the others without it.
  */
-export function richToSeed(doc: PMNode, placed?: { src: string; y: number }): SeedItem[] {
+export function richToSeed(
+	doc: PMNode,
+	placed?: { src: string; y: number },
+	sizes?: (id: string) => { w: number; h: number } | undefined
+): SeedItem[] {
 	const out: SeedItem[] = [];
 	const text = forBoardText(doc);
 	if (toPlain(text) !== '') out.push({ kind: 'text', doc: text, x: 0, y: 0, w: 480 });
+	// 320 wide; the height follows the image's own shape when it is known
+	const fit = (id: string) => {
+		const n = sizes?.(id);
+		return n && n.w > 0 && n.h > 0 ? Math.max(1, Math.round((IMG_W * n.h) / n.w)) : IMG_H;
+	};
 	let y = 0;
-	let found = false;
+	let found: string | null = null;
 	for (const id of imagesOf(doc)) {
 		const src = `img:${id}`;
 		if (placed && src === placed.src) {
-			found = true;
+			found = id;
 			continue;
 		}
-		out.push({ kind: 'image', src, x: COL_X, y, w: IMG_W, h: IMG_H });
-		y += IMG_H + ROW_PX;
+		const h = fit(id);
+		out.push({ kind: 'image', src, x: COL_X, y, w: IMG_W, h });
+		y += h + ROW_PX;
 	}
-	if (placed && found)
-		out.push({ kind: 'image', src: placed.src, x: COL_X, y: placed.y, w: IMG_W, h: IMG_H });
+	if (placed && found !== null)
+		out.push({ kind: 'image', src: placed.src, x: COL_X, y: placed.y, w: IMG_W, h: fit(found) });
 	return out;
 }
 
-/** A board as a rich doc, in reading order, and what that flattens. */
-export function boardToDoc(b: Board): { doc: PMNode; drawings: boolean; positions: boolean } {
+/**
+ * A board as a rich doc, in reading order, and what that flattens. `dropped` is true when an
+ * image this build can't keep (not `img:`) or a damaged card was left out.
+ */
+export function boardToDoc(b: Board): {
+	doc: PMNode;
+	drawings: boolean;
+	positions: boolean;
+	dropped: boolean;
+} {
 	const blocks: PMNode[] = [];
-	const shown = b.items.filter((i) => i.kind !== 'image' || i.src?.startsWith('img:'));
-	for (const i of readingOrder(shown)) {
+	let dropped = false;
+	let held = 0;
+	for (const i of readingOrder(b.items)) {
 		if (i.kind === 'image') {
-			blocks.push(imageNode(i.src!.slice('img:'.length)));
-			continue;
+			if (i.src?.startsWith('img:')) {
+				blocks.push(imageNode(i.src.slice('img:'.length)));
+				held++;
+			} else dropped = true;
+		} else if (i.doc) {
+			const t = cardText(i.doc);
+			if (t === null) dropped = true;
+			else if (t !== '') {
+				blocks.push(...kidsOf(i.doc));
+				held++;
+			}
 		}
-		const content = i.doc && cardText(i.doc) !== null ? kidsOf(i.doc) : [];
-		if (i.doc && cardText(i.doc) === '') continue;
-		blocks.push(...content);
 	}
 	if (!blocks.length) blocks.push({ type: 'paragraph' });
 	return {
 		doc: { type: 'doc', content: blocks },
-		drawings: shown.some((i) => i.kind === 'shape'),
-		positions: shown.filter((i) => i.kind !== 'shape').length >= 2
+		drawings: b.items.some((i) => i.kind === 'shape'),
+		positions: held >= 2,
+		dropped
 	};
 }

@@ -58,6 +58,8 @@
 						licenseKey: lic === 'licensed' ? (KEY ?? '') : '',
 						colorScheme: app.ui.theme,
 						onChange: (content) => {
+							// a board that is no longer this note's board writes nothing
+							if (note.type !== 'whiteboard' || note.id !== id) return;
 							last = content;
 							app.editContent(id, { content });
 						},
@@ -86,6 +88,7 @@
 					replaceAll: () => {},
 					endFind: () => {},
 					insertBelowImage: () => {},
+					flush: () => b.flush(),
 					exportPng: () => b.exportPng(),
 					escapes: () => b.escapes()
 				};

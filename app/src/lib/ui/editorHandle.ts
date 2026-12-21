@@ -28,6 +28,8 @@ export interface EditorHandle {
 	insertBelowImage(imageId: string, text: string): void;
 	/** A board's whole page as a PNG; null when it is empty. Boards only. */
 	exportPng?(): Promise<Blob | null>;
+	/** Writes what is not yet saved to the note now. Boards only. */
+	flush?(): void;
 	/** Whether the last Escape was the board's (something was selected or being edited). */
 	escapes?(): boolean;
 }

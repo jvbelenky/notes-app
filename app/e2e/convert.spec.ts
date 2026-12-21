@@ -228,4 +228,66 @@ test.describe('boards', () => {
 		await row(page, 'x').click();
 		await expect(page.locator('[data-type-switch]')).toHaveCount(0);
 	});
+
+	test('converting right after a drawing keeps it, and Undo restores it', async ({ page }) => {
+		await seed(page, [board('b', [card('A', 0, 0)])]);
+		await row(page, 'b').click();
+		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
+		await expect
+			.poll(() => page.evaluate(() => (window as any).__board?.getCurrentPageShapes().length))
+			.toBe(1);
+		await page.evaluate(() =>
+			(window as any).__board.createShape({
+				type: 'text',
+				x: 0,
+				y: 300,
+				props: {
+					richText: {
+						type: 'doc',
+						content: [{ type: 'paragraph', content: [{ type: 'text', text: 'fresh' }] }]
+					}
+				}
+			})
+		);
+		await button(page, 'Rich text').click();
+		await page.locator('[data-loss]').getByRole('button', { name: 'Convert' }).click();
+		await expect(rich(page).locator('p')).toHaveText(['A', 'fresh']);
+		await page.waitForTimeout(900);
+		await expect(rich(page).locator('p')).toHaveText(['A', 'fresh']);
+		await toast(page).getByRole('button', { name: 'Undo' }).click();
+		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
+		await expect
+			.poll(() => page.evaluate(() => (window as any).__board?.getCurrentPageShapes().length))
+			.toBe(2);
+	});
+
+	test('an image keeps its shape on upgrade', async ({ page }) => {
+		await seed(page, [note('r', { type: 'rich', content: doc(para('t')) })]);
+		await row(page, 'r').click();
+		await rich(page).click();
+		const bytes = await page.evaluate(async () => {
+			const c = document.createElement('canvas');
+			c.width = 400;
+			c.height = 100;
+			c.getContext('2d')!.fillRect(0, 0, 400, 100);
+			const b = await new Promise<Blob>((r) => c.toBlob((x) => r(x!), 'image/png'));
+			return [...new Uint8Array(await b.arrayBuffer())];
+		});
+		await page
+			.locator('input[type="file"]')
+			.setInputFiles({ name: 'wide.png', mimeType: 'image/png', buffer: Buffer.from(bytes) });
+		await expect(rich(page).locator('img')).toHaveCount(1);
+		await button(page, 'Board').click();
+		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
+		await expect
+			.poll(() =>
+				page.evaluate(() => {
+					const s = (window as any).__board
+						?.getCurrentPageShapes()
+						.find((x: any) => x.type === 'image');
+					return s ? [s.props.w, s.props.h] : null;
+				})
+			)
+			.toEqual([320, 80]);
+	});
 });

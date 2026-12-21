@@ -5,7 +5,8 @@ import type { Note, NoteType } from './types';
 /** A note's content as type `to`, and what that conversion drops. */
 export function convertContent(
 	n: Pick<Note, 'type' | 'content'>,
-	to: NoteType
+	to: NoteType,
+	opts: { sizes?: (id: string) => { w: number; h: number } | undefined } = {}
 ): { content: string; losses: Loss[] } {
 	if (n.type === to) return { content: n.content, losses: [] };
 	if (n.type === 'plain' && to === 'rich')
@@ -16,18 +17,19 @@ export function convertContent(
 	}
 	if (to === 'whiteboard' && (n.type === 'plain' || n.type === 'rich')) {
 		const doc = n.type === 'plain' ? fromPlain(n.content) : parseDoc(n.content);
-		return { content: seedContent(richToSeed(doc)), losses: [] };
+		return { content: seedContent(richToSeed(doc, undefined, opts.sizes)), losses: [] };
 	}
 	if (n.type === 'whiteboard' && (to === 'plain' || to === 'rich')) {
 		const b = parseBoard(n.content);
 		if (b.form === 'bad') throw new Error('this board cannot be read');
-		const { doc, drawings, positions } = boardToDoc(b);
+		const { doc, drawings, positions, dropped } = boardToDoc(b);
 		const flat: Loss[] = [
 			...(drawings ? ['drawings' as const] : []),
 			...(positions ? ['positions' as const] : [])
 		];
-		if (to === 'rich') return { content: JSON.stringify(doc), losses: flat };
-		const l = losses(doc);
+		const lost = (l: Loss[]) => (dropped && !l.includes('images') ? ['images' as const, ...l] : l);
+		if (to === 'rich') return { content: JSON.stringify(doc), losses: lost(flat) };
+		const l = lost(losses(doc));
 		return {
 			content: toPlain(doc),
 			losses: [...l, ...flat]
