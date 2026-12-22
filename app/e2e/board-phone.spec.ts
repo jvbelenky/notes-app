@@ -140,11 +140,16 @@ test.describe('phone', () => {
 	});
 });
 
-test('floating button is clear of the watermark and toolbar on a board', async ({ page }, info) => {
+test('the desktop has no floating button over a board', async ({ page }, info) => {
+	test.skip(info.project.name !== 'desktop');
 	await openBoard(page);
-	const fab = page.getByRole('button', {
-		name: info.project.name === 'phone' ? 'Done' : 'New note'
-	});
+	await expect(page.locator('.fab')).toHaveCount(0);
+});
+
+test('floating button is clear of the watermark and toolbar on a board', async ({ page }, info) => {
+	test.skip(info.project.name !== 'phone');
+	await openBoard(page);
+	const fab = page.getByRole('button', { name: 'Done' });
 	await expect(fab).toBeVisible();
 	// tldraw's real classes: the bottom toolbar and the watermark (see tldraw's Watermark.tsx)
 	const watermark = page.locator('[data-board] [class*="tl-watermark"]');

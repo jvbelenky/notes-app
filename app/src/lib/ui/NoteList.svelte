@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
+	import { newNote } from './noteActions';
 	import NoteRow from './NoteRow.svelte';
 	import { clock } from './clock.svelte';
 	import ProjectBlob from './ProjectBlob.svelte';
@@ -255,6 +256,14 @@
 				}}
 				bind:this={searchEl}
 			/>
+			<button
+				class="icon-btn compose"
+				aria-label="New note"
+				title="New note (Ctrl+N)"
+				onclick={() => newNote(app)}
+			>
+				{@html ICON.compose}
+			</button>
 			<button
 				class="tool pick"
 				aria-pressed={noteSelection.mode}
@@ -603,6 +612,10 @@
 		display: none;
 	}
 	@media (max-width: 700px) {
+		/* the phone keeps its round + */
+		.compose {
+			display: none;
+		}
 		.ctl {
 			padding-top: 0;
 		}

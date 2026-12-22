@@ -121,9 +121,19 @@ test.describe('phone', () => {
 test.describe('desktop', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
-	test('keeps New note and has no Done', async ({ page }) => {
+	test('New note sits beside Search, with no floating button and no Done', async ({ page }) => {
 		await open(page);
-		await expect(page.getByRole('button', { name: 'New note' })).toBeVisible();
+		const btn = page.getByRole('button', { name: 'New note' });
+		await expect(btn).toHaveCount(1);
+		const b = (await btn.boundingBox())!;
+		const s = (await page.getByRole('searchbox', { name: 'Search notes' }).boundingBox())!;
+		expect(Math.abs(b.y + b.height / 2 - (s.y + s.height / 2))).toBeLessThan(4);
+		expect(b.x).toBeGreaterThan(s.x + s.width - 1);
+		await expect(page.locator('.fab')).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Done' })).toHaveCount(0);
+		await btn.click();
+		const ed = page.getByRole('textbox', { name: 'Note', exact: true });
+		await expect(ed).toBeFocused();
+		await expect(ed).toHaveValue('');
 	});
 });

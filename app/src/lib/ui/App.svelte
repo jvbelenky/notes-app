@@ -401,7 +401,8 @@
 				>
 					{@html ICON.check}
 				</button>
-			{:else}
+			{:else if phone.current}
+				<!-- on the phone; the desktop's New note sits beside Search -->
 				<button
 					class="fab"
 					style:--chrome="{boardChrome.bottom ? boardChrome.bottom + 12 : 0}px"
