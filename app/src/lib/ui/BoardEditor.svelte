@@ -227,6 +227,8 @@
 	.stage {
 		position: relative;
 		flex: 1;
+		/* room between the title and meta and the canvas */
+		margin-top: 14px;
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
@@ -275,6 +277,14 @@
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 		margin-top: 12px;
+	}
+	.compact .stage {
+		margin-top: 0;
+	}
+	@media (max-width: 700px) {
+		.stage {
+			margin-top: 8px;
+		}
 	}
 	.compact .readonly {
 		padding: 12px 0 0;

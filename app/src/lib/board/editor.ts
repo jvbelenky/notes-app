@@ -65,6 +65,9 @@ const assets: TLAssetStore = {
 	}
 };
 
+const keyboardAndMouse = () =>
+	typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+
 const components: TLComponents = {
 	MainMenu: null,
 	PageMenu: null,
@@ -345,7 +348,9 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 				autoFocus: false,
 				assetUrls,
 				assets,
-				components,
+				// with a keyboard and mouse, no undo/redo/delete bar: the shortcuts do all of it
+				components: keyboardAndMouse() ? { ...components, MenuPanel: null } : components,
+				options: keyboardAndMouse() ? { actionShortcutsLocation: 'menu' } : undefined,
 				overrides,
 				onMount
 			})

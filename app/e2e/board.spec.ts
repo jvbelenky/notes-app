@@ -251,13 +251,28 @@ test("keys outside a board are not the board's", async ({ page }, info) => {
 	expect(await page.evaluate(() => (window as any).__board.getCurrentToolId())).toBe('select');
 });
 
-test('undo and redo stay on the desktop, the main menu does not', async ({ page }, info) => {
+test('with a mouse there is no undo bar or main menu; touch keeps undo', async ({ page }, info) => {
+	await seed(page, [note('w')]);
+	await openBoard(page, 'w');
+	await expect(page.locator('.tlui-main-toolbar')).toBeVisible();
+	await expect(page.locator('.tlui-main-menu, [data-testid="main-menu.button"]')).toHaveCount(0);
+	const undo = page.locator('[data-board]').getByRole('button', { name: /^Undo/ });
+	if (info.project.name === 'desktop') {
+		await expect(undo).toHaveCount(0);
+		await expect(page.locator('.tlui-menu-zone')).toHaveCount(0);
+	} else await expect(undo).toBeVisible();
+});
+
+test('the canvas starts a little below the title and meta', async ({ page }, info) => {
 	test.skip(info.project.name !== 'desktop');
 	await seed(page, [note('w')]);
 	await openBoard(page, 'w');
-	await expect(page.getByRole('button', { name: /^Undo/ })).toBeVisible();
-	await expect(page.getByRole('button', { name: /^Redo/ })).toBeVisible();
-	await expect(page.locator('.tlui-main-menu, [data-testid="main-menu.button"]')).toHaveCount(0);
+	const stage = await page.locator('[data-board]').boundingBox();
+	const meta = await page
+		.getByText(/Stream/)
+		.first()
+		.boundingBox();
+	expect(stage!.y - (meta!.y + meta!.height)).toBeGreaterThanOrEqual(12);
 });
 
 test('a pasted link stays text and nothing leaves the app', async ({ page }) => {
