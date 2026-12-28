@@ -1,6 +1,6 @@
 // The drop rules for dragging in the list, shared by the mouse (HTML drag and drop)
 // and a finger (long-press). Notes: reorder within a blob, file into a project or Stream,
-// drop on Archive, or carry into the Tag zone. Projects: reorder among siblings, or file
+// drop on Archive, or carry into the tag bubbles (with a finger, by way of the Tag zone). Projects: reorder among siblings, or file
 // a project into any other (never into itself or what it holds). A selected note carries
 // every selected note with it; an unselected one goes alone.
 import { app } from '../state/app.svelte';
@@ -18,15 +18,28 @@ export interface ListDragHost {
 	renameTag(id: string): void;
 	/** Shows the Tag zone (`false` hides it). */
 	zone(place: ZonePlace | false): void;
-	zoneHot(hot: boolean): void;
 }
 
 export type Dragged = { kind: 'note' | 'proj'; id: string; el: HTMLElement };
 export type ChipPhase = 'move' | 'drop' | 'cancel';
 
+/** How the tag bubbles open, beyond the note and the mode. */
+export type TagSpaceOpts = {
+	/** Every note carried in (a picked group); the note alone when absent. */
+	ids?: string[];
+	/** Shows the drop targets along the bottom (Unsnooze, Archive, Trash). */
+	acts?: boolean;
+	/** Where the bubbles sit on screen; the whole screen when absent. */
+	area?: { left: number; top: number; width: number; height: number };
+	/** Draws the chip under the pointer (the mouse brings its own drag image). */
+	chip?: boolean;
+};
+export type TagSpaceOpen = { noteId: string; mode: 'drag' | 'tap' } & TagSpaceOpts;
+
 /** Asks the app to open the tag bubbles for a note. */
-export function openTagSpace(noteId: string, mode: 'drag' | 'tap'): void {
-	window.dispatchEvent(new CustomEvent('notes:tagspace', { detail: { noteId, mode } }));
+export function openTagSpace(noteId: string, mode: 'drag' | 'tap', opts: TagSpaceOpts = {}): void {
+	const detail: TagSpaceOpen = { noteId, mode, ...opts };
+	window.dispatchEvent(new CustomEvent('notes:tagspace', { detail }));
 }
 /** How long the chip rests on a bubble with tags inside before the bubbles zoom into it. */
 export const HOLD_ZOOM = 500;
@@ -52,6 +65,10 @@ export function taggable(id: string): boolean {
 
 /** A selected note dragged while others are selected too: it carries them all. */
 const inGroup = (id: string) => noteSelection.has(id) && noteSelection.ids.size > 1;
+
+/** The notes a drag of `id` carries: the picked group it belongs to, or it alone. */
+export const carried = (id: string): string[] =>
+	inGroup(id) ? [...noteSelection.ids].filter(taggable) : [id];
 
 const EDGE = 40;
 const DROPS = ['drop-before', 'drop-after', 'drop-into', 'drop-target'];

@@ -2,12 +2,11 @@
 	import type { ZonePlace } from '../gestures/pointer';
 	import { ICON } from './icons';
 
-	let { place, hot }: { place: ZonePlace; hot: boolean } = $props();
+	let { place }: { place: ZonePlace } = $props();
 </script>
 
 <div
 	class="tag-zone"
-	class:hot
 	data-tagzone
 	style:left={place ? place.left + 'px' : null}
 	style:width={place ? place.width + 'px' : null}
@@ -45,10 +44,6 @@
 	.tag-zone :global(svg.i) {
 		width: 22px;
 		height: 22px;
-	}
-	.tag-zone.hot {
-		border-style: solid;
-		background: color-mix(in srgb, var(--t-blue) 30%, var(--panel));
 	}
 	@keyframes zone-in {
 		from {

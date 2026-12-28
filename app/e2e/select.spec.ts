@@ -262,23 +262,15 @@ test.describe('only what is shown stays selected, desktop', () => {
 		expect(await selected(page)).toEqual(['b']);
 	});
 
-	test('dragging a group brings no Tag zone', async ({ page }) => {
+	test('dragging a group opens the bubbles, with no Tag zone', async ({ page }) => {
 		await seed(page, five());
 		await pick(page, 'a', 'b');
 		const a = await mid(row(page, 'a'));
 		await page.mouse.move(a.x, a.y);
 		await page.mouse.down();
 		await page.mouse.move(a.x + 4, a.y + 10, { steps: 3 });
-		await page.waitForTimeout(150);
+		await expect(page.locator('[data-tagspace]')).toBeVisible();
 		await expect(page.locator('[data-tagzone]')).toHaveCount(0);
-		await page.mouse.up();
-		// a lone row still brings it
-		await page.keyboard.press('Escape');
-		const c = await mid(row(page, 'c'));
-		await page.mouse.move(c.x, c.y);
-		await page.mouse.down();
-		await page.mouse.move(c.x + 4, c.y + 10, { steps: 3 });
-		await expect(page.locator('[data-tagzone]')).toBeVisible();
 		await page.mouse.up();
 	});
 

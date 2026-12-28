@@ -479,6 +479,33 @@ export class AppState {
 		});
 	}
 
+	/**
+	 * Sends notes dropped on one of the bubbles' targets: back from a snooze (as Keep does),
+	 * to the Archive, or to the Trash. Notes it doesn't fit are left alone. No toast.
+	 */
+	sendMany(ids: string[], to: 'unsnooze' | 'archive' | 'trash'): void {
+		const now = this.now();
+		const fits = (n: Note) =>
+			to === 'unsnooze'
+				? life.snoozedUntil(n, now) !== null
+				: to === 'archive'
+					? life.placeOf(n) === 'live'
+					: life.placeOf(n) === 'live' || life.placeOf(n) === 'archived';
+		const notes = this.many(ids).filter(fits);
+		if (notes.length === 0) return;
+		this.organise(null, () => {
+			for (const n of notes)
+				this.patch(
+					n.id,
+					to === 'unsnooze'
+						? life.answerKeep(n, now)
+						: to === 'archive'
+							? life.answerLetGo(n)
+							: life.toTrash(n, now)
+				);
+		});
+	}
+
 	/** Adds the tag to every note, or takes it off all when each already carries it itself. */
 	tagMany(ids: string[], tagId: string): void {
 		const notes = this.many(ids);

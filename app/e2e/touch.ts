@@ -79,3 +79,15 @@ export async function touchDrag(
 	}
 	await touch(page, 'touchEnd');
 }
+
+/** A finger held down at a point, to be moved and lifted by hand. */
+export async function fingerDown(page: Page, at: Point): Promise<void> {
+	await touch(page, 'touchStart', at);
+}
+/** Moves a held finger from one point to another in `steps` moves. */
+export async function fingerMove(page: Page, from: Point, to: Point, steps = 10): Promise<void> {
+	await moveTo(page, from, to, steps);
+}
+export async function fingerUp(page: Page): Promise<void> {
+	await touch(page, 'touchEnd');
+}
