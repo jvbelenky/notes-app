@@ -8,6 +8,9 @@
 	import type { Note, Tag } from '../model/types';
 	import NoteRow from './NoteRow.svelte';
 	import ProjectBlob from './ProjectBlob.svelte';
+	import SnoozedGroup from './SnoozedGroup.svelte';
+	import { clock } from './clock.svelte';
+	import { splitSnoozed } from '../model/lifecycle';
 
 	let {
 		tag,
@@ -69,11 +72,28 @@
 			.sort(archive ? byEdited : byOrder)
 	);
 
+	// tucking snoozes away, this blob's snoozed rows wait in a closed group at its bottom
+	const rows = $derived(
+		app.ui.snoozedNotes === 'tuck' && !archive
+			? splitSnoozed(own, Math.max(clock.now, Date.now()))
+			: { main: own, snoozed: [] as Note[] }
+	);
+
 	function toggle() {
 		const on = app.ui.expanded;
 		app.setUi('expanded', open ? on.filter((x) => x !== tag.id) : [...on, tag.id]);
 	}
 </script>
+
+{#snippet row(n: Note)}
+	<NoteRow
+		note={n}
+		inBlob
+		renaming={renamingId === n.id}
+		onrename={() => onrename(n.id)}
+		onrenamed={(t) => onrenamed(n.id, t)}
+	/>
+{/snippet}
 
 {#if stream || !archive || has(tag)}
 	<div class="blob" class:open style:--c={shownColor(app.tags, tag.id)} style:--step={step}>
@@ -124,15 +144,8 @@
 			{/if}
 		</div>
 		{#if open}
-			{#each own as n (n.id)}
-				<NoteRow
-					note={n}
-					inBlob
-					renaming={renamingId === n.id}
-					onrename={() => onrename(n.id)}
-					onrenamed={(t) => onrenamed(n.id, t)}
-				/>
-			{/each}
+			{#each rows.main as n (n.id)}{@render row(n)}{/each}
+			<SnoozedGroup key={tag.id} notes={rows.snoozed} inBlob {row} />
 			{#each stream ? [] : childrenOf(app.tags, tag.id) as c (c.id)}
 				<ProjectBlob
 					tag={c}

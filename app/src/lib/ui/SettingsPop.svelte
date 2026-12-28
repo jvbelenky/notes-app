@@ -90,6 +90,10 @@
 		['light', 'Light'],
 		['dark', 'Dark']
 	] as const;
+	const SNOOZED = [
+		['fade', 'Fade'],
+		['tuck', 'Tuck away']
+	] as const;
 
 	let fmt = $state(app.ui.dateFormat);
 	let pop: HTMLElement;
@@ -160,6 +164,17 @@
 		<datalist id="date-formats">
 			{#each FORMATS as f}<option value={f}></option>{/each}
 		</datalist>
+	</div>
+	<div class="tw">
+		<span>Snoozed notes</span>
+		<div class="seg" role="group" aria-label="Snoozed notes">
+			{#each SNOOZED as [v, label]}
+				<button
+					aria-pressed={app.ui.snoozedNotes === v}
+					onclick={() => app.setUi('snoozedNotes', v)}>{label}</button
+				>
+			{/each}
+		</div>
 	</div>
 	<label class="cb">
 		<input

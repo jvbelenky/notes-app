@@ -574,3 +574,86 @@ test.describe('notes this build cannot edit', () => {
 		await expect(pane.locator('textarea, [contenteditable="true"]')).toHaveCount(0);
 	});
 });
+
+test.describe('tucking snoozed notes away', () => {
+	async function tuckAway(page: Page) {
+		await page.getByRole('button', { name: 'Settings' }).first().click();
+		const choice = page
+			.getByRole('dialog', { name: 'Settings' })
+			.getByRole('group', { name: 'Snoozed notes' });
+		await expect(choice.getByRole('button')).toHaveText(['Fade', 'Tuck away']);
+		await expect(choice.getByRole('button', { name: 'Fade' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await choice.getByRole('button', { name: 'Tuck away' }).click();
+		await expect(choice.getByRole('button', { name: 'Tuck away' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+	}
+	const head = (page: Page, key: string) =>
+		rail(page).locator(`[data-snoozed-group="${key}"] > button`);
+
+	test('Recent: every snooze waits in a closed Snoozed group, soonest back first', async ({
+		page
+	}) => {
+		await seed(page, [
+			fresh('top', { editedAt: T - 1000 }),
+			note('soon', { editedAt: T - 500, triageDue: T + DAY + 3_600_000 }),
+			note('far', { editedAt: T - 100, triageDue: T + 20 * DAY }),
+			fresh('low', { editedAt: T - 3000 }),
+			note('k', { triage: 'now', triageDue: T + DAY, editedAt: T - 2000 })
+		]);
+		await expect.poll(() => ids(page)).toEqual(['soon', 'top', 'k', 'low', 'far']);
+		await tuckAway(page);
+		await expect.poll(() => ids(page)).toEqual(['top', 'k', 'low']);
+		await expect(head(page, 'recent')).toHaveText('Snoozed');
+		await expect(head(page, 'recent')).toHaveAttribute('aria-expanded', 'false');
+		await expect(rail(page).locator('.sec', { hasText: 'Later' })).toHaveCount(0);
+		await head(page, 'recent').click();
+		await expect.poll(() => ids(page)).toEqual(['top', 'k', 'low', 'soon', 'far']);
+		await expect(row(page, 'soon').locator('.m')).toContainText('back tomorrow');
+		// search still finds snoozed notes in place
+		await page.getByRole('searchbox', { name: 'Search notes' }).fill('o');
+		await expect(head(page, 'recent')).toHaveCount(0);
+		await expect(row(page, 'soon')).toBeVisible();
+		await page.getByRole('searchbox', { name: 'Search notes' }).fill('');
+		// remembered, open group and all
+		await page.reload();
+		await expect.poll(() => ids(page)).toEqual(['top', 'k', 'low', 'soon', 'far']);
+		await head(page, 'recent').click();
+		await expect.poll(() => ids(page)).toEqual(['top', 'k', 'low']);
+	});
+
+	test('Projects: a blob keeps its snoozed rows in a closed group at its bottom', async ({
+		page
+	}) => {
+		await seed(
+			page,
+			[
+				fresh('a', { tags: ['work'], order: 3 }),
+				note('s', { tags: ['work'], order: 2 }),
+				fresh('b', { tags: ['work'], order: 1 }),
+				note('loose')
+			],
+			[tag('work')]
+		);
+		await tuckAway(page);
+		await page.getByRole('button', { name: 'Projects', exact: true }).click();
+		await rail(page).locator('[data-tag="work"]').click();
+		await expect(row(page, 'a')).toBeVisible();
+		await expect(row(page, 's')).toHaveCount(0);
+		await head(page, 'work').click();
+		await expect(row(page, 's')).toBeVisible();
+		await expect(head(page, 'work')).toHaveAttribute('aria-expanded', 'true');
+		expect((await row(page, 's').boundingBox())!.y).toBeGreaterThan(
+			(await row(page, 'b').boundingBox())!.y
+		);
+		await rail(page).locator('[data-stream]').click();
+		await expect(head(page, 'stream')).toHaveText('Snoozed');
+		await expect(row(page, 'loose')).toHaveCount(0);
+	});
+});

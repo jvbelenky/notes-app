@@ -13,7 +13,8 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { installListDrag, type ZonePlace } from '../gestures/pointer';
 	import { byEdited, listNotes, search } from '../model/search';
-	import { isDue, splitLater } from '../model/lifecycle';
+	import { isDue, splitLater, splitSnoozed } from '../model/lifecycle';
+	import SnoozedGroup from './SnoozedGroup.svelte';
 
 	import { ancestors, childrenOf, walk, within } from '../model/tree';
 	import TagPill from './TagPill.svelte';
@@ -98,12 +99,16 @@
 		}
 		return list.sort(byEdited);
 	});
-	// unfiltered Recent in Notes sinks snoozes that return later than a week into a Later group
-	const split = $derived(
-		view === 'notes' && !filtering && flat
-			? splitLater(shown, Math.max(clock.now, Date.now()))
-			: { main: shown, later: [] as Note[] }
-	);
+	// unfiltered Recent in Notes sinks snoozes that return later than a week into a Later group,
+	// or, tucking snoozes away, every snooze into a closed Snoozed group
+	const tuck = $derived(app.ui.snoozedNotes === 'tuck');
+	const split = $derived.by(() => {
+		const none = [] as Note[];
+		if (view !== 'notes' || filtering || !flat) return { main: shown, later: none, snoozed: none };
+		const now = Math.max(clock.now, Date.now());
+		if (tuck) return { ...splitSnoozed(shown, now), later: none };
+		return { ...splitLater(shown, now), snoozed: none };
+	});
 	const archiveHits = $derived(
 		view === 'notes' && query.trim()
 			? listNotes(app.notes, { place: 'archived', tagIds })
@@ -223,6 +228,8 @@
 		onrenamed={(t) => onrenamed(n.id, t)}
 	/>
 {/snippet}
+
+{#snippet rowOf(n: Note)}{@render row(n)}{/snippet}
 
 {#snippet hide()}
 	<button
@@ -348,6 +355,9 @@
 			<div class="sec">Later</div>
 			{#each split.later as n (n.id)}{@render row(n, false, true)}{/each}
 		{/if}
+		<SnoozedGroup key="recent" notes={split.snoozed}>
+			{#snippet row(n: Note)}{@render rowOf(n)}{/snippet}
+		</SnoozedGroup>
 		{#if archiveHits.length}
 			<div class="sec">In the Archive</div>
 			{#each archiveHits as n (n.id)}{@render row(n, true)}{/each}
