@@ -3,7 +3,6 @@ import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
 import { convertContent } from '../model/convert';
 import * as life from '../model/lifecycle';
-import { presetAt, snoozePresets, type SnoozeKey } from '../ui/noteActions';
 import { getEditor } from '../ui/editorHandle';
 import * as tagRules from '../model/tags';
 import * as tree from '../model/tree';
@@ -23,7 +22,10 @@ export interface UiState {
 	textSize: number;
 	dateFormat: string;
 	showTypeIcon: boolean;
-	snoozeLength: SnoozeKey;
+	/** Snoozed notes in the list: faded in place, or tucked into a closed Snoozed group. */
+	snoozedNotes: 'fade' | 'tuck';
+	/** The Snoozed groups left open: 'recent', 'stream' or a project's tag id. */
+	snoozedOpen: string[];
 }
 
 export type Answer =
@@ -57,8 +59,6 @@ export interface Toast {
 	stay?: boolean;
 }
 
-const SNOOZE_KEYS: SnoozeKey[] = ['tomorrow', 'weekend', 'week', 'month'];
-
 const DEFAULT_UI: UiState = {
 	currentId: null,
 	view: 'notes',
@@ -72,7 +72,8 @@ const DEFAULT_UI: UiState = {
 	textSize: 15,
 	dateFormat: 'MMM D, h:mm A',
 	showTypeIcon: true,
-	snoozeLength: 'tomorrow'
+	snoozedNotes: 'fade',
+	snoozedOpen: []
 };
 
 /** Fields stamped in fieldTimes: the undoable ones, plus conflict, which undo leaves alone. */
@@ -144,7 +145,8 @@ export class AppState {
 		for (const k of Object.keys(DEFAULT_UI)) {
 			if (data.ui[k] !== undefined) ui[k] = data.ui[k];
 		}
-		if (!SNOOZE_KEYS.includes(ui.snoozeLength as SnoozeKey)) ui.snoozeLength = 'tomorrow';
+		if (ui.snoozedNotes !== 'fade' && ui.snoozedNotes !== 'tuck') ui.snoozedNotes = 'fade';
+		if (!Array.isArray(ui.snoozedOpen)) ui.snoozedOpen = [];
 		this.ui = ui as unknown as UiState;
 		// old Now notes get a next-morning return before anything renders; no toast, no undo
 		for (const n of this.notes) {
@@ -471,8 +473,8 @@ export class AppState {
 				? [life.answerKeep(n, now), 'Kept']
 				: a === 'snooze'
 					? [
-							life.answerSnooze(n, presetAt(this.ui.snoozeLength, now)),
-							`Snoozed · ${this.snoozeName()}`
+							life.answerSnooze(n, life.ladderAt(n.snoozeStep, now)),
+							`Snoozed · ${life.ladderName(n.snoozeStep)}`
 						]
 					: a === 'letGo'
 						? [life.answerLetGo(n), 'Archived']
@@ -549,10 +551,9 @@ export class AppState {
 		this.organise('Snoozed', () => this.patch(id, life.answerSnooze(n, at)));
 	}
 
-	/** The remembered snooze length's name, lower-cased: "tomorrow", "next week". */
-	snoozeName(): string {
-		const p = snoozePresets(this.now()).find((x) => x.key === this.ui.snoozeLength);
-		return (p?.label ?? 'Tomorrow').toLowerCase();
+	/** The note's next default snooze length, from its ladder: "tomorrow", "3 days", "1 week". */
+	snoozeName(id: string): string {
+		return life.ladderName(this.note(id)?.snoozeStep ?? 0);
 	}
 
 	nextStep(id: string): void {

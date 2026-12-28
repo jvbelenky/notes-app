@@ -195,7 +195,7 @@
 		{#if fate}
 			<span class="fi">{@html ICON[FATE[fate].icon as keyof typeof ICON]}</span>
 			<span class="fl">{FATE[fate].label}</span>
-			{#if fate === 'l'}<span class="fs">· {app.snoozeName()}</span>{/if}
+			{#if fate === 'l'}<span class="fs">· {app.snoozeName(note.id)}</span>{/if}
 		{/if}
 	</div>
 </div>

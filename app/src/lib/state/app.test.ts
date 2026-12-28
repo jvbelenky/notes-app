@@ -4,7 +4,7 @@ import { AppState } from './app.svelte';
 import { openRepo, type Repo } from '../db/idb';
 import { bootApp } from '../db/boot';
 import { newNote } from '../model/edits';
-import { DAY, morningAfter } from '../model/lifecycle';
+import { DAY, ladderAt, morningAfter } from '../model/lifecycle';
 import { presetAt } from '../ui/noteActions';
 import { setEditor, type EditorHandle } from '../ui/editorHandle';
 import { mergeNote } from '../sync/merge';
@@ -108,31 +108,76 @@ describe('AppState', () => {
 		expect(app.toast?.text).toBe('Kept');
 	});
 
-	it('answer snooze uses the remembered length', async () => {
+	it('answer snooze climbs the ladder, stamping snoozeStep', async () => {
 		const app = await setup();
 		const n = app.createNote();
 		t += 5000;
+		expect(app.snoozeName(n.id)).toBe('tomorrow');
 		app.answer(n.id, 'snooze');
 		const ft = app.notes[0].fieldTimes;
 		expect(ft.triage).toBe(t);
 		expect(ft.triageDue).toBe(t);
-		expect(app.notes[0].triageDue).toBe(presetAt('tomorrow', t));
+		expect(ft.snoozeStep).toBe(t);
+		expect(app.notes[0].triageDue).toBe(ladderAt(0, t));
+		expect(app.notes[0].snoozeStep).toBe(1);
 		expect(app.toast?.text).toBe('Snoozed · tomorrow');
-		app.setUi('snoozeLength', 'week');
+		expect(app.snoozeName(n.id)).toBe('3 days');
+		t += 5000;
 		app.answer(n.id, 'snooze');
-		const due = new Date(app.notes[0].triageDue);
-		expect(app.notes[0].triageDue).toBe(presetAt('week', t));
-		expect([due.getDay(), due.getHours()]).toEqual([1, 9]);
-		expect(app.toast?.text).toBe('Snoozed · next week');
+		expect(app.notes[0].triageDue).toBe(ladderAt(1, t));
+		expect(app.toast?.text).toBe('Snoozed · 3 days');
+		app.answer(n.id, 'snooze');
+		expect(app.notes[0].triageDue).toBe(ladderAt(2, t));
+		expect(app.snoozeName(n.id)).toBe('2 weeks');
 	});
 
-	it('an unknown stored snooze length falls back to tomorrow', async () => {
+	it('a chosen snooze is used once and still climbs the ladder', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		t += 5000;
+		app.snoozeUntil(n.id, presetAt('month', t));
+		expect(app.notes[0].triageDue).toBe(presetAt('month', t));
+		expect(app.notes[0].snoozeStep).toBe(1);
+		expect(app.notes[0].fieldTimes.snoozeStep).toBe(t);
+		app.answer(n.id, 'snooze');
+		expect(app.notes[0].triageDue).toBe(ladderAt(1, t));
+	});
+
+	it('keep, restore and an edit start the ladder over; undo puts it back', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.answer(n.id, 'snooze');
+		app.answer(n.id, 'snooze');
+		app.answer(n.id, 'keep');
+		expect(app.notes[0].snoozeStep).toBe(0);
+		app.undo();
+		expect(app.notes[0].snoozeStep).toBe(2);
+		app.answer(n.id, 'letGo');
+		app.answer(n.id, 'restore');
+		expect(app.notes[0].snoozeStep).toBe(0);
+		app.answer(n.id, 'snooze');
+		app.editContent(n.id, { content: 'more' });
+		expect(app.notes[0].snoozeStep).toBe(0);
+	});
+
+	it('an old stored snooze length is ignored', async () => {
 		const repo = await freshRepo();
-		await repo.putUi('snoozeLength', 'fortnight');
-		expect((await setup(repo)).ui.snoozeLength).toBe('tomorrow');
+		await repo.putUi('snoozeLength', 'month');
+		const app = await setup(repo);
+		expect('snoozeLength' in app.ui).toBe(false);
+		const n = app.createNote();
+		app.answer(n.id, 'snooze');
+		expect(app.notes[0].triageDue).toBe(ladderAt(0, t));
+	});
+
+	it('the snoozed-notes setting starts at fade and keeps an unknown value from breaking it', async () => {
+		expect((await setup()).ui.snoozedNotes).toBe('fade');
+		const repo = await freshRepo();
+		await repo.putUi('snoozedNotes', 'sideways');
+		expect((await setup(repo)).ui.snoozedNotes).toBe('fade');
 		const ok = await freshRepo();
-		await ok.putUi('snoozeLength', 'month');
-		expect((await setup(ok)).ui.snoozeLength).toBe('month');
+		await ok.putUi('snoozedNotes', 'tuck');
+		expect((await setup(ok)).ui.snoozedNotes).toBe('tuck');
 	});
 
 	it('load converts old Now notes once, quietly', async () => {
@@ -167,8 +212,7 @@ describe('AppState', () => {
 		await repoA.putNote(old());
 		const a = await setup(repoA);
 		t += 1000;
-		a.setUi('snoozeLength', 'month');
-		a.answer('old', 'snooze');
+		a.snoozeUntil('old', presetAt('month', t));
 		const fromA = a.noteSnapshot('old')!;
 		t += 5 * DAY;
 		const repoB = await freshRepo();

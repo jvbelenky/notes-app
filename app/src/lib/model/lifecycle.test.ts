@@ -9,6 +9,9 @@ import {
 	morningAfter,
 	snoozedUntil,
 	splitLater,
+	splitSnoozed,
+	ladderAt,
+	ladderName,
 	dueAt,
 	expiredTrash,
 	goneInDays,
@@ -89,8 +92,12 @@ const thu = new Date(2026, 11, 17, 15).getTime();
 const at = (d: number, h = 9, mo = 11, y = 2026) => new Date(y, mo, d, h).getTime();
 
 describe('keep and snooze', () => {
-	it('answerKeep puts the note in Now until the next morning', () => {
-		expect(answerKeep(mk(), thu)).toEqual({ triage: 'now', triageDue: at(18) });
+	it('answerKeep puts the note in Now until the next morning and resets the ladder', () => {
+		expect(answerKeep(mk({ snoozeStep: 3 }), thu)).toEqual({
+			triage: 'now',
+			triageDue: at(18),
+			snoozeStep: 0
+		});
 		expect(morningAfter(thu)).toBe(at(18));
 	});
 	it('kept note is due at the next morning, not before', () => {
@@ -98,8 +105,40 @@ describe('keep and snooze', () => {
 		expect(isDue(n, at(18, 8) + 59 * 60_000)).toBe(false);
 		expect(isDue(n, at(18))).toBe(true);
 	});
-	it('answerSnooze sets exactly triage and triageDue', () => {
-		expect(answerSnooze(mk(), at(20))).toEqual({ triage: 'on', triageDue: at(20) });
+	it('answerSnooze sets triage and triageDue and climbs the ladder a step', () => {
+		expect(answerSnooze(mk(), at(20))).toEqual({ triage: 'on', triageDue: at(20), snoozeStep: 1 });
+		expect(answerSnooze(mk({ snoozeStep: 4 }), at(20)).snoozeStep).toBe(5);
+	});
+});
+
+describe('snooze ladder', () => {
+	it('climbs tomorrow, 3 days, 1 week, 2 weeks, 1 month, 2 months, then 3 months', () => {
+		expect([0, 1, 2, 3].map((s) => ladderAt(s, thu))).toEqual([at(18), at(20), at(24), at(31)]);
+		expect(ladderAt(4, thu)).toBe(at(17, 9, 0, 2027));
+		expect(ladderAt(5, thu)).toBe(at(17, 9, 1, 2027));
+		expect(ladderAt(6, thu)).toBe(at(17, 9, 2, 2027));
+		expect(ladderAt(7, thu)).toBe(at(17, 9, 2, 2027));
+		expect(ladderAt(40, thu)).toBe(at(17, 9, 2, 2027));
+	});
+	it('a month from the 31st lands on the last day of a shorter month', () => {
+		const jan31 = new Date(2027, 0, 31, 15).getTime();
+		expect(ladderAt(4, jan31)).toBe(at(28, 9, 1, 2027));
+	});
+	it('names each step', () => {
+		expect([0, 1, 2, 3, 4, 5, 6, 9].map(ladderName)).toEqual([
+			'tomorrow',
+			'3 days',
+			'1 week',
+			'2 weeks',
+			'1 month',
+			'2 months',
+			'3 months',
+			'3 months'
+		]);
+	});
+	it('reads a missing or odd step as the first', () => {
+		expect(ladderAt(-2, thu)).toBe(at(18));
+		expect(ladderName(NaN)).toBe('tomorrow');
 	});
 });
 
@@ -133,6 +172,20 @@ describe('splitLater', () => {
 		const { main, later } = splitLater([far, soon, over, edge], thu);
 		expect(main.map((n) => n.id)).toEqual(['soon', 'edge']);
 		expect(later.map((n) => n.id)).toEqual(['over', 'far']);
+	});
+});
+
+describe('splitSnoozed', () => {
+	it('moves every snooze out of the main list, soonest return first', () => {
+		const sn = (id: string, ms: number) => mk({ id, triage: 'on', triageDue: thu + ms });
+		const far = sn('far', 30 * DAY);
+		const soon = sn('soon', DAY);
+		const past = sn('past', -1);
+		const kept = mk({ id: 'kept', triage: 'now', triageDue: thu + DAY });
+		const fresh = mk({ id: 'fresh' });
+		const { main, snoozed } = splitSnoozed([far, fresh, soon, past, kept], thu);
+		expect(main.map((n) => n.id)).toEqual(['fresh', 'past', 'kept']);
+		expect(snoozed.map((n) => n.id)).toEqual(['soon', 'far']);
 	});
 });
 

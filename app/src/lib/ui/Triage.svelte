@@ -8,7 +8,7 @@
 	import { ICON } from './icons';
 	import { clock } from './clock.svelte';
 	import { pushBackLayer } from './backLayers';
-	import type { SnoozeKey } from './noteActions';
+	import { presetAt, type SnoozeKey } from './noteActions';
 	import TriageCard from './TriageCard.svelte';
 	import TriageEditor from './TriageEditor.svelte';
 	import SnoozePicker from './SnoozePicker.svelte';
@@ -79,9 +79,9 @@
 		pickFrom = e.currentTarget as HTMLElement;
 		picking = true;
 	}
+	// a length or date from the list snoozes this note once; the ladder still climbs
 	function pickLength(key: SnoozeKey) {
-		app.setUi('snoozeLength', key);
-		picking = false;
+		pickDate(presetAt(key, Date.now()));
 	}
 	function pickDate(at: number) {
 		picking = false;
@@ -180,7 +180,7 @@
 		<div class="tri-mrow">
 			<button class="tri-skip" onclick={skip}>{@html ICON.skip}<span>Skip</span></button>
 			<button class="tri-skip tri-len" onclick={openPicker}>
-				<span>Snooze · {app.snoozeName()}</span>{@html ICON.chevD}
+				<span>Snooze · {app.snoozeName(top.id)}</span>{@html ICON.chevD}
 			</button>
 		</div>
 		<div class="tri-acts">
@@ -197,7 +197,7 @@
 							<span class="lbl">{b.label}</span>
 						</button>
 						<button class="len" aria-label="Snooze length" onclick={openPicker}>
-							{app.snoozeName()} ▾
+							{app.snoozeName(top.id)} ▾
 						</button>
 					</div>
 				{:else}

@@ -55,11 +55,41 @@ export function stackOrder(notes: Note[], now: number, skipped: Map<string, numb
 }
 
 export function answerKeep(n: Note, now: number): Partial<Note> {
-	return { triage: 'now', triageDue: morningAfter(now) };
+	return { triage: 'now', triageDue: morningAfter(now), snoozeStep: 0 };
 }
 
+/** Snoozes until `at`, chosen or the ladder's; either way the ladder climbs a step. */
 export function answerSnooze(n: Note, at: number): Partial<Note> {
-	return { triage: 'on', triageDue: at };
+	return { triage: 'on', triageDue: at, snoozeStep: rung(n.snoozeStep) + 1 };
+}
+
+/** The default snooze lengths, one step further each snooze in a row: days, or months. */
+const LADDER: { days?: number; months?: number; name: string }[] = [
+	{ days: 1, name: 'tomorrow' },
+	{ days: 3, name: '3 days' },
+	{ days: 7, name: '1 week' },
+	{ days: 14, name: '2 weeks' },
+	{ months: 1, name: '1 month' },
+	{ months: 2, name: '2 months' },
+	{ months: 3, name: '3 months' }
+];
+
+const rung = (step: number) =>
+	Number.isFinite(step) && step > 0 ? Math.min(Math.floor(step), LADDER.length - 1) : 0;
+
+/** When a snooze at ladder `step` returns: 09:00 local, that many days or months on. */
+export function ladderAt(step: number, now: number): number {
+	const { days = 0, months = 0 } = LADDER[rung(step)];
+	const d = new Date(now);
+	const [y, m, day] = [d.getFullYear(), d.getMonth(), d.getDate()];
+	if (!months) return at9(new Date(y, m, day + days));
+	const lastDay = new Date(y, m + months + 1, 0).getDate();
+	return at9(new Date(y, m + months, Math.min(day, lastDay)));
+}
+
+/** The ladder's length at `step`, lower-cased: "tomorrow", "3 days", "1 week". */
+export function ladderName(step: number): string {
+	return LADDER[rung(step)].name;
 }
 
 /** When a live snooze returns, or null if the note isn't snoozed. */
@@ -95,6 +125,15 @@ export function splitLater(notes: Note[], now: number): { main: Note[]; later: N
 	return {
 		main: notes.filter((n) => !isLater(n)),
 		later: notes.filter(isLater).sort((a, b) => a.triageDue - b.triageDue)
+	};
+}
+
+/** Every live snooze, out of the main list and soonest return first (the "Tuck away" setting). */
+export function splitSnoozed(notes: Note[], now: number): { main: Note[]; snoozed: Note[] } {
+	const isSnoozed = (n: Note) => snoozedUntil(n, now) !== null;
+	return {
+		main: notes.filter((n) => !isSnoozed(n)),
+		snoozed: notes.filter(isSnoozed).sort((a, b) => a.triageDue - b.triageDue)
 	};
 }
 
