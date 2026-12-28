@@ -13,6 +13,7 @@
 	import { byEdited } from '../model/search';
 	import type { Note, Tag, Version } from '../model/types';
 	import type { ChipPhase } from '../gestures/pointer';
+	import type { TagSpaceOpen, TagSpaceOpts } from '../gestures/drops';
 	import { isPhone, newNote } from './noteActions';
 	import ConflictBanner from './ConflictBanner.svelte';
 	import { getEditor } from './editorHandle';
@@ -40,7 +41,7 @@
 	let sync = $state.raw<SyncSetup | null>(null);
 	let settingsOpen = $state(false);
 	let history = $state<{ noteId: string; versionId: string | null } | null>(null);
-	let tagSpace = $state<{ noteId: string; mode: 'drag' | 'tap' } | null>(null);
+	let tagSpace = $state<TagSpaceOpen | null>(null);
 	let tagSpaceRef = $state<{
 		moveChip(x: number, y: number): void;
 		drop(x: number, y: number): boolean;
@@ -116,7 +117,8 @@
 			const w = window as unknown as Record<string, unknown>;
 			w.__seed = (n: Note[], t: Tag[]) => app.seed(n, t);
 			w.__tags = () => $state.snapshot(app.tags);
-			w.__openTagSpace = (noteId: string, mode: 'drag' | 'tap') => (tagSpace = { noteId, mode });
+			w.__openTagSpace = (noteId: string, mode: 'drag' | 'tap', opts: TagSpaceOpts = {}) =>
+				(tagSpace = { noteId, mode, ...opts });
 			w.__tagSpace = {
 				moveChip: (x: number, y: number) => tagSpaceRef?.moveChip(x, y),
 				drop: (x: number, y: number) => tagSpaceRef?.drop(x, y)
@@ -231,7 +233,7 @@
 	// the list opens the bubbles, and a finger carried into them drives the chip
 	$effect(() => {
 		const open = (e: Event) => {
-			tagSpace = (e as CustomEvent<{ noteId: string; mode: 'drag' | 'tap' }>).detail;
+			tagSpace = (e as CustomEvent<TagSpaceOpen>).detail;
 			flushSync();
 		};
 		const drive = (e: Event) => {

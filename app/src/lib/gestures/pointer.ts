@@ -1,8 +1,10 @@
-// Dragging in the list. The mouse uses HTML drag and drop, and click-and-hold on a row
-// opens the tag bubbles; a finger is handled in touchDrag.ts. The drop rules are in drops.ts.
+// Dragging in the list. The mouse uses HTML drag and drop: a note row picked up opens the
+// tag bubbles over the note pane at once, while the list keeps taking its own drops.
+// Click-and-hold on a row opens the bubbles too; a finger is handled in touchDrag.ts.
+// The drop rules are in drops.ts.
 import { app } from '../state/app.svelte';
 import { DESKTOP_HOLD_MS } from './classify';
-import { createDrops, openTagSpace, taggable, type ListDragHost } from './drops';
+import { carried, chip, createDrops, openTagSpace, taggable, type ListDragHost } from './drops';
 import { installTouchDrag } from './touchDrag';
 
 export type { ChipPhase, ListDragHost, ZonePlace } from './drops';
@@ -14,7 +16,24 @@ const MOUSE_SLOP = 5;
 
 export function installListDrag(list: HTMLElement, host: ListDragHost): () => void {
 	const drops = createDrops(list, host);
-	const inZone = (t: EventTarget | null) => t instanceof Element && !!t.closest('[data-tagzone]');
+	const inSpace = (t: EventTarget | null) => t instanceof Element && !!t.closest('[data-tagspace]');
+	// this drag opened the bubbles, and has not yet been let go in them
+	let bubbles = false;
+
+	/** The bubbles go over the note pane, leaving the list free to take drops. */
+	function openBubbles(id: string) {
+		if (!drops.drag || drops.drag.id !== id || !taggable(id)) return;
+		const r = document.querySelector('[data-main]')?.getBoundingClientRect();
+		const area =
+			r && r.width > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : undefined;
+		bubbles = true;
+		openTagSpace(id, 'drag', { ids: carried(id), acts: true, area, chip: false });
+	}
+	function closeBubbles() {
+		if (!bubbles) return;
+		bubbles = false;
+		chip(0, 0, 'cancel');
+	}
 
 	function dragstart(e: DragEvent) {
 		const target = e.target as Element;
@@ -23,36 +42,44 @@ export function installListDrag(list: HTMLElement, host: ListDragHost): () => vo
 		const el = row ?? head;
 		if (!el || !e.dataTransfer) return;
 		cancelHold();
+		closeBubbles();
 		const id = row ? row.dataset.id! : head!.dataset.tag!;
 		drops.begin({ kind: row ? 'note' : 'proj', id, el });
 		e.dataTransfer.effectAllowed = 'move';
 		e.dataTransfer.setData('text/plain', id);
 		// changing the page inside dragstart would cancel the drag
-		setTimeout(() => drops.showZone(), 0);
+		if (row) setTimeout(() => openBubbles(id), 0);
 		requestAnimationFrame(() => drops.drag?.el.classList.add('dragging'));
 	}
 	function dragover(e: DragEvent) {
 		if (!drops.drag) return;
-		const v = drops.edgeSpeed(e.clientY);
-		if (v && list.contains(e.target as Node)) list.scrollTop += v * 3;
-		const z = inZone(e.target);
-		host.zoneHot(z);
-		if (z) {
+		if (bubbles && inSpace(e.target)) {
 			drops.clear();
 			e.preventDefault();
-		} else if (drops.mark(e.target, e.clientY)) e.preventDefault();
+			chip(e.clientX, e.clientY, 'move');
+			return;
+		}
+		const v = drops.edgeSpeed(e.clientY);
+		if (v && list.contains(e.target as Node)) list.scrollTop += v * 3;
+		if (drops.mark(e.target, e.clientY)) e.preventDefault();
 	}
 	function drop(e: DragEvent) {
-		const d = drops.drag;
-		if (!d) return;
+		if (!drops.drag) return;
 		e.preventDefault();
-		if (inZone(e.target)) {
+		if (bubbles && inSpace(e.target)) {
+			bubbles = false;
 			drops.end();
-			openTagSpace(d.id, 'tap');
+			chip(e.clientX, e.clientY, 'drop');
 			return;
 		}
 		drops.perform();
 		drops.end();
+		closeBubbles();
+	}
+	/** Let go anywhere else, or Esc: the bubbles close. */
+	function dragend() {
+		drops.end();
+		closeBubbles();
 	}
 
 	let held = false;
@@ -90,9 +117,9 @@ export function installListDrag(list: HTMLElement, host: ListDragHost): () => vo
 		e.preventDefault();
 	}
 
-	const end = () => drops.end();
 	list.addEventListener('dragstart', dragstart);
-	list.addEventListener('dragend', end);
+	// on the page: a row dropped away (archived, trashed) is gone from the list by now
+	document.addEventListener('dragend', dragend);
 	document.addEventListener('dragover', dragover);
 	document.addEventListener('drop', drop);
 	list.addEventListener('mousedown', mousedown);
@@ -100,7 +127,7 @@ export function installListDrag(list: HTMLElement, host: ListDragHost): () => vo
 	const offTouch = installTouchDrag(list, drops, host);
 	return () => {
 		list.removeEventListener('dragstart', dragstart);
-		list.removeEventListener('dragend', end);
+		document.removeEventListener('dragend', dragend);
 		document.removeEventListener('dragover', dragover);
 		document.removeEventListener('drop', drop);
 		list.removeEventListener('mousedown', mousedown);

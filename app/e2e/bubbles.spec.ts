@@ -118,18 +118,29 @@ test.describe('tag bubbles', () => {
 	test('+ New: typing a name and Enter creates the tag and assigns it', async ({ page }) => {
 		await open(page, 'tap');
 		await bub(page, '@new').click({ force: true });
-		await page.locator('[data-tagspace] input').fill('house');
+		await page.getByRole('textbox', { name: 'Tag name' }).fill('house');
 		await page.keyboard.press('Enter');
 		await expect(page.locator('[data-bub]', { hasText: 'house' })).toHaveClass(/on/);
 	});
 
-	test('+ New: Esc cancels without creating or closing', async ({ page }) => {
+	test('+ New named like a tag there is uses that tag', async ({ page }) => {
 		await open(page, 'tap');
+		const before = await page.locator('[data-bub]').count();
 		await bub(page, '@new').click({ force: true });
-		await page.locator('[data-tagspace] input').fill('house');
+		await page.getByRole('textbox', { name: 'Tag name' }).fill('Home');
+		await page.keyboard.press('Enter');
+		await expect(bub(page, 'home')).toHaveClass(/on/);
+		await expect(page.locator('[data-bub]')).toHaveCount(before);
+	});
+
+	test('+ New: Esc left unnamed takes it back without closing', async ({ page }) => {
+		await open(page, 'tap');
+		const before = await page.locator('[data-bub]').count();
+		await bub(page, '@new').click({ force: true });
+		await expect(page.locator('[data-bub]')).toHaveCount(before + 1);
 		await page.keyboard.press('Escape');
-		await expect(page.locator('[data-tagspace] input')).toHaveCount(0);
-		await expect(page.locator('[data-bub]', { hasText: 'house' })).toHaveCount(0);
+		await expect(page.locator('[data-bubedit]')).toHaveCount(0);
+		await expect(page.locator('[data-bub]')).toHaveCount(before);
 		await expect(page.locator('[data-tagspace]')).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(page.locator('[data-tagspace]')).toHaveCount(0);
@@ -230,7 +241,7 @@ test.describe('tag bubbles', () => {
 			[h.x, h.y]
 		);
 		expect([first, second]).toEqual([false, false]);
-		await expect(page.getByRole('textbox', { name: 'New project name' })).toBeVisible();
+		await expect(page.getByRole('textbox', { name: 'Tag name' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		expect(await onBubbles(page)).toEqual([]);
 	});
@@ -376,16 +387,25 @@ test.describe('tag bubbles', () => {
 		await expect(level(page)).toHaveAttribute('data-level', 'e', { timeout: 2500 });
 	});
 
-	test('zooming closes a half-typed new tag', async ({ page }) => {
+	test('zooming puts away the tag being named, keeping its name', async ({ page }) => {
 		await open(page, 'tap', [note('n')], NESTED);
 		await bub(page, '@new').click({ force: true });
-		await page.locator('[data-tagspace] input').fill('house');
+		await page.getByRole('textbox', { name: 'Tag name' }).fill('house');
 		await bub(page, 'work').locator('.gname').first().click({ force: true });
 		await expect(level(page)).toHaveAttribute('data-level', 'work');
-		await expect(page.locator('[data-tagspace] input')).toHaveCount(0);
+		await expect(page.locator('[data-bubedit]')).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await expect(level(page)).toHaveAttribute('data-level', '');
-		await expect(page.locator('[data-tagspace] input')).toHaveCount(0);
+		await expect(page.locator('[data-bub]', { hasText: 'house' })).toHaveClass(/on/);
+	});
+
+	test('zoomed, a tap on the membrane name tags the note with it', async ({ page }) => {
+		await open(page, 'tap', [note('n')], NESTED);
+		await bub(page, 'work').locator('.gname').first().click({ force: true });
+		await expect(level(page)).toHaveAttribute('data-level', 'work');
+		await page.locator('.ts-level .lname').click();
+		await expect(page.locator('.ts-level')).toHaveClass(/on/);
+		expect(await onBubbles(page)).toEqual(['work']);
 	});
 
 	test('tap mode: long-press a top-layer parent tags it; Esc steps out one level', async ({

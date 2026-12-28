@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { flushSync } from 'svelte';
 	import { app } from '../state/app.svelte';
-	import { hitBubble } from '../gestures/bubbleHit';
+	import { bubbleZone, hitBubble, planBubbleDrop, type BubbleZone } from '../gestures/bubbleHit';
 	import { HOLD_ZOOM, vibrate } from '../gestures/drops';
 	import { pushKeyLayer } from '../keys';
-	import { nextColor } from '../model/tags';
 	import { childrenOf, parentOf, shownColor } from '../model/tree';
 	import { snippet } from '../model/search';
 	import type { Tag } from '../model/types';
+	import BubbleEdit from './BubbleEdit.svelte';
+	import { actsFor, type ActKey } from './bubbleActs';
 	import { ICON } from './icons';
 
 	let {
@@ -15,18 +16,35 @@
 		mode,
 		floating,
 		onclose,
-		still = false
+		still = false,
+		ids,
+		acts = false,
+		area,
+		chip: showChip = true
 	}: {
 		noteId: string;
 		mode: 'drag' | 'tap';
 		floating: boolean;
 		onclose: () => void;
 		still?: boolean;
+		/** Every note carried in (a picked group); the note alone when absent. */
+		ids?: string[];
+		/** Drop targets along the bottom: Unsnooze, Archive, Trash. */
+		acts?: boolean;
+		area?: { left: number; top: number; width: number; height: number };
+		/** Draws the chip under the pointer; the mouse brings its own drag image. */
+		chip?: boolean;
 	} = $props();
 
 	const note = $derived(app.notes.find((n) => n.id === noteId));
-	const has = (id: string) => !!note && note.tags.includes(id);
+	const noteIds = $derived(ids?.length ? ids : [noteId]);
+	const notes = $derived(app.notes.filter((n) => noteIds.includes(n.id)));
+	/** Every note carried in has it. */
+	const has = (id: string) => notes.length > 0 && notes.every((n) => n.tags.includes(id));
 	const hasKids = (id: string) => childrenOf(app.tags, id).length > 0;
+	/** Tags them all, or takes it off all when each has it already. */
+	const toggle = (id: string) =>
+		noteIds.length > 1 ? app.tagMany(noteIds, id) : app.toggleTag(noteId, id);
 
 	/** The membrane zoomed into, filling the space; null is the top layer. */
 	let level = $state<string | null>(null);
@@ -34,9 +52,8 @@
 	const here = $derived(app.tags.find((t) => t.id === level) ?? null);
 	const shown = $derived(childrenOf(app.tags, here?.id ?? null));
 	const zoom = (id: string | null) => {
+		commitEdit();
 		level = id;
-		naming = false;
-		name = '';
 		flushSync();
 	};
 	const stepOut = () => here && zoom(parentOf(app.tags, here.id));
@@ -48,16 +65,23 @@
 
 	let root: HTMLDivElement;
 	let hot = $state<string | null>(null);
+	let hotAct = $state<ActKey | null>(null);
 	let chip = $state<{ x: number; y: number } | null>(null);
-	let naming = $state(false);
-	let name = $state('');
 	let closing = $state<string | null>(null);
+
+	/** The tag being edited in place; a fresh one goes if left without a name. */
+	let edit = $state<{ id: string; fresh: boolean; close: boolean } | null>(null);
+	let draft = $state('');
+
+	const targets = $derived(acts && mode === 'drag' && !edit ? actsFor(notes, Date.now()) : []);
 
 	const chipText = $derived(note ? note.title.trim() || snippet(note).slice(0, 60) : '');
 	const chipColor = $derived.by(() => {
 		const t = app.tags.find((x) => x.id === note?.tags[0]);
 		return t ? shownColor(app.tags, t.id) : 'var(--t-gray)';
 	});
+	/** A bubble's name, as typed while it is being edited. */
+	const nameOf = (t: Tag) => (edit?.id === t.id ? draft.trim() : t.name);
 
 	// bubbles drift at slightly different phases
 	const delay = (t: Tag) => -(((t.id.charCodeAt(0) * 7 + t.name.length * 13) % 30) / 10);
@@ -65,12 +89,56 @@
 	$effect(() => {
 		return pushKeyLayer((e) => {
 			if (e.key !== 'Escape') return false;
-			if (naming) naming = false;
+			if (edit) commitEdit();
 			else if (here) stepOut();
 			else onclose();
 			return true;
 		});
 	});
+
+	// ── editing in place ──────────────────────────────────────────
+
+	function openEdit(id: string) {
+		commitEdit();
+		const t = app.tags.find((x) => x.id === id);
+		if (!t) return;
+		edit = { id, fresh: false, close: false };
+		draft = t.name;
+	}
+
+	/** + New: a tag with the notes on it, named on the spot; `close` closes the bubbles after. */
+	function newTag(close: boolean) {
+		commitEdit();
+		let id = '';
+		// one step of history, so leaving it unnamed takes back the tagging too
+		app.editTags(null, () => {
+			id = app.addTag({ name: '' }).id;
+			toggle(id);
+		});
+		edit = { id, fresh: true, close };
+		draft = '';
+	}
+
+	/** Keeps the name typed. A new tag left unnamed is taken back; named like another, that one is used. */
+	function commitEdit() {
+		const e = edit;
+		if (!e) return;
+		edit = null;
+		const t = app.tags.find((x) => x.id === e.id);
+		const v = draft.trim();
+		draft = '';
+		if (t) {
+			const same = app.tags.find((x) => x.id !== e.id && x.name.toLowerCase() === v.toLowerCase());
+			if (e.fresh && !v) app.discardNewTag(e.id);
+			else if (e.fresh && same) {
+				app.discardNewTag(e.id);
+				if (!has(same.id)) toggle(same.id);
+			} else if (v && v !== t.name) app.renameTag(e.id, v);
+		}
+		if (e.close) onclose();
+	}
+
+	// ── a note carried in ─────────────────────────────────────────
 
 	function rects() {
 		// zoomed, only the parts of bubbles showing in the membrane's scroll box can be hit
@@ -98,6 +166,16 @@
 	/** The innermost bubble under the point: inside the zoomed membrane, off its bubbles, the membrane. */
 	function hitAt(x: number, y: number): string | null {
 		return hitBubble(rects(), x, y) ?? (here && inRim(x, y) ? here.id : null);
+	}
+
+	/** The drop target under the point, if any. */
+	function actAt(x: number, y: number): ActKey | null {
+		for (const el of root.querySelectorAll<HTMLElement>('[data-act]')) {
+			const r = el.getBoundingClientRect();
+			if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+				return el.dataset.act as ActKey;
+		}
+		return null;
 	}
 
 	// the chip resting on a bubble with tags inside, zooming in once it has rested long enough
@@ -136,10 +214,20 @@
 		clearTimeout(closeTimer);
 		stopHold();
 		endPress();
+		commitEdit();
 	});
 
 	export function moveChip(x: number, y: number): void {
 		chip = { x, y };
+		const a = actAt(x, y);
+		if (a) {
+			if (a !== hotAct) vibrate(5);
+			hotAct = a;
+			hot = null;
+			stopHold();
+			return;
+		}
+		hotAct = null;
 		if (here) {
 			const inside = inRim(x, y);
 			if (!inside && !out) {
@@ -163,16 +251,24 @@
 		} else stopHold();
 	}
 
-	/** Returns true if the drop tagged the note. */
+	/** Returns true if the drop tagged the notes or sent them to a target. */
 	export function drop(x: number, y: number): boolean {
 		if (dropped) return false;
 		dropped = true;
 		chip = null;
 		stopHold();
+		const a = actAt(x, y);
+		hotAct = null;
+		if (a) {
+			hot = null;
+			app.sendMany(noteIds, a);
+			onclose();
+			return true;
+		}
 		const id = hitAt(x, y);
 		hot = null;
 		if (id === '@new') {
-			naming = true;
+			newTag(true);
 			return false;
 		}
 		if (!id) {
@@ -183,63 +279,198 @@
 			onclose();
 			return false;
 		}
-		app.toggleTag(noteId, id);
+		toggle(id);
 		closing = id;
 		closeTimer = setTimeout(onclose, 260);
 		return true;
 	}
 
-	// a press on a bubble with tags inside: held long enough, it tags the note instead of zooming
-	let press: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
-	let longPressed = false;
+	// ── pressing and dragging the bubbles themselves ──────────────
+
+	/**
+	 * A press on a bubble. With a mouse, moving drags it, and holding a bubble with tags inside
+	 * tags the note with it. With a finger, a long-press lifts it: let go still to edit it, or
+	 * move to drag it.
+	 */
+	let press: {
+		id: string;
+		pointer: number;
+		touch: boolean;
+		x: number;
+		y: number;
+		lifted: boolean;
+		timer: ReturnType<typeof setTimeout>;
+	} | null = null;
+	/** The bubble being dragged, how far it has moved, and where it would land. */
+	let moving = $state<{
+		id: string;
+		dx: number;
+		dy: number;
+		over: { id: string | null; zone: BubbleZone } | null;
+	} | null>(null);
+	// a press that held, edited or dragged is not also a tap
+	let swallow = false;
+	let lastTouch = false;
 
 	function endPress() {
 		if (press) clearTimeout(press.timer);
 		press = null;
+		moving = null;
+		removeEventListener('pointermove', pointerMove);
+		removeEventListener('pointerup', pointerUp);
+		removeEventListener('pointercancel', pointerCancel);
+		removeEventListener('touchmove', holdTouch);
 	}
 
 	function pointerDown(e: PointerEvent) {
 		endPress();
-		longPressed = false;
-		if (e.button !== 0) return;
-		const id = (e.target as HTMLElement).closest<HTMLElement>('[data-bub]')?.dataset.bub;
-		if (!id || id === '@new' || !hasKids(id)) return;
+		swallow = false;
+		lastTouch = e.pointerType !== 'mouse';
+		if (e.button !== 0 || chip) return;
+		const target = e.target as HTMLElement;
+		if (target.closest('[data-bubedit]')) return;
+		const el = target.closest<HTMLElement>('[data-bub]');
+		const id = el?.dataset.bub;
+		if (!el || !id || id === '@new' || el.classList.contains('ts-level')) return;
+		const touch = lastTouch;
 		press = {
+			id,
+			pointer: e.pointerId,
+			touch,
 			x: e.clientX,
 			y: e.clientY,
+			lifted: false,
 			timer: setTimeout(() => {
-				press = null;
-				longPressed = true;
-				app.toggleTag(noteId, id);
-				vibrate(8);
+				if (!press) return;
+				if (touch) {
+					press.lifted = true;
+					vibrate(8);
+				} else if (hasKids(id)) {
+					swallow = true;
+					toggle(id);
+					vibrate(8);
+					endPress();
+				}
 			}, LONG_PRESS)
 		};
+		addEventListener('pointermove', pointerMove);
+		addEventListener('pointerup', pointerUp);
+		addEventListener('pointercancel', pointerCancel);
+		// a lifted bubble moves with the finger, not the page
+		addEventListener('touchmove', holdTouch, { passive: false });
+	}
+
+	function holdTouch(e: TouchEvent) {
+		if (press?.lifted) e.preventDefault();
 	}
 
 	function pointerMove(e: PointerEvent) {
-		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= STILL_PX) endPress();
+		const p = press;
+		if (!p || e.pointerId !== p.pointer) return;
+		const dx = e.clientX - p.x;
+		const dy = e.clientY - p.y;
+		if (!moving) {
+			if (Math.hypot(dx, dy) < STILL_PX) return;
+			// a finger that moves before the long-press is scrolling
+			if (p.touch && !p.lifted) return endPress();
+			clearTimeout(p.timer);
+			commitEdit();
+		}
+		moving = { id: p.id, dx, dy, over: landing(p.id, e.clientX, e.clientY) };
+	}
+
+	function pointerUp(e: PointerEvent) {
+		const p = press;
+		if (!p || e.pointerId !== p.pointer) return;
+		const m = moving;
+		endPress();
+		if (m) {
+			swallow = true;
+			if (m.over) place(m.id, m.over.id, m.over.zone);
+		} else if (p.lifted) {
+			swallow = true;
+			openEdit(p.id);
+		}
+	}
+
+	function pointerCancel(e: PointerEvent) {
+		if (press && e.pointerId === press.pointer) endPress();
+	}
+
+	/** Where a bubble dragged to the point would go, or null where it changes nothing. */
+	function landing(id: string, x: number, y: number) {
+		// the dragged bubble lets the pointer through to what is under it
+		const under = document.elementFromPoint(x, y);
+		if (!under || !root.contains(under)) return null;
+		if (under.closest('[data-bubedit], .ts-foot, .ts-acts')) return null;
+		const el = under.closest<HTMLElement>('[data-bub]');
+		let over: string | null;
+		let zone: BubbleZone = 'into';
+		if (!el) {
+			// open space at the top layer takes it to the top; zoomed, outside the rim, nowhere
+			if (here) return null;
+			over = null;
+		} else if (el.dataset.bub === '@new') return null;
+		else if (el.classList.contains('ts-level')) over = here?.id ?? null;
+		else {
+			over = el.dataset.bub!;
+			const r = el.getBoundingClientRect();
+			zone = bubbleZone((x - r.left) / r.width, el.classList.contains('grp'));
+		}
+		return planBubbleDrop(app.tags, id, over, zone) ? { id: over, zone } : null;
+	}
+
+	/** Files or reorders a dragged bubble: one step of history. */
+	function place(id: string, over: string | null, zone: BubbleZone) {
+		const plan = planBubbleDrop(app.tags, id, over, zone);
+		if (!plan) return;
+		app.editTags(null, () => {
+			if (plan.parent !== parentOf(app.tags, id)) {
+				if (plan.parent === null) app.fileTag(id, null);
+				else app.fileProject(id, plan.parent);
+			}
+			if (plan.between) app.reorderTag(id, plan.between.above, plan.between.below);
+		});
+	}
+
+	/** Right-click edits a bubble (a long-press does on a phone). */
+	function contextMenu(e: MouseEvent) {
+		e.preventDefault();
+		if (lastTouch || chip) return;
+		const id = (e.target as HTMLElement).closest<HTMLElement>('[data-bub]')?.dataset.bub;
+		if (id && id !== '@new') openEdit(id);
 	}
 
 	function click(e: MouseEvent) {
-		if (longPressed) {
-			longPressed = false;
+		if (swallow) {
+			swallow = false;
 			return;
 		}
 		const target = e.target as HTMLElement;
+		if (target.closest('[data-bubedit]')) return;
 		const el = target.closest<HTMLElement>('[data-bub]');
 		const id = el?.dataset.bub;
+		// a press away from the tag being edited puts it away first
+		if (edit) {
+			const close = edit.close;
+			commitEdit();
+			if (close || (!id && !target.closest('.ts-done'))) return;
+		}
 		if (id === '@new') {
-			naming = true;
+			newTag(false);
 			return;
 		}
-		// inside the zoomed membrane, off its bubbles
-		if (el?.classList.contains('ts-level')) return;
+		// inside the zoomed membrane: its name tags the note with it, the rest of it does nothing
+		if (el?.classList.contains('ts-level')) {
+			if (here && target.closest('.lname')) toggle(here.id);
+			return;
+		}
 		if (id) {
 			if (hasKids(id)) zoom(id);
-			else app.toggleTag(noteId, id);
+			else toggle(id);
 			return;
 		}
-		if (target.closest('.naming, .ts-note')) return;
+		if (target.closest('.ts-note')) return;
 		if (here && !target.closest('.ts-done')) stepOut();
 		else onclose();
 	}
@@ -250,49 +481,35 @@
 		e.preventDefault();
 		zoom(id);
 	}
-
-	function focus(el: HTMLInputElement) {
-		el.focus();
-	}
-
-	function nameKey(e: KeyboardEvent) {
-		if (e.key !== 'Enter') return;
-		e.preventDefault();
-		const v = name.trim();
-		if (!v) return;
-		const t =
-			app.tags.find((x) => x.name.toLowerCase() === v.toLowerCase()) ?? app.addTag({ name: v });
-		if (!has(t.id)) app.toggleTag(noteId, t.id);
-		naming = false;
-		name = '';
-		if (mode === 'drag') onclose();
-	}
-
-	function onBlur() {
-		if (!name.trim()) naming = false;
-	}
 </script>
 
 {#snippet bubble(t: Tag, kid: boolean)}
 	{@const kids = childrenOf(app.tags, t.id)}
 	{@const on = has(t.id)}
+	{@const lifted = moving?.id === t.id}
+	{@const over = moving?.over?.id === t.id ? moving.over.zone : null}
 	{#if kids.length}
 		<div
 			class="bub grp"
 			class:kid
 			class:on
-			class:hot={hot === t.id}
+			class:hot={hot === t.id || over === 'into'}
 			class:gulp={closing === t.id}
+			class:lifted
+			class:editing={edit?.id === t.id}
+			class:before={over === 'before'}
+			class:after={over === 'after'}
 			data-bub={t.id}
 			role="button"
 			tabindex="0"
 			aria-pressed={on}
 			style:--c={shownColor(app.tags, t.id)}
 			style:--dl="{delay(t)}s"
+			style:translate={lifted ? `${moving!.dx}px ${moving!.dy}px` : null}
 			onkeydown={(e) => groupKey(e, t.id)}
 		>
 			<span class="gname"
-				>{#if on}{@html ICON.check}{/if}{t.name}</span
+				>{#if on}{@html ICON.check}{/if}{nameOf(t)}</span
 			>
 			<div class="kids">
 				{#each kids as k (k.id)}{@render bubble(k, true)}{/each}
@@ -304,14 +521,19 @@
 			class:kid
 			class:on
 			class:still
-			class:hot={hot === t.id}
+			class:hot={hot === t.id || over === 'into'}
 			class:gulp={closing === t.id}
+			class:lifted
+			class:editing={edit?.id === t.id}
+			class:before={over === 'before'}
+			class:after={over === 'after'}
 			data-bub={t.id}
 			aria-pressed={on}
 			style:--c={shownColor(app.tags, t.id)}
 			style:--dl="{delay(t)}s"
+			style:translate={lifted ? `${moving!.dx}px ${moving!.dy}px` : null}
 		>
-			{#if on}{@html ICON.check}{/if}<span>{t.name}</span>
+			{#if on}{@html ICON.check}{/if}<span>{nameOf(t)}</span>
 		</button>
 	{/if}
 {/snippet}
@@ -321,29 +543,31 @@
 	class="tag-space"
 	class:float={floating}
 	class:drag={mode === 'drag'}
+	class:acts={targets.length > 0}
 	class:still
 	data-tagspace
 	data-level={here?.id ?? ''}
 	bind:this={root}
+	style:left={area ? area.left + 'px' : null}
+	style:top={area ? area.top + 'px' : null}
+	style:width={area ? area.width + 'px' : null}
+	style:height={area ? area.height + 'px' : null}
 	onclick={click}
 	onpointerdown={pointerDown}
-	onpointermove={pointerMove}
-	onpointerup={endPress}
-	onpointercancel={endPress}
-	oncontextmenu={(e) => e.preventDefault()}
+	oncontextmenu={contextMenu}
 >
 	{#key here?.id}
 		{#if here}
 			<div
 				class="ts-level"
 				class:on={has(here.id)}
-				class:hot={hot === here.id}
+				class:hot={hot === here.id || (!!moving?.over && moving.over.id === here.id)}
 				class:gulp={closing === here.id}
 				data-bub={here.id}
 				style:--c={shownColor(app.tags, here.id)}
 			>
 				<span class="gname lname"
-					>{#if has(here.id)}{@html ICON.check}{/if}{here.name}</span
+					>{#if has(here.id)}{@html ICON.check}{/if}{nameOf(here)}</span
 				>
 				<div class="ts-cloud">
 					{#each shown as t (t.id)}{@render bubble(t, false)}{/each}
@@ -352,26 +576,26 @@
 		{:else}
 			<div class="ts-cloud">
 				{#each shown as t (t.id)}{@render bubble(t, false)}{/each}
-				{#if naming}
-					<div class="bub new naming" style:--c="var(--t-{nextColor(app.tags)})">
-						<input
-							placeholder="New project"
-							aria-label="New project name"
-							autocomplete="off"
-							bind:value={name}
-							use:focus
-							onkeydown={nameKey}
-							onblur={onBlur}
-						/>
-					</div>
-				{:else}
-					<button class="bub new" class:hot={hot === '@new'} data-bub="@new" style:--dl="-1.3s">
-						{@html ICON.plus}<span>New</span>
-					</button>
-				{/if}
+				<button class="bub new" class:hot={hot === '@new'} data-bub="@new" style:--dl="-1.3s">
+					{@html ICON.plus}<span>New</span>
+				</button>
 			</div>
 		{/if}
 	{/key}
+	{#if edit}
+		{#key edit.id}
+			<BubbleEdit id={edit.id} bind:draft ondone={commitEdit} />
+		{/key}
+	{/if}
+	{#if targets.length}
+		<div class="ts-acts">
+			{#each targets as a (a.key)}
+				<div class="ts-act {a.key}" class:hot={hotAct === a.key} data-act={a.key}>
+					{@html a.icon}<span>{a.label}</span>
+				</div>
+			{/each}
+		</div>
+	{/if}
 	{#if mode === 'tap' && note}
 		<div class="ts-foot">
 			<div class="ts-note">
@@ -387,7 +611,7 @@
 		</div>
 	{/if}
 </div>
-{#if chip}
+{#if chip && showChip}
 	<div class="ts-chip" style:left="{chip.x}px" style:top="{chip.y}px" style:--c={chipColor}>
 		<b>{chipText}</b>
 	</div>
@@ -632,19 +856,86 @@
 		background: var(--panel);
 		box-shadow: none;
 	}
-	.bub.new.naming {
-		padding: 8px 10px;
+	/* a bubble being dragged: the pointer goes through it to what is under it */
+	.bub.lifted {
 		animation: none;
-		border-style: solid;
-		border-color: var(--c);
+		pointer-events: none;
+		z-index: 6;
+		opacity: 0.85;
+		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+		transition: none;
 	}
-	.bub.new input {
-		border: 0;
-		outline: none;
-		background: transparent;
-		font-size: 15px;
-		width: 150px;
-		color: var(--fg);
+	.bub.editing {
+		outline: 2px solid var(--c);
+		outline-offset: 3px;
+	}
+	/* where a dragged bubble would land beside this one */
+	.bub.before {
+		box-shadow: -6px 0 0 -1px var(--accent);
+	}
+	.bub.after {
+		box-shadow: 6px 0 0 -1px var(--accent);
+	}
+	/* the drop targets for a note carried in, along the bottom */
+	.ts-acts {
+		position: sticky;
+		bottom: 0;
+		z-index: 2;
+		margin-top: auto;
+		display: flex;
+		justify-content: center;
+		gap: 10px;
+		width: min(560px, 100%);
+	}
+	.ts-act {
+		--h: var(--muted);
+		flex: 1;
+		max-width: 120px;
+		height: 68px;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		border-radius: 16px;
+		border: 2px dashed color-mix(in srgb, var(--h) 55%, var(--line));
+		background: var(--panel);
+		color: var(--h);
+		font-size: 13px;
+		font-weight: 650;
+		transition:
+			transform 0.14s,
+			background 0.14s;
+	}
+	.ts-act > :global(*) {
+		pointer-events: none;
+	}
+	.ts-act :global(svg.i) {
+		width: 22px;
+		height: 22px;
+	}
+	.ts-act.unsnooze {
+		--h: var(--t-purple);
+	}
+	.ts-act.archive {
+		--h: var(--arch-fg);
+	}
+	.ts-act.trash {
+		--h: var(--t-red);
+	}
+	.ts-act.hot {
+		transform: scale(1.06);
+		border-style: solid;
+		border-color: var(--h);
+		background: color-mix(in srgb, var(--h) 16%, var(--panel));
+	}
+	.ts-act.archive.hot {
+		background: var(--arch-bg);
+	}
+	/* zoomed, the rim keeps clear of the targets */
+	.tag-space.acts .ts-level {
+		bottom: calc(var(--clear) + 80px + env(safe-area-inset-bottom, 0px));
 	}
 	.ts-chip {
 		--c: var(--t-gray);

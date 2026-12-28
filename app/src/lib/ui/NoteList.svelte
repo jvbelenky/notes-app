@@ -67,7 +67,6 @@
 	let freshTag: string | null = null;
 	let root: HTMLElement;
 	let zone = $state<ZonePlace | false>(false);
-	let zoneHot = $state(false);
 
 	$effect(() => {
 		if (filterTag && !app.tags.some((t) => t.id === filterTag)) filterTag = null;
@@ -209,11 +208,7 @@
 		installListDrag(root, {
 			rename: (id) => (renamingId = id),
 			renameTag: (id) => (renamingTag = id),
-			zone: (p) => {
-				zone = p;
-				zoneHot = false;
-			},
-			zoneHot: (h) => (zoneHot = h)
+			zone: (p) => (zone = p)
 		})
 	);
 </script>
@@ -405,7 +400,7 @@
 	{/if}
 </div>
 {#if zone !== false}
-	<TagZone place={zone} hot={zoneHot} />
+	<TagZone place={zone} />
 {/if}
 {#if noteSelection.ids.size > 0 && !trash}
 	<SelectBar {archive} />

@@ -997,4 +997,33 @@ describe('several notes at once', () => {
 		app.reorderMany([c, a], e.id, null);
 		expect([byId(app, a).order, byId(app, c).order]).toEqual([19, 18]);
 	});
+
+	it('sendMany unsnoozes, archives or trashes the notes it fits, as one step and no toast', async () => {
+		const app = await setup();
+		const a = app.createNote();
+		app.editContent(a.id, { content: 'a' });
+		const b = app.createNote();
+		app.editContent(b.id, { content: 'b' });
+		app.snoozeUntil(a.id, t + 5 * DAY);
+		app.toast = null;
+		t += 1000;
+		app.sendMany([a.id, b.id], 'unsnooze');
+		const byIdOf = (id: string) => app.notes.find((n) => n.id === id)!;
+		expect(byIdOf(a.id).triage).toBe('now');
+		expect(byIdOf(a.id).triageDue).toBe(morningAfter(t));
+		// b was not snoozed: left as it was
+		expect(byIdOf(b.id).triage).not.toBe('now');
+		expect(app.toast).toBe(null);
+		app.sendMany([a.id, b.id], 'archive');
+		expect([byIdOf(a.id).archived, byIdOf(b.id).archived]).toEqual([true, true]);
+		app.sendMany([a.id], 'trash');
+		expect(byIdOf(a.id).trashedAt).toBe(t);
+		expect(app.toast).toBe(null);
+		app.undo();
+		expect(byIdOf(a.id).trashedAt).toBe(null);
+		app.undo();
+		expect([byIdOf(a.id).archived, byIdOf(b.id).archived]).toEqual([false, false]);
+		app.undo();
+		expect(byIdOf(a.id).triage).toBe('on');
+	});
 });

@@ -54,7 +54,6 @@ const inBlob = (page: Page, sel: string) =>
 const header = (page: Page, id: string) => rail(page).locator(`[data-tag="${id}"]`);
 const stream = (page: Page) => rail(page).locator('[data-stream]');
 const archiveTab = (page: Page) => page.locator('[data-archive-tab]');
-const zone = (page: Page) => page.locator('[data-tagzone]');
 const space = (page: Page) => page.locator('[data-tagspace]');
 
 async function projects(page: Page, open: string[]) {
@@ -158,39 +157,6 @@ test.describe('drag and drop, desktop', () => {
 		await expect(page.locator('.toast')).toHaveCount(0);
 		await page.keyboard.press('Control+z');
 		await expect(row(page, 'a')).toHaveCount(1);
-	});
-
-	test('while dragging, the Tag zone sits over the list; dropping there opens the bubbles', async ({
-		page
-	}) => {
-		await seed(page, [note('a')], [tag('lab')]);
-		const a = await mid(row(page, 'a'));
-		await page.mouse.move(a.x, a.y);
-		await page.mouse.down();
-		await page.mouse.move(a.x + 4, a.y + 10, { steps: 3 });
-		await expect(zone(page)).toBeVisible();
-		await expect(zone(page)).toHaveText('Tag');
-		const z = (await zone(page).boundingBox())!;
-		const r = (await rail(page).boundingBox())!;
-		expect(z.x).toBeGreaterThanOrEqual(r.x);
-		expect(z.x + z.width).toBeLessThanOrEqual(r.x + r.width);
-		// right over its label: the icon and label never take the drag from the zone
-		const at = { x: z.x + z.width / 2, y: z.y + z.height / 2 };
-		expect(
-			await page.evaluate(
-				({ x, y }) => document.elementFromPoint(x, y)?.hasAttribute('data-tagzone'),
-				at
-			)
-		).toBe(true);
-		await page.mouse.move(at.x, at.y, { steps: 10 });
-		await expect(zone(page)).toHaveClass(/hot/);
-		// Chromium answers a drop with the operation from the previous dragover
-		await page.mouse.move(at.x + 1, at.y);
-		await page.mouse.up();
-		await expect(space(page)).toBeVisible();
-		await expect(zone(page)).toHaveCount(0);
-		await page.locator('[data-bub="lab"]').click({ force: true });
-		await expect(page.locator('[data-bub="lab"]')).toHaveClass(/on/);
 	});
 
 	test('click and hold a row opens the bubbles; the note does not open', async ({ page }) => {

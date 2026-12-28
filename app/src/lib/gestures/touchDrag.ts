@@ -4,7 +4,7 @@
 // In select mode, note rows take neither: a tap picks them.
 import { app } from '../state/app.svelte';
 import { classify, LONG_PRESS_MS } from './classify';
-import { chip, openTagSpace, vibrate, type Drops, type ListDragHost } from './drops';
+import { carried, chip, openTagSpace, vibrate, type Drops, type ListDragHost } from './drops';
 import { endSwipe, moveSwipe, startSwipe, swipeFlying, type Swipe } from './swipe';
 import { noteSelection } from '../ui/selection.svelte';
 
@@ -117,7 +117,7 @@ export function installTouchDrag(list: HTMLElement, drops: Drops, host: ListDrag
 		s.lifted = false;
 		s.bubbles = true;
 		vibrate(10);
-		openTagSpace(s.id, 'drag');
+		openTagSpace(s.id, 'drag', { ids: carried(s.id), acts: true });
 		chip(x, y, 'move');
 	}
 
