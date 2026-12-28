@@ -42,10 +42,7 @@ test.describe('two tabs (desktop)', () => {
 		for (const p of [a, b]) {
 			await p.reload();
 			await p.locator('[data-main]').waitFor({ state: 'attached' });
-			// the reload may come back to the Archive already, which has no tab bar
-			const tab = p.locator('[data-tabbar]').getByRole('button', { name: 'Archive' });
-			await expect(tab.or(rows(p).first())).toBeVisible();
-			if (await tab.isVisible()) await tab.click();
+			await p.locator('[data-tabbar]').getByRole('button', { name: 'Archive' }).click();
 			await expect(rows(p).first()).toContainText('first and more from B');
 		}
 	});

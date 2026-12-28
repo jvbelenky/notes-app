@@ -101,14 +101,36 @@ test.describe('desktop full-window screens', () => {
 test.describe('desktop navigation', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
-	test('Archive relabels to Notes and goes back', async ({ page }) => {
+	test('Notes and Archive are separate tabs, as on the phone', async ({ page }) => {
 		await page.goto('/');
 		const bar = page.locator('[data-tabbar]');
-		await bar.getByRole('button', { name: 'Archive' }).click();
-		await expect(bar.getByRole('button', { name: 'Archive' })).toHaveCount(0);
-		await bar.getByRole('button', { name: 'Notes' }).click();
-		await expect(bar.getByRole('button', { name: 'Archive' })).toBeVisible();
+		const notes = bar.getByRole('button', { name: 'Notes' });
+		const archive = bar.getByRole('button', { name: 'Archive' });
+		await expect(notes).toBeVisible();
+		await expect(notes).toHaveAttribute('aria-pressed', 'true');
+		await archive.click();
+		await expect(archive).toBeVisible();
+		await expect(archive).toHaveAttribute('aria-pressed', 'true');
+		await expect(notes).toHaveAttribute('aria-pressed', 'false');
+		// a second click stays in the Archive
+		await archive.click();
+		await expect(archive).toHaveAttribute('aria-pressed', 'true');
+		await notes.click();
+		await expect(notes).toHaveAttribute('aria-pressed', 'true');
 		await expect(page.getByRole('searchbox', { name: 'Search notes' })).toBeVisible();
+		// all five fit on one row
+		const boxes = await bar.locator('button').evaluateAll((els) =>
+			els.map((e) => {
+				const r = e.getBoundingClientRect();
+				return [r.top + r.height / 2, r.right, e.scrollWidth - e.clientWidth];
+			})
+		);
+		const barRight = (await bar.boundingBox())!;
+		for (const [mid, right, overflow] of boxes) {
+			expect(Math.abs(mid - boxes[0][0])).toBeLessThan(2);
+			expect(right).toBeLessThanOrEqual(barRight.x + barRight.width + 0.5);
+			expect(overflow).toBeLessThanOrEqual(0);
+		}
 	});
 
 	test('Esc leaves Tags', async ({ page }) => {

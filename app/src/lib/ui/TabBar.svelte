@@ -4,7 +4,6 @@
 	import { isDue } from '../model/lifecycle';
 	import { ICON } from './icons';
 	import SyncDot from './SyncDot.svelte';
-	import { MediaQuery } from 'svelte/reactivity';
 
 	let { onsettings }: { onsettings: () => void } = $props();
 
@@ -17,15 +16,7 @@
 	);
 	const tagsOn = $derived(ui.screen === 'tags');
 
-	const toNotes = $derived(ui.view !== 'notes');
-	const phone = new MediaQuery('max-width: 700px');
-
 	const due = $derived(app.notes.some((n) => isDue(n, Math.max(clock.now, Date.now()))));
-
-	function archive() {
-		if (toNotes && !matchMedia('(max-width: 700px)').matches) go('list', 'notes');
-		else go('list', 'archive');
-	}
 
 	function go(screen: 'list' | 'triage' | 'tags', view?: 'notes' | 'archive') {
 		if (view) app.setUi('view', view);
@@ -34,7 +25,7 @@
 </script>
 
 <nav class="tabbar" data-tabbar aria-label="Sections">
-	<button class="tab m-tab" aria-pressed={notesOn} onclick={() => go('list', 'notes')}>
+	<button class="tab" aria-pressed={notesOn} onclick={() => go('list', 'notes')}>
 		{@html ICON.plain}<span>Notes</span>
 	</button>
 	<button class="tab" aria-pressed={triageOn} onclick={() => go('triage')}>
@@ -43,15 +34,10 @@
 	<button
 		class="tab"
 		data-archive-tab
-		aria-pressed={archiveOn || (!phone.current && toNotes && ui.screen !== 'list')}
-		onclick={archive}
+		aria-pressed={archiveOn}
+		onclick={() => go('list', 'archive')}
 	>
-		{#if toNotes}
-			<span class="desk-only">{@html ICON.restore}</span><span class="desk-only">Notes</span>
-			<span class="m-only">{@html ICON.archive}</span><span class="m-only">Archive</span>
-		{:else}
-			{@html ICON.archive}<span>Archive</span>
-		{/if}
+		{@html ICON.archive}<span>Archive</span>
 	</button>
 	<button class="tab tags" aria-pressed={tagsOn} onclick={() => go('tags')}>
 		{@html ICON.tag}<span>Tags</span>
@@ -83,24 +69,30 @@
 		align-items: center;
 	}
 	.tab {
-		flex: 1;
+		flex: 1 1 0;
 		min-width: 0;
 		white-space: nowrap;
-		text-align: left;
 		border: 0;
 		background: transparent;
-		padding: 6px 8px;
-		border-radius: 5px;
+		padding: 3px 2px;
+		border-radius: 6px;
 		color: var(--muted);
-		font-size: 12.5px;
+		font-size: 11px;
 		display: flex;
-		gap: 7px;
+		flex-direction: column;
+		gap: 1px;
 		align-items: center;
+		justify-content: center;
+		position: relative;
 	}
-	.tab.tags {
-		flex: none;
+	.tab :global(svg.i) {
+		width: 17px;
+		height: 17px;
 	}
 	.dot {
+		position: absolute;
+		top: 3px;
+		left: calc(50% + 9px);
 		width: 7px;
 		height: 7px;
 		border-radius: 50%;
@@ -117,13 +109,6 @@
 		color: var(--arch-fg);
 		outline: 2px dashed var(--arch-fg);
 		outline-offset: -2px;
-	}
-	.m-tab,
-	.m-only {
-		display: none;
-	}
-	.desk-only {
-		display: contents;
 	}
 	:global(.rail-hidden) .tabbar,
 	:global(.full) .tabbar {
@@ -142,15 +127,6 @@
 			right: 0;
 			padding: 4px 6px calc(8px + env(safe-area-inset-bottom, 0px));
 			background: var(--rail);
-		}
-		.m-tab {
-			display: flex;
-		}
-		.m-only {
-			display: contents;
-		}
-		.desk-only {
-			display: none;
 		}
 		.tab,
 		.tab.tags {
