@@ -174,6 +174,21 @@ test.describe('dragging into the bubbles, desktop', () => {
 		await expect(row(page, 'b')).toHaveCount(1);
 	});
 
+	test('Pin puts the note on the shelf; dragged again it offers Unpin', async ({ page }) => {
+		await seed(page, [note('a'), note('b', { editedAt: T - 2000 })]);
+		await lift(page, row(page, 'b'));
+		await expect(act(page, 'unpin')).toHaveCount(0);
+		await carry(page, act(page, 'pin'));
+		await expect(space(page)).toHaveCount(0);
+		await expect(page.locator('.shelf [data-id="b"]')).toHaveCount(1);
+		await lift(page, row(page, 'b'));
+		await expect(act(page, 'pin')).toHaveCount(0);
+		await carry(page, act(page, 'unpin'));
+		await expect(page.locator('.shelf')).toHaveCount(0);
+		await page.keyboard.press('Control+z');
+		await expect(page.locator('.shelf [data-id="b"]')).toHaveCount(1);
+	});
+
 	test('Unsnooze brings a snoozed note back, undoable', async ({ page }) => {
 		await seed(page, [note('a', snoozed)]);
 		await expect(row(page, 'a')).toHaveAttribute('data-later', '');

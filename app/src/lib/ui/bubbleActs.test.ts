@@ -8,20 +8,34 @@ const make = (over: Partial<Note>): Note => ({ ...newNote('n', NOW - 5000), ...o
 const keys = (ns: Note[]) => actsFor(ns, NOW).map((a) => a.key);
 
 describe('actsFor', () => {
-	it('a live note gets Archive and Trash, in that order', () => {
-		expect(keys([make({ triage: 'new' })])).toEqual(['archive', 'trash']);
+	it('a live note gets Pin, Archive and Trash, in that order', () => {
+		expect(keys([make({ triage: 'new' })])).toEqual(['pin', 'archive', 'trash']);
+	});
+	it('a pinned note gets Unpin; a group pins unless all are pinned', () => {
+		expect(keys([make({ triage: 'new', pinned: true })])).toEqual(['unpin', 'archive', 'trash']);
+		expect(keys([make({ triage: 'new', pinned: true }), make({ triage: 'new' })])).toEqual([
+			'pin',
+			'archive',
+			'trash'
+		]);
 	});
 	it('Unsnooze comes first, only while a note is snoozed', () => {
 		expect(keys([make({ triage: 'on', triageDue: NOW + 1000 })])).toEqual([
 			'unsnooze',
+			'pin',
 			'archive',
 			'trash'
 		]);
-		expect(keys([make({ triage: 'on', triageDue: NOW - 1000 })])).toEqual(['archive', 'trash']);
+		expect(keys([make({ triage: 'on', triageDue: NOW - 1000 })])).toEqual([
+			'pin',
+			'archive',
+			'trash'
+		]);
 	});
 	it('a group shows Unsnooze when any of it is snoozed', () => {
 		expect(keys([make({ triage: 'new' }), make({ triage: 'on', triageDue: NOW + 1 })])).toEqual([
 			'unsnooze',
+			'pin',
 			'archive',
 			'trash'
 		]);

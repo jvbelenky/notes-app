@@ -496,7 +496,15 @@ export class AppState {
 	 * Sends notes dropped on one of the bubbles' targets: back from a snooze (as Keep does),
 	 * to the Archive, or to the Trash. Notes it doesn't fit are left alone. No toast.
 	 */
-	sendMany(ids: string[], to: 'unsnooze' | 'archive' | 'trash'): void {
+	sendMany(ids: string[], to: 'unsnooze' | 'pin' | 'unpin' | 'archive' | 'trash'): void {
+		if (to === 'pin' || to === 'unpin') {
+			const live = this.many(ids).filter((n) => life.placeOf(n) === 'live');
+			this.setPinned(
+				live.map((n) => n.id),
+				to === 'pin'
+			);
+			return;
+		}
 		const now = this.now();
 		const fits = (n: Note) =>
 			to === 'unsnooze'

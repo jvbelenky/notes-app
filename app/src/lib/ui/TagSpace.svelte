@@ -918,6 +918,10 @@
 	.ts-act.unsnooze {
 		--h: var(--t-purple);
 	}
+	.ts-act.pin,
+	.ts-act.unpin {
+		--h: var(--fg);
+	}
 	.ts-act.archive {
 		--h: var(--arch-fg);
 	}

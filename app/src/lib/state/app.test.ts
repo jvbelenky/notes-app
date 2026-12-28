@@ -1091,4 +1091,24 @@ describe('several notes at once', () => {
 		app.undo();
 		expect(byIdOf(a.id).triage).toBe('on');
 	});
+
+	it('sendMany pins and unpins the live notes, as one step', async () => {
+		const app = await setup();
+		const a = app.createNote();
+		app.editContent(a.id, { content: 'a' });
+		const b = app.createNote();
+		app.editContent(b.id, { content: 'b' });
+		const pinned = () => app.notes.map((n) => [n.id, n.pinned]).sort();
+		app.sendMany([a.id, b.id], 'pin');
+		expect(pinned()).toEqual(
+			[
+				[a.id, true],
+				[b.id, true]
+			].sort()
+		);
+		app.sendMany([a.id], 'unpin');
+		expect(app.notes.find((n) => n.id === a.id)!.pinned).toBe(false);
+		app.undo();
+		expect(app.notes.find((n) => n.id === a.id)!.pinned).toBe(true);
+	});
 });
