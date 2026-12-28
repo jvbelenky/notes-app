@@ -1,7 +1,15 @@
 export type NoteType = 'plain' | 'rich' | 'whiteboard';
 export type Triage = 'new' | 'on' | 'now';
 export type MetaField =
-	'tags' | 'order' | 'archived' | 'trashedAt' | 'triage' | 'triageDue' | 'snoozeStep' | 'conflict';
+	| 'tags'
+	| 'order'
+	| 'archived'
+	| 'pinned'
+	| 'trashedAt'
+	| 'triage'
+	| 'triageDue'
+	| 'snoozeStep'
+	| 'conflict';
 
 export interface Note {
 	id: string;
@@ -13,6 +21,8 @@ export interface Note {
 	tags: string[];
 	order: number;
 	archived: boolean;
+	/** Kept at the top of Recent; organising, never an edit. Old notes lack it: read as false. */
+	pinned: boolean;
 	trashedAt: number | null;
 	triage: Triage;
 	triageDue: number;

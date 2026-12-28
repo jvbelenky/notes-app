@@ -137,6 +137,12 @@ export function splitSnoozed(notes: Note[], now: number): { main: Note[]; snooze
 	};
 }
 
+/** Recent's pinned live notes, apart from the rest; each part keeps the order given. */
+export function pinFirst(notes: Note[]): { pinned: Note[]; rest: Note[] } {
+	const isPinned = (n: Note) => !!n.pinned && placeOf(n) === 'live';
+	return { pinned: notes.filter(isPinned), rest: notes.filter((n) => !isPinned(n)) };
+}
+
 /**
  * One-time: old "Now" answers never set triageDue; give them a next-morning return. Stamped at
  * the old answer, not now, so a newer change from another device still wins the merge.

@@ -5,6 +5,7 @@ export const META_KEYS = [
 	'tags',
 	'order',
 	'archived',
+	'pinned',
 	'trashedAt',
 	'triage',
 	'triageDue',

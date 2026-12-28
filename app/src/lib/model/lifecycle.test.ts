@@ -7,6 +7,7 @@ import {
 	backLabel,
 	convertNow,
 	morningAfter,
+	pinFirst,
 	snoozedUntil,
 	splitLater,
 	splitSnoozed,
@@ -37,6 +38,7 @@ function mk(over: Partial<Note> = {}): Note {
 		tags: [],
 		order: 0,
 		archived: false,
+		pinned: false,
 		trashedAt: null,
 		triage: 'new',
 		triageDue: 0,
@@ -186,6 +188,31 @@ describe('splitSnoozed', () => {
 		const { main, snoozed } = splitSnoozed([far, fresh, soon, past, kept], thu);
 		expect(main.map((n) => n.id)).toEqual(['fresh', 'past', 'kept']);
 		expect(snoozed.map((n) => n.id)).toEqual(['soon', 'far']);
+	});
+});
+
+describe('pinFirst', () => {
+	it('lifts live pinned notes out, keeping the order given among each part', () => {
+		const n = (id: string, pinned = false, over: Partial<Note> = {}) => mk({ id, pinned, ...over });
+		const list = [n('a'), n('p1', true), n('b'), n('p2', true), n('c')];
+		const { pinned, rest } = pinFirst(list);
+		expect(pinned.map((x) => x.id)).toEqual(['p1', 'p2']);
+		expect(rest.map((x) => x.id)).toEqual(['a', 'b', 'c']);
+	});
+
+	it('a snoozed pinned note stays pinned, even a long snooze', () => {
+		const far = mk({ id: 'far', pinned: true, triage: 'on', triageDue: now + 30 * DAY });
+		const { pinned, rest } = pinFirst([mk({ id: 'a' }), far]);
+		expect(pinned.map((x) => x.id)).toEqual(['far']);
+		expect(splitLater(rest, now).later).toEqual([]);
+	});
+
+	it('pins count only on live notes', () => {
+		const { pinned } = pinFirst([
+			mk({ id: 'arch', pinned: true, archived: true }),
+			mk({ id: 'trash', pinned: true, trashedAt: now })
+		]);
+		expect(pinned).toEqual([]);
 	});
 });
 

@@ -96,6 +96,71 @@ describe('AppState', () => {
 		expect(app.notes.find((n) => n.id === blank.id)!.order).toBe(t);
 	});
 
+	it('setPinned pins without an edit or a toast, and undo unpins', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'pin me' });
+		const edited = app.notes[0].editedAt;
+		app.toast = null;
+		t += 10;
+		app.setPinned(n.id, true);
+		expect(app.notes[0].pinned).toBe(true);
+		expect(app.notes[0].fieldTimes.pinned).toBe(t);
+		expect(app.notes[0].editedAt).toBe(edited);
+		expect(app.toast).toBeNull();
+		expect(app.canUndo).toBe(true);
+		expect(app.undo()).toBe(true);
+		expect(app.notes[0].pinned).toBe(false);
+		expect(app.redo()).toBe(true);
+		expect(app.notes[0].pinned).toBe(true);
+	});
+
+	it('setPinned to what a note already is leaves no step', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.setPinned(n.id, false);
+		expect(app.canUndo).toBe(false);
+	});
+
+	it('setPinned takes several notes as one step', async () => {
+		const app = await setup();
+		const a = app.createNote();
+		app.editContent(a.id, { content: 'a' });
+		const b = app.createNote();
+		app.editContent(b.id, { content: 'b' });
+		app.setPinned([a.id, b.id], true);
+		expect(app.notes.every((n) => n.pinned)).toBe(true);
+		app.undo();
+		expect(app.notes.some((n) => n.pinned)).toBe(false);
+	});
+
+	it('a pin survives a reload; old notes without one load unpinned', async () => {
+		const repo = await freshRepo();
+		const app = await setup(repo);
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'kept on top' });
+		app.setPinned(n.id, true);
+		const { pinned: _p, ...old } = { ...newNote('old', t), content: 'from before pins' };
+		await repo.putNote(old as Note);
+		await app.flush();
+		const again = await setup(repo);
+		expect(again.notes.find((x) => x.id === n.id)!.pinned).toBe(true);
+		expect(again.notes.find((x) => x.id === 'old')!.pinned).toBe(false);
+	});
+
+	it('a blank new note can be snoozed, and keeps the snooze once typed into', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.answer(n.id, 'snooze');
+		expect(app.notes[0].triage).toBe('on');
+		t += 10;
+		app.editContent(n.id, { content: 'call the bank' });
+		expect(app.notes[0]).toMatchObject({
+			triage: 'on',
+			triageDue: presetAt('tomorrow', 1_000_000)
+		});
+	});
+
 	it('answer keep sets next morning', async () => {
 		const app = await setup();
 		const n = app.createNote();

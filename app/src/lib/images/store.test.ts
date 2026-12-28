@@ -73,6 +73,7 @@ describe('idb version 3', () => {
 			tags: [],
 			order: 0,
 			archived: false,
+			pinned: false,
 			trashedAt: null,
 			triage: 'new',
 			triageDue: 0,
