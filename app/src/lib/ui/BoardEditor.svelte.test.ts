@@ -22,6 +22,7 @@ const boardNote = (content: string): Note => ({
 	tags: [],
 	order: 1,
 	archived: false,
+	pinned: false,
 	trashedAt: null,
 	triage: 'on',
 	triageDue: 0,

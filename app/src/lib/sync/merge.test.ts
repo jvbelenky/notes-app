@@ -14,6 +14,7 @@ function note(over: Partial<Note> = {}): Note {
 		tags: [],
 		order: 0,
 		archived: false,
+		pinned: false,
 		trashedAt: null,
 		triage: 'new',
 		triageDue: 0,
@@ -226,6 +227,52 @@ describe('mergeNote', () => {
 		expect(res.note).not.toBe(local);
 		expect(res.note.tags).not.toBe(remote.tags);
 		expect(res.note.fieldTimes).not.toBe(remote.fieldTimes);
+	});
+});
+
+describe('pinned', () => {
+	/** A note as a client from before pins sends it: no pinned field at all. */
+	const old = (over: Partial<Note> = {}) => {
+		const { pinned: _p, ...rest } = note(over);
+		return rest as Note;
+	};
+
+	it('merges like other metadata: the newer pin wins, on both sides', () => {
+		const local = note({ pinned: true, fieldTimes: { pinned: 50 } });
+		const remote = note({ pinned: false, fieldTimes: { pinned: 40 } });
+		expect(mergeNote(local, remote, ctx()).note.pinned).toBe(true);
+		expect(mergeNote(remote, local, ctx()).note.pinned).toBe(true);
+		const unpinned = note({ pinned: false, fieldTimes: { pinned: 60 } });
+		expect(mergeNote(local, unpinned, ctx()).note.pinned).toBe(false);
+	});
+
+	it('is not an edit: pinning on one side and typing on the other merge cleanly', () => {
+		const local = note({ pinned: true, fieldTimes: { pinned: 50 } });
+		const remote = note({ content: 'new', editedAt: 20 });
+		const { note: m, loser } = mergeNote(local, remote, ctx({ agreedEditedAt: 10 }));
+		expect(m).toMatchObject({ pinned: true, content: 'new', editedAt: 20 });
+		expect(loser).toBeNull();
+	});
+
+	it("an older client's note, without the field, reads as unpinned", () => {
+		expect(mergeNote(null, old(), ctx()).note.pinned).toBe(false);
+		const { note: m } = mergeNote(note(), old(), ctx());
+		expect(m.pinned).toBe(false);
+		// the same data: nothing to push back over it
+		expect(sameSynced(m, old())).toBe(true);
+	});
+
+	it("an older client's note keeps a pin made here", () => {
+		const local = note({ pinned: true, fieldTimes: { pinned: 50 } });
+		expect(mergeNote(local, old(), ctx()).note.pinned).toBe(true);
+		const stored = { ...local, editedAt: 12 };
+		expect(overStored(old(), stored, 10, false, 100).note.pinned).toBe(true);
+	});
+
+	it('overStored takes the newer stored pin', () => {
+		const ours = note({ pinned: false, fieldTimes: { pinned: 5 } });
+		const stored = note({ editedAt: 12, pinned: true, fieldTimes: { pinned: 9 } });
+		expect(overStored(ours, stored, 10, false, 100).note.pinned).toBe(true);
 	});
 });
 

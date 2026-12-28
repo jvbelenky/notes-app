@@ -34,8 +34,10 @@ test.describe('two tabs (desktop)', () => {
 		await rows(b).first().click();
 		await expect(editor(b)).toHaveValue('first');
 		// A archives the note while B still has it open
-		await a.getByRole('button', { name: 'Note menu' }).click();
-		await a.getByRole('menuitem', { name: 'Move to Archive' }).click();
+		await a
+			.locator('[data-main] .bar')
+			.getByRole('button', { name: 'Archive', exact: true })
+			.click();
 		await expect(rows(b)).toHaveCount(0, { timeout: 2000 });
 		await editor(b).fill('first and more from B');
 		await b.waitForTimeout(600);

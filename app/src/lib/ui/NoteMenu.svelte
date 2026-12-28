@@ -21,8 +21,15 @@
 	import { openFind } from '../keys';
 	import type { Note } from '../model/types';
 
-	let { note, anchor, onclose }: { note: Note; anchor: HTMLElement; onclose: () => void } =
-		$props();
+	let {
+		note,
+		anchor,
+		onclose,
+		onoutline
+	}: { note: Note; anchor: HTMLElement; onclose: () => void; onoutline?: () => void } = $props();
+
+	// what the stored doc says; the Outline reads the headings themselves when it opens
+	const hasHeadings = $derived(note.type === 'rich' && note.content.includes('"type":"heading"'));
 
 	let menu: HTMLElement;
 	let snoozing = $state(false);
@@ -133,7 +140,17 @@
 		openHistory(note.id);
 	}
 
-	function leave(a: 'letGo' | 'trash' | 'untrash' | 'deleteForGood') {
+	function outline() {
+		onclose();
+		onoutline?.();
+	}
+
+	function pin() {
+		onclose();
+		app.setPinned(note.id, !note.pinned);
+	}
+
+	function leave(a: 'letGo' | 'restore' | 'trash' | 'untrash' | 'deleteForGood') {
 		onclose();
 		leaveCurrent(app, note.id, () => app.answer(note.id, a));
 	}
@@ -182,23 +199,40 @@
 				><span class="ic">{@html ICON.share}</span>Share</button
 			>
 		{/if}
-		<div class="sep"></div>
-		{#if place === 'live'}
-			<button class="opt" role="menuitem" onclick={() => leave('letGo')}>
-				<span class="ic">{@html ICON.archive}</span>Move to Archive
-			</button>
-		{:else if place === 'archived'}
-			<button class="opt" role="menuitem" onclick={() => leave('trash')}>
-				<span class="ic">{@html ICON.trash}</span>Move to Trash
-			</button>
-		{:else}
-			<button class="opt" role="menuitem" onclick={() => leave('untrash')}>
-				<span class="ic">{@html ICON.restore}</span>Back to the Archive
-			</button>
-			<button class="opt" role="menuitem" onclick={() => leave('deleteForGood')}>
-				<span class="ic">{@html ICON.trash}</span>Delete for good
-			</button>
+		{#if onoutline}
+			<button class="opt" role="menuitem" disabled={!hasHeadings} onclick={outline}
+				><span class="ic">{@html ICON.outline}</span>Outline</button
+			>
 		{/if}
+		<!-- the desktop bar has these as buttons; the phone's has no room -->
+		<div class="phone">
+			<div class="sep"></div>
+			{#if place === 'live'}
+				<button class="opt" role="menuitem" onclick={pin}>
+					<span class="ic">{@html ICON.pin}</span>{note.pinned ? 'Unpin' : 'Pin'}
+				</button>
+				<button class="opt" role="menuitem" onclick={() => leave('letGo')}>
+					<span class="ic">{@html ICON.archive}</span>Move to Archive
+				</button>
+				<button class="opt" role="menuitem" onclick={() => leave('trash')}>
+					<span class="ic">{@html ICON.trash}</span>Move to Trash
+				</button>
+			{:else if place === 'archived'}
+				<button class="opt" role="menuitem" onclick={() => leave('restore')}>
+					<span class="ic">{@html ICON.restore}</span>Restore
+				</button>
+				<button class="opt" role="menuitem" onclick={() => leave('trash')}>
+					<span class="ic">{@html ICON.trash}</span>Move to Trash
+				</button>
+			{:else}
+				<button class="opt" role="menuitem" onclick={() => leave('untrash')}>
+					<span class="ic">{@html ICON.restore}</span>Restore
+				</button>
+				<button class="opt" role="menuitem" onclick={() => leave('deleteForGood')}>
+					<span class="ic">{@html ICON.x}</span>Delete for good
+				</button>
+			{/if}
+		</div>
 		<div class="sep"></div>
 		<div class="count">{counts(counted)}</div>
 	{/if}
@@ -231,8 +265,21 @@
 		padding: 6px;
 		border-radius: 5px;
 	}
-	.opt:hover {
+	.opt:hover:not(:disabled) {
 		background: var(--hover);
+	}
+	.opt:disabled {
+		color: var(--muted);
+		opacity: 0.6;
+	}
+	.phone {
+		display: none;
+		flex-direction: column;
+	}
+	@media (max-width: 700px) {
+		.phone {
+			display: flex;
+		}
 	}
 	.ic {
 		width: 15px;

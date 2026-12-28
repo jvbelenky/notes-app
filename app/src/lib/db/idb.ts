@@ -104,8 +104,12 @@ export const copySync = (m: SyncMeta): SyncMeta => ({
 	sent: Object.fromEntries(Object.entries(m.sent).map(([k, v]) => [k, [...v]]))
 });
 
-/** Fills in what data from before sync lacks. */
-export const normNote = (n: Note): Note => ({ ...n, conflict: n.conflict ?? null });
+/** Fills in what older data lacks: a conflict (from before sync), a pin (from before pins). */
+export const normNote = (n: Note): Note => ({
+	...n,
+	conflict: n.conflict ?? null,
+	pinned: n.pinned ?? false
+});
 export const normTag = (t: Tag): Tag => ({ ...t, changedAt: t.changedAt ?? 0 });
 
 export const publicVersion = ({ pushed: _pushed, ...v }: StoredVersion): Version => v;

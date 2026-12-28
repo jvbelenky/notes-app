@@ -17,6 +17,7 @@
 		note,
 		inBlob = false,
 		later = false,
+		pinned = false,
 		hit = false,
 		renaming = false,
 		onrename,
@@ -25,6 +26,8 @@
 		note: Note;
 		inBlob?: boolean;
 		later?: boolean;
+		/** Shown among Recent's pinned rows. */
+		pinned?: boolean;
 		hit?: boolean;
 		renaming?: boolean;
 		onrename: () => void;
@@ -112,6 +115,7 @@
 	class:in-blob={inBlob}
 	class:arch-hit={hit}
 	class:selected
+	class:pinned
 	role="button"
 	tabindex="0"
 	data-id={note.id}
@@ -186,6 +190,17 @@
 					{@html ICON.trash}
 				</button>
 			{:else}
+				{#if place === 'live'}
+					<button
+						class="act"
+						title={note.pinned ? 'Unpin' : 'Pin'}
+						aria-label={note.pinned ? 'Unpin' : 'Pin'}
+						aria-pressed={note.pinned}
+						onclick={stop(() => app.setPinned(note.id, !note.pinned))}
+					>
+						{@html ICON.pin}
+					</button>
+				{/if}
 				<button
 					class="act"
 					title={place === 'archived' ? 'Restore' : 'Archive (Ctrl+E)'}
@@ -194,10 +209,10 @@
 				>
 					{@html place === 'archived' ? ICON.restore : ICON.archive}
 				</button>
-				{#if place === 'archived'}
+				{#if place === 'archived' || place === 'live'}
 					<button
 						class="act"
-						title="Move to Trash (Ctrl+D)"
+						title={place === 'archived' ? 'Move to Trash (Ctrl+D)' : 'Move to Trash'}
 						aria-label="Move to Trash"
 						onclick={stop(() => leaveCurrent(app, note.id, () => app.answer(note.id, 'trash')))}
 					>
@@ -415,7 +430,7 @@
 	}
 	.item:hover .s,
 	.item:hover .m {
-		padding-right: 78px;
+		padding-right: 100px;
 	}
 	.act {
 		border: 0;

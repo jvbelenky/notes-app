@@ -266,10 +266,7 @@ test('the canvas starts a little below the title and meta', async ({ page }, inf
 	await seed(page, [note('w')]);
 	await openBoard(page, 'w');
 	const stage = await page.locator('[data-board]').boundingBox();
-	const meta = await page
-		.getByText(/Stream/)
-		.first()
-		.boundingBox();
+	const meta = await page.locator('[data-main] [data-meta-line]').boundingBox();
 	expect(stage!.y - (meta!.y + meta!.height)).toBeGreaterThanOrEqual(12);
 });
 

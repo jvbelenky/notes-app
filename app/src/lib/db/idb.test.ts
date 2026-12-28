@@ -18,6 +18,7 @@ const note: Note = {
 	tags: ['t1'],
 	order: 0,
 	archived: false,
+	pinned: false,
 	trashedAt: null,
 	triage: 'new',
 	triageDue: 0,
@@ -115,7 +116,7 @@ describe('idb repo', () => {
 				d.createObjectStore('ui');
 			}
 		});
-		const { conflict: _c, ...v1note } = note;
+		const { conflict: _c, pinned: _p, ...v1note } = note;
 		const { changedAt: _a, ...v1tag } = tag;
 		await old.put('notes', v1note);
 		await old.put('tags', v1tag);

@@ -14,8 +14,15 @@
 		note,
 		many,
 		anchor,
-		onclose
-	}: { note?: Note; many?: string[]; anchor: HTMLElement; onclose: () => void } = $props();
+		onclose,
+		align = 'end'
+	}: {
+		note?: Note;
+		many?: string[];
+		anchor: HTMLElement;
+		onclose: () => void;
+		align?: 'end' | 'start';
+	} = $props();
 
 	let menu: HTMLElement;
 	let name = $state('');
@@ -36,7 +43,7 @@
 	let focus = $state<string | null>(null);
 	const hot = $derived(hover ?? focus);
 
-	$effect(() => popover(menu, anchor, onclose));
+	$effect(() => popover(menu, anchor, onclose, align));
 
 	function create() {
 		const v = name.trim();

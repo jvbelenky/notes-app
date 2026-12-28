@@ -14,6 +14,7 @@ const META_FIELD_SET: Record<MetaField, true> = {
 	tags: true,
 	order: true,
 	archived: true,
+	pinned: true,
 	trashedAt: true,
 	triage: true,
 	triageDue: true,
@@ -21,6 +22,10 @@ const META_FIELD_SET: Record<MetaField, true> = {
 	conflict: true
 };
 export const META_FIELDS = Object.keys(META_FIELD_SET) as MetaField[];
+
+/** What a field missing from an older client's note means. */
+const META_DEFAULTS: Partial<Record<MetaField, unknown>> = { pinned: false };
+const metaOf = (n: Note, f: MetaField) => n[f] ?? META_DEFAULTS[f] ?? null;
 
 type Content = Pick<Note, 'type' | 'title' | 'content'>;
 
@@ -32,7 +37,7 @@ const key = (v: unknown) => JSON.stringify(v);
 const tieRemoteWins = (local: unknown, remote: unknown) => key(remote) >= key(local);
 
 function clone(n: Note): Note {
-	return { ...n, tags: [...n.tags], fieldTimes: { ...n.fieldTimes } };
+	return { ...n, pinned: n.pinned ?? false, tags: [...n.tags], fieldTimes: { ...n.fieldTimes } };
 }
 
 function setMeta<K extends MetaField>(n: Note, f: K, v: Note[K]) {
@@ -104,9 +109,9 @@ export function mergeNote(
 	for (const f of META_FIELDS) {
 		const lt = local.fieldTimes[f] ?? 0;
 		const rt = remote.fieldTimes[f] ?? 0;
-		const takeRemote = rt !== lt ? rt > lt : tieRemoteWins(local[f], remote[f]);
+		const takeRemote = rt !== lt ? rt > lt : tieRemoteWins(metaOf(local, f), metaOf(remote, f));
 		const src = takeRemote ? remote : local;
-		setMeta(out, f, src[f]);
+		setMeta(out, f, metaOf(src, f) as Note[MetaField]);
 		const t = takeRemote ? rt : lt;
 		if (t || f in src.fieldTimes) out.fieldTimes[f] = t;
 	}
@@ -127,7 +132,7 @@ export function sameSynced(a: Note, b: Note): boolean {
 	if (!sameContent(a, b) || a.editedAt !== b.editedAt || !!a.deleted !== !!b.deleted) return false;
 	return META_FIELDS.every(
 		(f) =>
-			key(a[f] ?? null) === key(b[f] ?? null) && (a.fieldTimes[f] ?? 0) === (b.fieldTimes[f] ?? 0)
+			key(metaOf(a, f)) === key(metaOf(b, f)) && (a.fieldTimes[f] ?? 0) === (b.fieldTimes[f] ?? 0)
 	);
 }
 
@@ -169,7 +174,7 @@ export function overStored(
 	for (const f of META_FIELDS) {
 		const st = stored.fieldTimes[f] ?? 0;
 		if (st > (ours.fieldTimes[f] ?? 0)) {
-			setMeta(out, f, stored[f]);
+			setMeta(out, f, metaOf(stored, f) as Note[MetaField]);
 			out.fieldTimes[f] = st;
 		}
 	}

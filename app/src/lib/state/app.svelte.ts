@@ -1,4 +1,4 @@
-import type { Repo } from '../db/idb';
+import { normNote, type Repo } from '../db/idb';
 import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
 import { convertContent } from '../model/convert';
@@ -225,7 +225,7 @@ export class AppState {
 			if (!notes.some((n) => n.id === old.id))
 				this.saveNote({ ...$state.snapshot(old), deleted: true });
 		}
-		this.notes = notes;
+		this.notes = notes.map(normNote);
 		this.replaceTags(tags);
 		for (const n of this.notes) {
 			// swapped in whole: written as given, even over a note of the same id
@@ -433,6 +433,19 @@ export class AppState {
 		if (!n) return;
 		const has = n.tags.includes(tagId);
 		this.setTags(id, has ? n.tags.filter((t) => t !== tagId) : [...n.tags, tagId]);
+	}
+
+	/** Pins notes to the top of Recent, or unpins them; one step of history, no toast. */
+	setPinned(ids: string | string[], pinned: boolean): void {
+		const notes = this.many(typeof ids === 'string' ? [ids] : ids).filter(
+			(n) => n.pinned !== pinned
+		);
+		if (notes.length === 0) return;
+		const change = () => notes.forEach((n) => this.patch(n.id, { pinned }));
+		if (this.batching) return change();
+		this.history.record(this.snap());
+		change();
+		this.syncHistory();
 	}
 
 	reorder(id: string, above: string | null, below: string | null): void {
