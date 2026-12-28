@@ -331,7 +331,6 @@
 			setPendingCaret(id, line);
 			app.convert(id, 'rich', { content: JSON.stringify(doc) });
 		}
-		// after the conversion's own toast: this one matters more
 		if (!saved) app.toast = { text: 'Not saved' };
 	}
 </script>

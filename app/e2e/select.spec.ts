@@ -111,9 +111,7 @@ test.describe('select several notes, desktop', () => {
 		expect(await selected(page)).toEqual([]);
 	});
 
-	test("the bar's Archive archives them all, and the toast's Undo brings them back", async ({
-		page
-	}) => {
+	test("the bar's Archive archives them all, and Ctrl+Z brings them back", async ({ page }) => {
 		await seed(page, five());
 		await pick(page, 'b', 'd');
 		await bar(page).getByRole('button', { name: 'Archive' }).click();
@@ -121,8 +119,8 @@ test.describe('select several notes, desktop', () => {
 		await expect(row(page, 'd')).toHaveCount(0);
 		await expect(row(page, 'a')).toHaveCount(1);
 		await expect(bar(page)).toHaveCount(0);
-		await expect(toast(page)).toContainText('Archived');
-		await toast(page).getByRole('button', { name: 'Undo' }).click();
+		await expect(toast(page)).toHaveCount(0);
+		await page.keyboard.press('Control+z');
 		await expect(row(page, 'b')).toHaveCount(1);
 		await expect(row(page, 'd')).toHaveCount(1);
 	});
@@ -136,7 +134,6 @@ test.describe('select several notes, desktop', () => {
 		await expect(bar(page).getByRole('button', { name: 'Move to Stream' })).toHaveCount(0);
 		await bar(page).getByRole('button', { name: 'Restore' }).click();
 		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(toast(page)).toContainText('Restored');
 	});
 
 	test('Tag, then a tag, tags all of them; Stream untags them', async ({ page }) => {
@@ -144,7 +141,6 @@ test.describe('select several notes, desktop', () => {
 		await pick(page, 'a', 'b');
 		await bar(page).getByRole('button', { name: 'Tag' }).click();
 		await page.getByRole('menuitemcheckbox', { name: 'lab' }).click();
-		await expect(toast(page)).toContainText('Tagged');
 		await expect(row(page, 'a').locator('.tag')).toHaveText('lab');
 		await expect(row(page, 'b').locator('.tag')).toHaveText('lab');
 		await expect(row(page, 'c').locator('.tag')).toHaveCount(0);
@@ -157,7 +153,6 @@ test.describe('select several notes, desktop', () => {
 		// the menu took that Esc: the notes are still picked
 		expect(await selected(page)).toEqual(['a', 'b']);
 		await bar(page).getByRole('button', { name: 'Move to Stream' }).click();
-		await expect(toast(page)).toContainText('Moved to Stream');
 		await expect(row(page, 'a').locator('.tag')).toHaveCount(0);
 		await expect(row(page, 'b').locator('.tag')).toHaveCount(0);
 	});
@@ -262,7 +257,7 @@ test.describe('only what is shown stays selected, desktop', () => {
 		await row(page, 'a').getByRole('button', { name: 'Archive' }).click();
 		await expect(row(page, 'a')).toHaveCount(0);
 		// brought back, it comes back unpicked
-		await toast(page).getByRole('button', { name: 'Undo' }).click();
+		await page.keyboard.press('Control+z');
 		await expect(row(page, 'a')).toHaveCount(1);
 		expect(await selected(page)).toEqual(['b']);
 	});
@@ -345,7 +340,6 @@ test.describe('only what is shown stays selected, desktop', () => {
 		await page.mouse.up();
 		await mouseDrag(page, row(page, 'a'), row(page, 'd'), 0.8);
 		await expect.poll(() => inBlob(page, '[data-tag="work"]')).toEqual(['b', 'd', 'a', 'c', 'e']);
-		await expect(toast(page)).toContainText('Moved');
 	});
 });
 
@@ -401,6 +395,5 @@ test.describe('select several notes, phone', () => {
 		await bar(page).getByRole('button', { name: 'Archive' }).tap();
 		await expect(row(page, 'a')).toHaveCount(0);
 		await expect(row(page, 'b')).toHaveCount(0);
-		await expect(toast(page)).toContainText('Archived');
 	});
 });

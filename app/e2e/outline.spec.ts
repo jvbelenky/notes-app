@@ -176,7 +176,6 @@ test.describe('outline', () => {
 		await expect
 			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 			.toBe('npm run build\nnpm run deploy');
-		await expect(page.locator('.toast')).toContainText('Copied');
 	});
 
 	test('ctrl+click opens link', async ({ page, context }) => {

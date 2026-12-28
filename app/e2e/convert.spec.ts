@@ -41,7 +41,6 @@ const row = (page: Page, id: string) => page.locator(`[data-rail] [data-id="${id
 const plain = (page: Page) => page.locator('textarea[data-editor]');
 const rich = (page: Page) => page.locator('[data-editor][contenteditable="true"]');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const toast = (page: Page) => page.getByRole('status');
 
 test.describe('type switch', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
@@ -54,8 +53,8 @@ test.describe('type switch', () => {
 		await expect(page.locator('[data-loss]')).toHaveCount(0);
 		await expect(rich(page).locator('h1')).toHaveText('Head');
 		await expect(button(page, 'Rich text')).toHaveAttribute('aria-pressed', 'true');
-		await expect(toast(page)).toContainText('Converted');
-		await toast(page).getByRole('button', { name: 'Undo' }).click();
+		await rich(page).click();
+		await page.keyboard.press('Control+z');
 		await expect(plain(page)).toHaveValue('# Head\nbody');
 	});
 
@@ -108,8 +107,10 @@ test.describe('type switch', () => {
 		await expect(rich(page)).toBeFocused();
 		await page.keyboard.type('Title');
 		await expect(rich(page).locator('h1')).toHaveText('Title');
+		await rich(page).click();
 		await page.keyboard.press('Control+z');
 		await expect(rich(page).locator('h1')).toHaveText('');
+		await rich(page).click();
 		await page.keyboard.press('Control+z');
 		await expect(plain(page)).toHaveValue('hello\n# ');
 		await expect(plain(page)).toBeFocused();
@@ -196,7 +197,8 @@ test.describe('boards', () => {
 				)
 			)
 			.toContain('hello board');
-		await toast(page).getByRole('button', { name: 'Undo' }).click();
+		await page.locator('[data-board] .tl-container').click({ position: { x: 20, y: 20 } });
+		await page.keyboard.press('Control+z');
 		await expect(plain(page)).toHaveValue('hello board');
 	});
 
@@ -256,7 +258,7 @@ test.describe('boards', () => {
 		await expect(page.locator('[data-type-switch]')).toHaveCount(0);
 	});
 
-	test('converting right after a drawing keeps it, and Undo restores it', async ({ page }) => {
+	test('converting right after a drawing keeps it, and Ctrl+Z restores it', async ({ page }) => {
 		await seed(page, [board('b', [card('A', 0, 0)])]);
 		await row(page, 'b').click();
 		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
@@ -281,7 +283,8 @@ test.describe('boards', () => {
 		await expect(rich(page).locator('p')).toHaveText(['A', 'fresh']);
 		await page.waitForTimeout(900);
 		await expect(rich(page).locator('p')).toHaveText(['A', 'fresh']);
-		await toast(page).getByRole('button', { name: 'Undo' }).click();
+		await rich(page).click();
+		await page.keyboard.press('Control+z');
 		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
 		await expect
 			.poll(() => page.evaluate(() => (window as any).__board?.getCurrentPageShapes().length))

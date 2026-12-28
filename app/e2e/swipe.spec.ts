@@ -58,66 +58,48 @@ async function toTrash(page: Page) {
 test.describe('row swipes, phone', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
 
-	test('Stream row: left archives, right keeps it; Undo puts it back', async ({ page }) => {
-		await seed(page, [note('a')]);
+	test('Stream row: left archives, right keeps it; no toast either way', async ({ page }) => {
+		await seed(page, [note('a'), note('b', { order: 2 })]);
 		await swipe(page, 'a', -170);
 		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(toast(page)).toContainText('Archived');
-		await undo(page);
-		await expect(row(page, 'a')).toBeVisible();
-
-		await swipe(page, 'a', 170);
-		await expect(row(page, 'a')).toBeVisible();
-		await expect(toast(page)).toContainText('Kept');
-		await undo(page);
-		await expect(row(page, 'a')).toBeVisible();
+		await swipe(page, 'b', 170);
+		await expect(row(page, 'b')).toBeVisible();
+		await expect(toast(page)).toHaveCount(0);
 	});
 
-	test('Kept row: left archives, right keeps again; Undo puts it back', async ({ page }) => {
-		await seed(page, [note('a', { triage: 'now' })]);
+	test('Kept row: left archives, right keeps again', async ({ page }) => {
+		await seed(page, [note('a', { triage: 'now' }), note('b', { triage: 'now', order: 2 })]);
 		await expect(row(page, 'a')).toBeVisible();
 		await expect(row(page, 'a').getByRole('button')).toHaveCount(0);
 
 		await swipe(page, 'a', -170);
 		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(toast(page)).toContainText('Archived');
-		await undo(page);
-		await expect(row(page, 'a')).toBeVisible();
-
-		await swipe(page, 'a', 170);
-		await expect(toast(page)).toContainText('Kept');
-		await undo(page);
-		await expect(row(page, 'a')).toBeVisible();
+		await swipe(page, 'b', 170);
+		await expect(row(page, 'b')).toBeVisible();
+		await expect(toast(page)).toHaveCount(0);
 	});
 
-	test('Archive row: left trashes, right brings it back live and due now; Undo puts it back', async ({
-		page
-	}) => {
-		await seed(page, [note('a', { archived: true })]);
+	test('Archive row: left trashes, right brings it back live and due now', async ({ page }) => {
+		await seed(page, [note('a', { archived: true }), note('b', { archived: true })]);
 		await toArchive(page);
 		await swipe(page, 'a', -170);
 		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(toast(page)).toContainText('Trashed');
-		await undo(page);
-		await expect(row(page, 'a')).toBeVisible();
 
-		await swipe(page, 'a', 170);
-		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(toast(page)).toContainText('Restored');
-		await undo(page);
-		await expect(row(page, 'a')).toBeVisible();
-
-		await swipe(page, 'a', 170);
-		await expect(row(page, 'a')).toHaveCount(0);
+		await swipe(page, 'b', 170);
+		await expect(row(page, 'b')).toHaveCount(0);
 		await tabs(page).getByRole('button', { name: 'Notes', exact: true }).click();
-		await expect(row(page, 'a')).toBeVisible();
+		await expect(row(page, 'b')).toBeVisible();
 		await expect(banner(page)).toBeVisible();
+		await expect(toast(page)).toHaveCount(0);
 	});
 
-	test('Trash row: left deletes for good, right puts it back in the Archive; Undo puts it back', async ({
+	test('Trash row: left deletes for good, with Undo; right puts it back in the Archive', async ({
 		page
 	}) => {
-		await seed(page, [note('a', { archived: true, trashedAt: T - DAY })]);
+		await seed(page, [
+			note('a', { archived: true, trashedAt: T - DAY }),
+			note('b', { archived: true, trashedAt: T - DAY })
+		]);
 		await toTrash(page);
 		await swipe(page, 'a', -170);
 		await expect(row(page, 'a')).toHaveCount(0);
@@ -125,11 +107,9 @@ test.describe('row swipes, phone', () => {
 		await undo(page);
 		await expect(row(page, 'a')).toBeVisible();
 
-		await swipe(page, 'a', 170);
-		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(toast(page)).toContainText('Back in Archive');
-		await undo(page);
-		await expect(row(page, 'a')).toBeVisible();
+		await swipe(page, 'b', 170);
+		await expect(row(page, 'b')).toHaveCount(0);
+		await expect(toast(page)).toHaveCount(0);
 	});
 
 	test('a short swipe snaps back with no change', async ({ page }) => {

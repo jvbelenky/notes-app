@@ -140,7 +140,7 @@
 		else {
 			const spot = spotInside(app.tags, inside, { px: 0, py: 0 }, LEAF_R);
 			const siblings = unplacedPlaces(app.tags, inside);
-			app.editTags(null, () => {
+			app.editTags(() => {
 				app.placeInside(siblings);
 				id = app.addTag({ name: '', parent: inside, ...spot }).id;
 			});
@@ -160,7 +160,7 @@
 		if (t && id === fresh && !v) app.discardNewTag(id);
 		else if (t && v && v !== t.name) {
 			if (id === fresh) app.renameTag(id, v);
-			else app.editTags('Renamed', () => app.renameTag(id, v));
+			else app.editTags(() => app.renameTag(id, v));
 		}
 		fresh = null;
 	}
@@ -176,15 +176,12 @@
 	});
 
 	function recolor(id: string, c: string) {
-		app.editTags('Recolored', () => app.recolorTag(id, c));
+		app.editTags(() => app.recolorTag(id, c));
 	}
-
-	const movedText = (into: string | null) =>
-		into === null ? 'Moved out' : 'Moved to ' + (tagOf(into)?.name ?? '');
 
 	function file(id: string, into: string | null) {
 		if (parentOf(app.tags, id) === into || !canFile(app.tags, id, into)) return;
-		app.editTags(movedText(into), () => app.fileTag(id, into));
+		app.editTags(() => app.fileTag(id, into));
 	}
 
 	function remove(id: string) {
@@ -239,19 +236,18 @@
 				if (t.x === null || t.y === null) return;
 				const x = Math.max(0, snap(t.x + d.dx));
 				const y = Math.max(0, snap(t.y + d.dy));
-				app.editTags(null, () => app.moveTagOnCanvas(id, x, y));
+				app.editTags(() => app.moveTagOnCanvas(id, x, y));
 			} else {
 				const c = circleOf(into);
 				const want = c && shareOf({ x: n.cx + d.dx, y: n.cy + d.dy }, c);
-				if (want)
-					app.editTags(null, () => app.placeInside(settledPlaces(app.tags, id, into, want)));
+				if (want) app.editTags(() => app.placeInside(settledPlaces(app.tags, id, into, want)));
 			}
 			return;
 		}
 		if (!canFile(app.tags, id, into)) return;
 		const want = into === null ? null : dropWish(p, circleOf(into), levelCircle());
 		const r = sizes.get(id) ?? LEAF_R;
-		app.editTags(movedText(into), () => {
+		app.editTags(() => {
 			app.fileTag(id, into);
 			if (into !== null && want) app.placeInside(settledPlaces(app.tags, id, into, want));
 			else if (lv === null && n)

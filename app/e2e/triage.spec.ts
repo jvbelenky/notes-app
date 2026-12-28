@@ -194,17 +194,14 @@ test.describe('triage, desktop', () => {
 		await expect(toast(page)).toHaveCount(0);
 
 		await page.keyboard.press('ArrowLeft');
-		await expect(toast(page)).toContainText('Snoozed · tomorrow');
 		await expect(front(page)).toHaveAttribute('data-id', 'b');
 		await expectSnoozedOnce(page, 'a');
 
 		await page.keyboard.press(' ');
 		await expect(front(page)).toHaveAttribute('data-id', 'c');
 		await page.keyboard.press('ArrowRight');
-		await expect(toast(page)).toContainText('Kept');
 		await expect(front(page)).toHaveAttribute('data-id', 'd');
 		await page.keyboard.press('ArrowDown');
-		await expect(toast(page)).toContainText('Archived');
 		// the skipped note comes back at the end
 		await expect(front(page)).toHaveAttribute('data-id', 'b');
 		await page.keyboard.press('ArrowDown');
@@ -281,7 +278,6 @@ test.describe('triage, desktop', () => {
 		await page.mouse.move(c.x + 140, c.y, { steps: 8 });
 		await expect(stamp(page)).toContainText('Keep');
 		await page.mouse.up();
-		await expect(toast(page)).toContainText('Kept');
 		await expect(front(page)).toHaveAttribute('data-id', 'b');
 
 		const c2 = await center(page);
@@ -489,21 +485,6 @@ test.describe('triage, phone', () => {
 		await expect(rail(page)).toBeVisible();
 	});
 
-	test('the answer toast keeps to one line', async ({ page }) => {
-		await openTriage(page, [note('a', { triageDue: T - HOUR })]);
-		await page.keyboard.press('ArrowLeft');
-		await expect(toast(page)).toContainText('Snoozed · tomorrow');
-		const lines = await toast(page)
-			.locator('span')
-			.first()
-			.evaluate((el) => {
-				const r = document.createRange();
-				r.selectNodeContents(el);
-				return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
-			});
-		expect(lines).toBe(1);
-	});
-
 	test('opening the app lands on triage only while something is due', async ({ page }) => {
 		await seed(page, [note('x')]);
 		await page.reload();
@@ -642,7 +623,6 @@ test.describe('triage, phone', () => {
 			});
 		}
 		await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-		await expect(toast(page)).toContainText('Archived');
 		await expect(end(page)).toContainText('All clear');
 		await touchSwipe(page, '.tri-end', -120);
 		await expect(rail(page)).toBeVisible();

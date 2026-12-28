@@ -118,7 +118,9 @@
 					},
 					onFreeDrag: (src, y) => void promote(id, src, y),
 					onNotSaved: () => (app.toast = { text: 'Not saved' }),
-					onCopied: (ok) => (app.toast = { text: ok ? 'Copied' : 'Could not copy' }),
+					onCopied: (ok) => {
+						if (!ok) app.toast = { text: 'Could not copy' };
+					},
 					onLink: (url, at) => {
 						if (isPhone()) chip = { url, x: at.left + at.width / 2, y: at.bottom };
 					},

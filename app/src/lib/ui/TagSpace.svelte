@@ -181,7 +181,6 @@
 		}
 		if (has(id)) {
 			onclose();
-			app.toast = { text: 'Already in ' + (app.tags.find((t) => t.id === id)?.name ?? '') };
 			return false;
 		}
 		app.toggleTag(noteId, id);

@@ -53,8 +53,6 @@ export interface VersionServer {
 export interface Toast {
 	text: string;
 	undo?: () => void;
-	/** Stays up until replaced, not gone after a few seconds. */
-	stay?: boolean;
 }
 
 const SNOOZE_KEYS: SnoozeKey[] = ['tomorrow', 'weekend', 'week', 'month'];
@@ -108,7 +106,7 @@ export class AppState {
 	private unsaved = new Set<string>();
 	private writes = new Set<Promise<void>>();
 	/** Per note, its last conversion: what it held before and what the conversion made. */
-	private conversions = new Map<string, { before: Before; made: Before; undo: () => void }>();
+	private conversions = new Map<string, { before: Before; made: Before }>();
 	/** Counts writes started, so a reader can tell whether any began while it was reading. */
 	writeSeq = 0;
 
@@ -348,8 +346,8 @@ export class AppState {
 	}
 
 	/**
-	 * Keeps the current content as a version, then edits the note to `v`; the toast's Undo
-	 * edits it back. Resolves once the kept version is written.
+	 * Keeps the current content as a version, then edits the note to `v`.
+	 * Resolves once the kept version is written.
 	 */
 	async restoreVersion(v: Version): Promise<void> {
 		const n = this.note(v.noteId);
@@ -366,23 +364,12 @@ export class AppState {
 		const saved = life.isBlank(n) ? null : this.write((r) => r.putVersion(kept));
 		const restored = { type: v.type, title: v.title, content: v.content };
 		this.editContent(n.id, restored);
-		// typed over since: Undo would lose that typing, so it only closes the toast
-		const undo = () => {
-			const now = this.note(n.id);
-			if (
-				now &&
-				(Object.keys(restored) as (keyof typeof restored)[]).every((k) => now[k] === restored[k])
-			)
-				this.editContent(n.id, before);
-			else if (this.toast?.undo === undo) this.toast = null;
-		};
-		this.toast = { text: 'Restored', undo };
 		await saved;
 	}
 
 	/**
 	 * Keeps the current content as a conversion version (unless the note is blank), then edits
-	 * the note to type `to`; the toast's Undo converts it back while nothing has changed since.
+	 * the note to type `to`; undoConversion converts it back while nothing has changed since.
 	 */
 	convert(id: string, to: NoteType, opts: { content?: string } = {}): void {
 		const n = this.note(id);
@@ -402,13 +389,7 @@ export class AppState {
 		const content = opts.content ?? convertContent(n, to).content;
 		const made: Before = { type: to, title: n.title, content };
 		this.editContent(id, { type: to, content });
-		const undo = () => {
-			if (this.conversions.get(id) === record && this.undoConversion(id)) return;
-			if (this.toast?.undo === undo) this.toast = null;
-		};
-		const record = { before, made, undo };
-		this.conversions.set(id, record);
-		this.toast = { text: 'Converted', undo };
+		this.conversions.set(id, { before, made });
 	}
 
 	/** Undoes `id`'s last conversion; false when the note no longer holds what it made. */
@@ -423,7 +404,6 @@ export class AppState {
 			return false;
 		this.conversions.delete(id);
 		this.editContent(id, c.before);
-		if (this.toast?.undo === c.undo) this.toast = null;
 		return true;
 	}
 
@@ -443,8 +423,7 @@ export class AppState {
 	setTags(id: string, tagIds: string[]): void {
 		const n = this.note(id);
 		if (!n) return;
-		const text = tagIds.length < n.tags.length ? 'Untagged' : 'Tagged';
-		this.organise(text, () => this.patch(id, { tags: [...tagIds] }));
+		this.organise(null, () => this.patch(id, { tags: [...tagIds] }));
 	}
 
 	toggleTag(id: string, tagId: string): void {
@@ -459,31 +438,29 @@ export class AppState {
 			above === null ? null : (this.note(above)?.order ?? null),
 			below === null ? null : (this.note(below)?.order ?? null)
 		);
-		this.organise('Moved', () => this.patch(id, { order }));
+		this.organise(null, () => this.patch(id, { order }));
 	}
 
 	answer(id: string, a: Answer): void {
 		const n = this.note(id);
 		if (!n) return;
 		const now = this.now();
-		const [patch, text]: [Partial<Note>, string] =
+		const patch: Partial<Note> =
 			a === 'keep'
-				? [life.answerKeep(n, now), 'Kept']
+				? life.answerKeep(n, now)
 				: a === 'snooze'
-					? [
-							life.answerSnooze(n, presetAt(this.ui.snoozeLength, now)),
-							`Snoozed · ${this.snoozeName()}`
-						]
+					? life.answerSnooze(n, presetAt(this.ui.snoozeLength, now))
 					: a === 'letGo'
-						? [life.answerLetGo(n), 'Archived']
+						? life.answerLetGo(n)
 						: a === 'restore'
-							? [life.restore(n, now), 'Restored']
+							? life.restore(n, now)
 							: a === 'trash'
-								? [life.toTrash(n, now), 'Trashed']
+								? life.toTrash(n, now)
 								: a === 'untrash'
-									? [life.untrash(n), 'Back in Archive']
-									: [life.deleteForGood(n), 'Deleted'];
-		this.organise(text, () => this.patch(id, patch));
+									? life.untrash(n)
+									: life.deleteForGood(n);
+		// permanent deletion keeps its Undo toast; nothing else brings the note back
+		this.organise(a === 'deleteForGood' ? 'Deleted' : null, () => this.patch(id, patch));
 	}
 
 	// ── several notes at once: each call is one step of history ──
@@ -494,7 +471,7 @@ export class AppState {
 		const notes = this.many(ids).filter((n) => life.placeOf(n) === from);
 		if (notes.length === 0) return;
 		const now = this.now();
-		this.organise(a === 'letGo' ? 'Archived' : 'Restored', () => {
+		this.organise(null, () => {
 			for (const n of notes)
 				this.patch(n.id, a === 'letGo' ? life.answerLetGo(n) : life.restore(n, now));
 		});
@@ -505,7 +482,7 @@ export class AppState {
 		const notes = this.many(ids);
 		if (notes.length === 0 || !this.tags.some((t) => t.id === tagId)) return;
 		const off = notes.every((n) => n.tags.includes(tagId));
-		this.organise(off ? 'Untagged' : 'Tagged', () => {
+		this.organise(null, () => {
 			for (const n of notes) {
 				if (off) this.patch(n.id, { tags: n.tags.filter((t) => t !== tagId) });
 				else if (!n.tags.includes(tagId)) this.patch(n.id, { tags: [...n.tags, tagId] });
@@ -517,7 +494,7 @@ export class AppState {
 	untagMany(ids: string[]): void {
 		const notes = this.many(ids).filter((n) => n.tags.length > 0);
 		if (notes.length === 0) return;
-		this.organise('Moved to Stream', () => {
+		this.organise(null, () => {
 			for (const n of notes) this.patch(n.id, { tags: [] });
 		});
 	}
@@ -540,13 +517,13 @@ export class AppState {
 			let next = lo;
 			for (let i = k - 1; i >= 0; i--) next = orders[i] = orderBetween(null, next);
 		}
-		this.organise('Moved', () => notes.forEach((n, i) => this.patch(n.id, { order: orders[i] })));
+		this.organise(null, () => notes.forEach((n, i) => this.patch(n.id, { order: orders[i] })));
 	}
 
 	snoozeUntil(id: string, at: number): void {
 		const n = this.note(id);
 		if (!n) return;
-		this.organise('Snoozed', () => this.patch(id, life.answerSnooze(n, at)));
+		this.organise(null, () => this.patch(id, life.answerSnooze(n, at)));
 	}
 
 	/** The remembered snooze length's name, lower-cased: "tomorrow", "next week". */
@@ -558,10 +535,9 @@ export class AppState {
 	nextStep(id: string): void {
 		const n = this.note(id);
 		if (!n) return;
-		const text = { live: 'Archived', archived: 'Trashed', trashed: 'Deleted', gone: 'Deleted' }[
-			life.placeOf(n)
-		];
-		this.organise(text, () => this.patch(id, life.nextStep(n, this.now())));
+		// only the step into permanent deletion keeps its Undo toast
+		const gone = life.placeOf(n) === 'trashed' || life.placeOf(n) === 'gone';
+		this.organise(gone ? 'Deleted' : null, () => this.patch(id, life.nextStep(n, this.now())));
 	}
 
 	emptyTrash(): void {
@@ -633,7 +609,7 @@ export class AppState {
 	fileProject(id: string, groupId: string): void {
 		if (!tree.canFile(this.tags, id, groupId)) return;
 		const order = tagRules.lastOrder(tree.childrenOf(this.tags, groupId));
-		this.organise('Moved', () =>
+		this.organise(null, () =>
 			this.replaceTags(
 				tree.fileTag(this.tags, id, groupId).map((t) => (t.id === id ? { ...t, order } : t))
 			)
@@ -646,7 +622,7 @@ export class AppState {
 			x === null ? null : (this.tags.find((t) => t.id === x)?.order ?? null);
 		// tags run lowest order first, the opposite of notes, so the neighbours swap
 		const order = orderBetween(at(below), at(above));
-		this.organise('Moved', () =>
+		this.organise(null, () =>
 			this.replaceTags(this.tags.map((t) => (t.id === id ? { ...t, order } : t)))
 		);
 	}
@@ -688,10 +664,10 @@ export class AppState {
 	}
 
 	/**
-	 * Runs several tag changes as one step of history; with text, a toast offers
-	 * Undo. A change that changes nothing leaves no step and no toast.
+	 * Runs several tag changes as one step of history. A change that changes nothing
+	 * leaves no step.
 	 */
-	editTags(text: string | null, change: () => void): void {
+	editTags(change: () => void): void {
 		if (this.batching) return change();
 		const before = JSON.stringify(this.snap());
 		this.batchDepth = this.history.depth;
@@ -703,20 +679,16 @@ export class AppState {
 				this.batching = false;
 			}
 		};
-		if (text !== null) this.organise(text, run);
-		else {
-			this.history.record(this.snap());
-			run();
-		}
+		this.history.record(this.snap());
+		run();
 		if (JSON.stringify(this.snap()) === before) {
 			this.history.dropLast();
-			if (text !== null) this.toast = null;
 		}
 		this.syncHistory();
 	}
 
 	deleteTags(ids: string[]): void {
-		this.organise('Deleted', () => {
+		this.organise(null, () => {
 			const { tags, notePatches } = tree.deleteTags(this.tags, this.notes, ids);
 			this.replaceTags(tags);
 			for (const [id, p] of notePatches) this.patch(id, p);
@@ -777,10 +749,11 @@ export class AppState {
 	}
 
 	/**
-	 * Records history, runs the change, and shows a toast with Undo. The Undo
-	 * only reverts this change: if history moved on since, it just clears the toast.
+	 * Records history, runs the change, and, with text, shows a toast with Undo (kept only for
+	 * permanent deletion). The Undo only reverts this change: if history moved on since, it just
+	 * clears the toast.
 	 */
-	private organise(text: string, change: () => void): void {
+	private organise(text: string | null, change: () => void): void {
 		if (this.batching) return change();
 		this.history.record(this.snap());
 		change();
@@ -792,7 +765,7 @@ export class AppState {
 			if (this.history.version === version) this.undo();
 			else if (this.toast?.undo === undo) this.toast = null;
 		};
-		this.toast = { text, undo };
+		if (text !== null) this.toast = { text, undo };
 	}
 
 	private changeTags(next: () => Tag[]): void {
