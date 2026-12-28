@@ -131,7 +131,7 @@
 				LEAF_R
 			);
 			const siblings = unplacedPlaces(app.tags, inside);
-			app.editTags(null, () => {
+			app.editTags(() => {
 				app.placeInside(siblings);
 				id = app.addTag({ name: '', parent: inside, ...spot }).id;
 			});
@@ -149,14 +149,14 @@
 	export function tidy() {
 		if (lv === null) {
 			const at = layout(current, false);
-			app.editTags(null, () => {
+			app.editTags(() => {
 				for (const [id, p] of Object.entries(at)) app.moveTagOnCanvas(id, p.x, p.y);
 			});
 		} else {
 			const inside = lv;
 			const kids = new Set(current.map((t) => t.id));
 			const loose = app.tags.map((t) => (kids.has(t.id) ? { ...t, px: null, py: null } : t));
-			app.editTags(null, () => app.placeInside(unplacedPlaces(loose, inside)));
+			app.editTags(() => app.placeInside(unplacedPlaces(loose, inside)));
 		}
 		sel = [];
 	}
@@ -229,7 +229,7 @@
 		const firstAt = byId.get(ids[0]);
 		const circle = levelCircle();
 		let id = '';
-		app.editTags(null, () => {
+		app.editTags(() => {
 			id = app.nestTags(ids).id;
 			if (inside === null) app.moveTagOnCanvas(id, null, null);
 			else if (firstAt && circle)
@@ -286,19 +286,19 @@
 			if (!ids.every((id) => canFile(app.tags, id, into))) return;
 			if (into === null) {
 				landBeside(ids);
-				app.editTags('Moved out', () => ids.forEach((id) => app.fileTag(id, null)));
+				app.editTags(() => ids.forEach((id) => app.fileTag(id, null)));
 				return;
 			}
 			// on an ancestor's rim it lands on the side facing the drop
 			const want = dropWish(p, before.get(into), circle);
-			app.editTags('Moved to ' + (tagOf(into)?.name ?? ''), () => {
+			app.editTags(() => {
 				for (const id of ids) {
 					app.fileTag(id, into);
 					settle(id, into, want);
 				}
 			});
 		} else if (lv === null) {
-			app.editTags(null, () => {
+			app.editTags(() => {
 				for (const id of ids) {
 					const t = tagOf(id);
 					if (!t || t.x === null || t.y === null) continue;
@@ -307,7 +307,7 @@
 			});
 		} else if (circle) {
 			const inside = lv;
-			app.editTags(null, () => {
+			app.editTags(() => {
 				for (const id of ids) {
 					const n = before.get(id);
 					if (n) settle(id, inside, shareOf({ x: n.cx + d.dx, y: n.cy + d.dy }, circle));

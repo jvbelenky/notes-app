@@ -157,7 +157,7 @@ describe('snapshots', () => {
 		expect(held.map((v) => v.content)).toContain('restored, typed');
 	});
 
-	it('restore is an edit and Undo brings back what was there', async () => {
+	it('restore is an edit, with no toast', async () => {
 		const n = app.createNote();
 		app.editContent(n.id, { content: 'v1' });
 		await wait(61 * SEC);
@@ -173,7 +173,7 @@ describe('snapshots', () => {
 		await app.restoreVersion(v1);
 		expect(app.notes[0]).toMatchObject({ content: 'v1', title: '' });
 		expect(app.notes[0].editedAt).toBeGreaterThan(before);
-		expect(app.toast?.text).toBe('Restored');
+		expect(app.toast).toBe(null);
 		await app.flush();
 		expect(await repo.outbox()).toContain(`content:${n.id}`);
 		// what was there is kept first
@@ -181,29 +181,6 @@ describe('snapshots', () => {
 			['Two', 'v2'],
 			['', 'v1']
 		]);
-
-		const undo = app.toast!.undo!;
-		undo();
-		expect(app.notes[0]).toMatchObject({ content: 'v2', title: 'Two' });
-		// the restore's own run does not save what was just kept again
-		await wait(61 * SEC);
-		expect(await repo.versionsOf(n.id)).toHaveLength(2);
-	});
-});
-
-describe('restore', () => {
-	it('Undo after typing over the restore leaves the typing', async () => {
-		const repo = memoryRepo();
-		const app = new AppState();
-		await app.init(repo);
-		const n = app.createNote();
-		app.editContent(n.id, { content: 'now' });
-		await app.restoreVersion({ ...version({ noteId: n.id }), content: 'then' });
-		app.editContent(n.id, { content: 'then, typed on' });
-		app.toast!.undo!();
-		expect(app.notes[0].content).toBe('then, typed on');
-		expect(app.toast).toBe(null);
-		await app.flush();
 	});
 });
 

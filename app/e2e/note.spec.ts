@@ -250,7 +250,6 @@ test.describe('desktop note pane', () => {
 		await expect(menu.getByRole('menuitem', { name: 'Share' })).toHaveCount(0);
 		await expect(menu).toContainText('4 words · 21 characters');
 		await menu.getByRole('menuitem', { name: 'Copy all' }).click();
-		await expect(page.getByRole('status')).toHaveText(/Copied/);
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('hello brave new world');
 	});
 
@@ -279,7 +278,6 @@ test.describe('desktop note pane', () => {
 		await rows(page).first().click();
 		await page.getByRole('button', { name: 'Note menu' }).click();
 		await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
-		await expect(page.getByRole('status')).toHaveText(/Trashed/);
 	});
 
 	test('a blank new note is not listed, and Ctrl+N reuses it', async ({ page }) => {

@@ -84,7 +84,7 @@ describe('shortDay', () => {
 describe('copyImage', () => {
 	afterEach(() => vi.unstubAllGlobals());
 	const fake = () => ({ toast: null as { text: string } | null }) as never;
-	it('writes one png item', async () => {
+	it('writes one png item, with no toast', async () => {
 		const write = vi.fn(async () => {});
 		class Item {
 			constructor(public data: Record<string, Blob>) {}
@@ -98,7 +98,7 @@ describe('copyImage', () => {
 		expect(items).toHaveLength(1);
 		expect(Object.keys(items[0].data)).toEqual(['image/png']);
 		expect(items[0].data['image/png']).toBe(blob);
-		expect(app.toast).toEqual({ text: 'Copied' });
+		expect(app.toast).toBe(null);
 	});
 	it('failure toasts', async () => {
 		vi.stubGlobal('navigator', {
@@ -180,6 +180,6 @@ describe('copyImage from a promise', () => {
 		const p = Promise.resolve(blob);
 		await copyImage(app as never, p);
 		expect(seen).toEqual([p, blob]);
-		expect(app.toast).toEqual({ text: 'Copied' });
+		expect(app.toast).toBe(null);
 	});
 });

@@ -110,9 +110,6 @@ test.describe('images', () => {
 		await expect(button(page, 'Rich text')).toHaveAttribute('aria-pressed', 'true');
 		await expect.poll(() => storedTypes(page, 'p')).toEqual(['paragraph', 'image', 'paragraph']);
 		await expect(rich(page).locator('p')).toHaveText(['a', 'b']);
-		// one conversion: one Undo puts the plain note back
-		await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
-		await expect(plain(page)).toHaveValue('a\nb');
 	});
 
 	test('toolbar image button inserts', async ({ page }) => {

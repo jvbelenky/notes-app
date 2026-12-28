@@ -27,10 +27,10 @@ it('a stale toast that is still showing just closes', async () => {
 	const app = new AppState();
 	await app.init(repo);
 	const n = app.createNote();
-	app.answer(n.id, 'letGo');
+	app.answer(n.id, 'deleteForGood');
 	app.addTag({ name: 'x' });
 	app.toast!.undo!();
-	expect(app.notes[0].archived).toBe(true);
+	expect(app.notes[0].deleted).toBe(true);
 	expect(app.tags).toHaveLength(1);
 	expect(app.toast).toBe(null);
 	await app.flush();

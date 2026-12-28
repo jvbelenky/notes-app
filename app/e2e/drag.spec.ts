@@ -105,7 +105,6 @@ test.describe('drag and drop, desktop', () => {
 		await expect.poll(() => inBlob(page, '[data-tag="work"]')).toEqual(['a', 'b', 'c']);
 		await mouseDrag(page, row(page, 'c'), row(page, 'b'), 0.2);
 		await expect.poll(() => inBlob(page, '[data-tag="work"]')).toEqual(['a', 'c', 'b']);
-		await expect(page.locator('.toast')).toContainText('Moved');
 		await page.waitForTimeout(400);
 		await page.reload();
 		await rail(page).waitFor();
@@ -152,12 +151,12 @@ test.describe('drag and drop, desktop', () => {
 		await expect(page.locator('.toast')).toHaveCount(0);
 	});
 
-	test('dropping on Archive archives the note, with Undo', async ({ page }) => {
+	test('dropping on Archive archives the note; Ctrl+Z brings it back', async ({ page }) => {
 		await seed(page, [note('a'), note('b')]);
 		await mouseDrag(page, row(page, 'a'), archiveTab(page));
 		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(page.locator('.toast')).toContainText('Archived');
-		await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+		await expect(page.locator('.toast')).toHaveCount(0);
+		await page.keyboard.press('Control+z');
 		await expect(row(page, 'a')).toHaveCount(1);
 	});
 
@@ -249,7 +248,6 @@ test.describe('projects in the list, desktop', () => {
 		await expect.poll(() => tagIds(page)).toEqual(['a', 'b', 'c']);
 		await mouseDrag(page, header(page, 'c'), header(page, 'a'), 0.2);
 		await expect.poll(() => tagIds(page)).toEqual(['c', 'a', 'b']);
-		await expect(page.locator('.toast')).toContainText('Moved');
 		await page.waitForTimeout(400);
 		await page.reload();
 		await rail(page).waitFor();
@@ -328,14 +326,14 @@ test.describe('projects in the list, desktop', () => {
 		await expect(header(page, 'a')).toHaveAttribute('aria-expanded', 'false');
 	});
 
-	test('the trash deletes a project; Undo brings it back with its notes', async ({ page }) => {
+	test('the trash deletes a project; Ctrl+Z brings it back with its notes', async ({ page }) => {
 		await seed(page, [note('n', { tags: ['a'] })], [tag('a'), tag('b')]);
 		await projects(page, []);
 		await header(page, 'a').hover();
 		await header(page, 'a').getByRole('button', { name: 'Delete' }).click();
 		await expect(header(page, 'a')).toHaveCount(0);
-		await expect(page.locator('.toast')).toContainText('Deleted');
-		await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+		await expect(page.locator('.toast')).toHaveCount(0);
+		await page.keyboard.press('Control+z');
 		await expect(header(page, 'a')).toHaveCount(1);
 		await header(page, 'a').click();
 		await expect.poll(() => inBlob(page, '[data-tag="a"]')).toEqual(['n']);
@@ -396,8 +394,7 @@ test.describe('drag and drop, phone', () => {
 		await seed(page, [note('a'), note('b')]);
 		await touchDrag(page, '[data-rail] [data-id="a"]', ['[data-archive-tab]']);
 		await expect(row(page, 'a')).toHaveCount(0);
-		await expect(page.locator('.toast')).toContainText('Archived');
-		await expect(page.locator('.toast').getByRole('button', { name: 'Undo' })).toBeVisible();
+		await expect(page.locator('.toast')).toHaveCount(0);
 	});
 
 	test('long-press, carry into the Tag zone, then onto a bubble tags the note', async ({

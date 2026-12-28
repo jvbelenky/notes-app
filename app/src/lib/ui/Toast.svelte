@@ -5,7 +5,7 @@
 
 	$effect(() => {
 		const t = toast;
-		if (!t || t.stay) return;
+		if (!t) return;
 		const id = setTimeout(() => {
 			if (app.toast === t) app.toast = null;
 		}, 6000);

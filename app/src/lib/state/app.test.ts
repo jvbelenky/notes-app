@@ -39,18 +39,18 @@ describe('AppState', () => {
 		app.editContent(n.id, { content: 'first' });
 		app.answer(n.id, 'letGo');
 		expect(app.notes[0].archived).toBe(true);
-		expect(app.toast?.text).toBe('Archived');
 		app.editContent(n.id, { content: 'typed later' });
 		expect(app.undo()).toBe(true);
 		expect(app.notes[0].archived).toBe(false);
 		expect(app.notes[0].content).toBe('typed later');
 	});
 
-	it('toast undo uses the same history', async () => {
+	it('organising shows no toast', async () => {
 		const app = await setup();
 		const n = app.createNote();
 		app.answer(n.id, 'trash');
-		app.toast!.undo!();
+		expect(app.toast).toBe(null);
+		app.undo();
 		expect(app.notes[0].trashedAt).toBe(null);
 		expect(app.canRedo).toBe(true);
 	});
@@ -105,7 +105,6 @@ describe('AppState', () => {
 		expect(app.notes[0].triageDue).toBe(morningAfter(t));
 		expect(app.notes[0].fieldTimes.triage).toBe(t);
 		expect(app.notes[0].fieldTimes.triageDue).toBe(t);
-		expect(app.toast?.text).toBe('Kept');
 	});
 
 	it('answer snooze climbs the ladder, stamping snoozeStep', async () => {
@@ -120,12 +119,10 @@ describe('AppState', () => {
 		expect(ft.snoozeStep).toBe(t);
 		expect(app.notes[0].triageDue).toBe(ladderAt(0, t));
 		expect(app.notes[0].snoozeStep).toBe(1);
-		expect(app.toast?.text).toBe('Snoozed · tomorrow');
 		expect(app.snoozeName(n.id)).toBe('3 days');
 		t += 5000;
 		app.answer(n.id, 'snooze');
 		expect(app.notes[0].triageDue).toBe(ladderAt(1, t));
-		expect(app.toast?.text).toBe('Snoozed · 3 days');
 		app.answer(n.id, 'snooze');
 		expect(app.notes[0].triageDue).toBe(ladderAt(2, t));
 		expect(app.snoozeName(n.id)).toBe('2 weeks');
@@ -425,12 +422,11 @@ describe('AppState', () => {
 		expect([a.order, b.order, c.order]).toEqual([0, 1, 2]);
 		app.reorderTag(c.id, a.id, b.id);
 		expect(app.tags.find((x) => x.id === c.id)!.order).toBe(0.5);
-		expect(app.toast?.text).toBe('Moved');
 		app.reorderTag(a.id, null, b.id);
 		expect(app.tags.find((x) => x.id === a.id)!.order).toBe(0);
 		app.reorderTag(a.id, c.id, null);
 		expect(app.tags.find((x) => x.id === a.id)!.order).toBe(1.5);
-		app.toast!.undo!();
+		app.undo();
 		expect(app.tags.find((x) => x.id === a.id)!.order).toBe(0);
 	});
 
@@ -451,8 +447,7 @@ describe('AppState', () => {
 		const moved = app.tags.find((x) => x.id === p.id)!;
 		expect(moved.parent).toBe(g.id);
 		expect(moved.color).toBe('blue');
-		expect(app.toast?.text).toBe('Moved');
-		app.toast!.undo!();
+		app.undo();
 		expect(app.tags.find((x) => x.id === p.id)!.parent).toBe(null);
 	});
 
@@ -463,7 +458,6 @@ describe('AppState', () => {
 		const before = JSON.stringify(app.tags);
 		app.fileProject(a.id, b.id);
 		expect(JSON.stringify(app.tags)).toBe(before);
-		expect(app.toast?.text).not.toBe('Moved');
 	});
 
 	it('emptyTrash deletes every trashed note in one undo step', async () => {
@@ -486,22 +480,21 @@ describe('AppState', () => {
 		app.editContent(a.id, { content: 'a' });
 		const b = app.createNote();
 		const tag = app.addTag({ name: 'x' });
-		app.answer(a.id, 'letGo');
-		const archiveUndo = app.toast!.undo!;
+		app.answer(a.id, 'deleteForGood');
+		const deleteUndo = app.toast!.undo!;
 		app.toggleTag(b.id, tag.id);
-		archiveUndo();
-		expect(app.notes[0].archived).toBe(true);
-		expect(app.notes[1].tags).toEqual([tag.id]);
-		expect(app.toast?.text).toBe('Tagged');
+		deleteUndo();
+		expect(app.notes.find((n) => n.id === a.id)!.deleted).toBe(true);
+		expect(app.notes.find((n) => n.id === b.id)!.tags).toEqual([tag.id]);
 	});
 
 	it('a stale toast that is still showing just closes', async () => {
 		const app = await setup();
 		const a = app.createNote();
-		app.answer(a.id, 'letGo');
+		app.answer(a.id, 'deleteForGood');
 		app.addTag({ name: 'x' });
 		app.toast!.undo!();
-		expect(app.notes[0].archived).toBe(true);
+		expect(app.notes[0].deleted).toBe(true);
 		expect(app.tags).toHaveLength(1);
 		expect(app.toast).toBe(null);
 	});
@@ -517,27 +510,26 @@ describe('AppState', () => {
 		expect(app.tags.map((t) => t.color)).toEqual(['blue', 'red', 'blue']);
 	});
 
-	it('tag toasts say Tagged or Untagged', async () => {
+	it('tagging and untagging show no toast, and Ctrl+Z history keeps them', async () => {
 		const app = await setup();
 		const n = app.createNote();
 		const tag = app.addTag({ name: 'x' });
 		app.toggleTag(n.id, tag.id);
-		expect(app.toast?.text).toBe('Tagged');
 		app.toggleTag(n.id, tag.id);
-		expect(app.toast?.text).toBe('Untagged');
 		app.setTags(n.id, [tag.id]);
-		expect(app.toast?.text).toBe('Tagged');
+		expect(app.toast).toBe(null);
+		app.undo();
+		expect(app.notes[0].tags).toEqual([]);
 	});
 
-	it('editTags makes several tag changes one undo step, with a toast when asked', async () => {
+	it('editTags makes several tag changes one undo step', async () => {
 		const app = await setup();
 		const a = app.addTag({ name: 'a', x: 10, y: 10 });
 		const b = app.addTag({ name: 'b', x: 50, y: 10 });
-		app.editTags('Moved', () => {
+		app.editTags(() => {
 			app.moveTagOnCanvas(a.id, null, null);
 			app.moveTagOnCanvas(b.id, 90, 90);
 		});
-		expect(app.toast?.text).toBe('Moved');
 		expect(app.tags.map((t) => [t.x, t.y])).toEqual([
 			[null, null],
 			[90, 90]
@@ -547,7 +539,7 @@ describe('AppState', () => {
 			[10, 10],
 			[50, 10]
 		]);
-		app.editTags(null, () => app.renameTag(a.id, 'z'));
+		app.editTags(() => app.renameTag(a.id, 'z'));
 		expect(app.tags[0].name).toBe('z');
 		app.undo();
 		expect(app.tags[0].name).toBe('a');
@@ -570,7 +562,7 @@ describe('AppState', () => {
 		const g = app.addTag({ name: 'g' });
 		const a = app.addTag({ name: 'a', parent: g.id });
 		const b = app.addTag({ name: 'b' });
-		app.editTags(null, () => {
+		app.editTags(() => {
 			app.fileTag(b.id, g.id, { px: 0.5, py: 0 });
 			app.placeInside(new Map([[a.id, { px: -0.5, py: 0.25 }]]));
 		});
@@ -594,7 +586,7 @@ describe('AppState', () => {
 		const app = await setup();
 		const a = app.addTag({ name: 'a', x: 10, y: 10 });
 		const b = app.addTag({ name: 'b', x: 60, y: 10 });
-		app.editTags(null, () => {
+		app.editTags(() => {
 			const g = app.nestTags([a.id, b.id]);
 			app.moveTagOnCanvas(g.id, 200, 200);
 		});
@@ -614,7 +606,7 @@ describe('AppState', () => {
 		const g = app.addTag({ name: 'g', group: true });
 		const t = app.addTag({ name: '' });
 		app.undo();
-		app.editTags('Recolored', () => app.recolorTag(g.id, 'red'));
+		app.editTags(() => app.recolorTag(g.id, 'red'));
 		app.discardNewTag(t.id);
 		expect(app.tags.map((x) => [x.name, x.color])).toEqual([['g', 'red']]);
 		expect(app.canUndo).toBe(true);
@@ -624,8 +616,8 @@ describe('AppState', () => {
 		const app = await setup();
 		const t = app.addTag({ name: '' });
 		const g = app.addTag({ name: 'g', group: true });
-		app.editTags('Recolored', () => app.recolorTag(g.id, 'red'));
-		app.editTags('Recolored', () => app.recolorTag(g.id, 'green'));
+		app.editTags(() => app.recolorTag(g.id, 'red'));
+		app.editTags(() => app.recolorTag(g.id, 'green'));
 		app.undo();
 		app.discardNewTag(t.id);
 		expect(app.tags.map((x) => x.name)).toEqual(['g']);
@@ -638,8 +630,8 @@ describe('AppState', () => {
 		const app = await setup();
 		const g = app.addTag({ name: 'g', group: true });
 		const t = app.addTag({ name: '' });
-		app.editTags('Recolored', () => app.recolorTag(t.id, 'red'));
-		app.editTags('Filed', () => app.fileTag(t.id, g.id));
+		app.editTags(() => app.recolorTag(t.id, 'red'));
+		app.editTags(() => app.fileTag(t.id, g.id));
 		app.undo();
 		const staleUndo = app.toast?.undo;
 		app.discardNewTag(t.id);
@@ -666,8 +658,8 @@ describe('AppState', () => {
 		const a = app.addTag({ name: 'a', x: 10, y: 10 });
 		app.undo();
 		app.redo();
-		app.editTags(null, () => app.moveTagOnCanvas(a.id, 10, 10));
-		app.editTags('Moved', () => {});
+		app.editTags(() => app.moveTagOnCanvas(a.id, 10, 10));
+		app.editTags(() => {});
 		expect(app.toast).toBe(null);
 		expect(app.canRedo).toBe(false);
 		app.undo();
@@ -835,7 +827,6 @@ describe('conversion', () => {
 		await app.flush();
 		expect(app.notes[0].type).toBe('rich');
 		expect(JSON.parse(app.notes[0].content).type).toBe('doc');
-		expect(app.toast?.text).toBe('Converted');
 		const [v] = await repo.versionsOf(n.id);
 		expect(v).toMatchObject({ kind: 'conversion', type: 'plain', title: 'T', content: '# A\nb' });
 	});
@@ -858,24 +849,24 @@ describe('conversion', () => {
 		expect(app.notes[0].content).toBe('{"type":"doc"}');
 	});
 
-	it('undo restores exactly', async () => {
+	it('undoConversion restores exactly, and converting shows no toast', async () => {
 		const app = await setup();
 		const n = app.createNote();
 		app.editContent(n.id, { content: 'hello\n# ', title: 'T' });
 		app.convert(n.id, 'rich');
-		app.toast!.undo!();
+		expect(app.toast).toBe(null);
+		expect(app.undoConversion(n.id)).toBe(true);
 		expect(app.notes[0]).toMatchObject({ type: 'plain', title: 'T', content: 'hello\n# ' });
 	});
 
-	it('undo after typing only closes the toast', async () => {
+	it('undoConversion after typing does nothing', async () => {
 		const app = await setup();
 		const n = app.createNote();
 		app.editContent(n.id, { content: 'a' });
 		app.convert(n.id, 'rich');
 		const typed = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] });
 		app.editContent(n.id, { content: typed });
-		app.toast!.undo!();
-		expect(app.toast).toBe(null);
+		expect(app.undoConversion(n.id)).toBe(false);
 		expect(app.notes[0]).toMatchObject({ type: 'rich', content: typed });
 	});
 
@@ -899,15 +890,14 @@ describe('conversion', () => {
 		const flush = () => app.editContent(n.id, { content: moved });
 		setEditor({ noteId: n.id, kind: 'board', flush } as unknown as EditorHandle);
 		try {
-			app.toast!.undo!();
+			app.undoConversion(n.id);
 		} finally {
 			setEditor(null);
 		}
 		expect(app.notes[0]).toMatchObject({ type: 'whiteboard', content: moved });
-		expect(app.toast).toBe(null);
 	});
 
-	it('undoConversion restores once, and closes its toast', async () => {
+	it('undoConversion restores once', async () => {
 		const app = await setup();
 		const n = app.createNote();
 		app.editContent(n.id, { content: 'a' });
@@ -936,13 +926,11 @@ describe('several notes at once', () => {
 		const { app, ids } = await three();
 		app.answerMany(ids, 'letGo');
 		expect(ids.every((id) => byId(app, id).archived)).toBe(true);
-		expect(app.toast?.text).toBe('Archived');
-		app.toast!.undo!();
+		app.undo();
 		expect(ids.every((id) => !byId(app, id).archived)).toBe(true);
 		expect(app.canUndo).toBe(false);
 		app.answerMany(ids, 'letGo');
 		app.answerMany(ids, 'restore');
-		expect(app.toast?.text).toBe('Restored');
 		expect(ids.every((id) => !byId(app, id).archived)).toBe(true);
 	});
 
@@ -952,10 +940,8 @@ describe('several notes at once', () => {
 		app.toggleTag(ids[0], x.id);
 		app.tagMany(ids, x.id);
 		expect(ids.map((id) => byId(app, id).tags)).toEqual([[x.id], [x.id], [x.id]]);
-		expect(app.toast?.text).toBe('Tagged');
 		app.tagMany(ids, x.id);
 		expect(ids.map((id) => byId(app, id).tags)).toEqual([[], [], []]);
-		expect(app.toast?.text).toBe('Untagged');
 		app.undo();
 		expect(ids.map((id) => byId(app, id).tags)).toEqual([[x.id], [x.id], [x.id]]);
 		app.undo();
@@ -974,7 +960,6 @@ describe('several notes at once', () => {
 			[b.id, a.id],
 			[b.id, a.id]
 		]);
-		expect(app.toast?.text).toBe('Tagged');
 	});
 
 	it('untagMany moves all to the Stream in one step', async () => {
@@ -983,7 +968,6 @@ describe('several notes at once', () => {
 		app.tagMany(ids, x.id);
 		app.untagMany(ids);
 		expect(ids.every((id) => byId(app, id).tags.length === 0)).toBe(true);
-		expect(app.toast?.text).toBe('Moved to Stream');
 		app.undo();
 		expect(ids.every((id) => byId(app, id).tags[0] === x.id)).toBe(true);
 	});
@@ -1005,7 +989,6 @@ describe('several notes at once', () => {
 		app.reorderMany([c, a], d.id, b);
 		expect(byId(app, a).order).toBeCloseTo(40 - 10 / 3);
 		expect(byId(app, c).order).toBeCloseTo(40 - 20 / 3);
-		expect(app.toast?.text).toBe('Moved');
 		app.undo();
 		expect([byId(app, a).order, byId(app, c).order]).toEqual([50, 10]);
 		// to the top, and to the bottom

@@ -55,7 +55,6 @@ const row = (page: Page, id: string) => page.locator(`[data-rail] [data-id="${id
 const canvas = (page: Page) => page.locator('[data-board] .tl-container');
 const shapes = (page: Page) =>
 	page.evaluate(() => (window as any).__board?.getCurrentPageShapes().length ?? -1);
-const toast = (page: Page) => page.getByRole('status');
 
 async function openBoard(page: Page, id: string) {
 	await row(page, id).click();
@@ -166,8 +165,7 @@ test('keys inside a board', async ({ page }, info) => {
 		.poll(() => page.evaluate(() => (window as any).__board.getSelectedShapeIds().length))
 		.toBe(1);
 	await page.keyboard.press('Control+d');
-	await expect(toast(page)).toBeVisible();
-	await toast(page).getByRole('button', { name: 'Undo' }).click();
+	await page.keyboard.press('Control+z');
 	if (!(await canvas(page).isVisible())) await row(page, 'w').click();
 	await expect(canvas(page)).toBeVisible({ timeout: 15_000 });
 	await expect.poll(() => shapes(page)).toBe(1);

@@ -317,7 +317,6 @@ test.describe('note list', () => {
 		await expect(row(page, 't1')).toContainText('gone in 18 days');
 		await rail(page).getByRole('button', { name: 'Empty' }).click();
 		await expect(rail(page).locator('[data-id]')).toHaveCount(0);
-		await expect(page.getByRole('status')).toContainText('Trash emptied');
 	});
 
 	test('the rail shows no counts', async ({ page }) => {

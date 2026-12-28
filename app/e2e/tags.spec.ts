@@ -175,7 +175,6 @@ test.describe('tag canvas (desktop)', () => {
 		await drag(page, t(page, 'home'), await rim(t(page, 'illuminate')));
 		await expect(t(page, 'home')).toHaveAttribute('data-in', 'illuminate');
 		await expect(t(page, 'home')).toHaveAttribute('style', /--t-green/);
-		await expect(page.locator('.toast')).toContainText('illuminate');
 		await expect(tops(page)).toHaveCount(2);
 		// a bubble with nothing inside takes a drop too
 		await drag(page, t(page, 'guv-calcs'), await mid(t(page, 'home')));
@@ -424,7 +423,6 @@ test.describe('tag canvas (desktop)', () => {
 		await expect(insp(page).getByRole('button', { name: 'Take out' })).toHaveCount(0);
 		await insp(page).getByRole('button', { name: 'Delete' }).click();
 		await expect(t(page, 'home')).toHaveCount(0);
-		await expect(page.locator('.toast')).toContainText('Deleted');
 	});
 
 	test('Tidy lays everything out apart, and undo puts it back', async ({ page }) => {
@@ -603,9 +601,7 @@ test.describe('tag editor (phone)', () => {
 		await expect(sheet(page).getByText('Inside')).toBeVisible();
 		await sheet(page).getByRole('button', { name: 'illuminate' }).tap();
 		await expect(bub(page, 'guv-calcs')).toHaveAttribute('data-in', 'illuminate');
-		await expect(page.locator('.toast')).toContainText('illuminate');
-		await page.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
-		await expect(bub(page, 'guv-calcs')).toHaveAttribute('data-in', '');
+		await expect(page.locator('.toast')).toHaveCount(0);
 	});
 
 	test('android back closes the sheet first, then leaves', async ({ page }) => {
@@ -862,7 +858,6 @@ test.describe('tag editor (phone)', () => {
 		const count = await cloud(page).locator('[data-t]').count();
 		await plus(page).tap();
 		await sheet(page).getByRole('button', { name: 'red' }).tap();
-		await expect(page.locator('.toast')).toBeVisible();
 		await sheet(page).getByRole('button', { name: 'Done' }).tap();
 		await expect(cloud(page).locator('[data-t]')).toHaveCount(count);
 		await expect(page.locator('.toast')).toHaveCount(0);

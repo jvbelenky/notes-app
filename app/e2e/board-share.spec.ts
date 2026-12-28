@@ -75,13 +75,16 @@ test.describe('board share', () => {
 		await openBoard(page, 'w');
 		await menu(page).click();
 		await item(page, 'Copy all').click();
-		await expect(toast(page)).toHaveText('Copied');
-		const found = await page.evaluate(async () => {
-			const items = await navigator.clipboard.read();
-			const png = items.filter((i) => i.types.includes('image/png'));
-			const bytes = new Uint8Array(await (await png[0].getType('image/png')).arrayBuffer());
-			return { n: items.length, sig: [...bytes.slice(0, 8)] };
-		});
+		const read = () =>
+			page.evaluate(async () => {
+				const items = await navigator.clipboard.read();
+				const png = items.filter((i) => i.types.includes('image/png'));
+				if (!png.length) return null;
+				const bytes = new Uint8Array(await (await png[0].getType('image/png')).arrayBuffer());
+				return { n: items.length, sig: [...bytes.slice(0, 8)] };
+			});
+		await expect.poll(read).not.toBeNull();
+		const found = (await read())!;
 		expect(found.n).toBe(1);
 		expect(found.sig).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
 	});

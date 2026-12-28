@@ -98,8 +98,7 @@ test.describe('ocr', () => {
 
 		await textAction(page, img, phone);
 		await button(page, 'Copy text').click();
-		await expect(status(page)).toHaveText('Copied');
-		expect(await clipboard(page)).toBe('line one\nline two');
+		await expect.poll(() => clipboard(page)).toBe('line one\nline two');
 		// the image is still there: the tap did nothing else
 		await expect(img).toHaveCount(1);
 
@@ -123,13 +122,11 @@ test.describe('ocr', () => {
 		});
 		await textAction(page, rich(page).locator('img'), false);
 		await button(page, 'Insert below').click();
-		await expect(status(page)).toHaveText('Reading…');
 		await page.waitForFunction(() => '__ocrDone' in window);
 		await page.locator('[data-rail] [data-id="o"]').click();
 		await expect(rich(page)).toContainText('other');
 		await page.evaluate(() => (window as any).__ocrDone());
-		await expect(status(page)).toHaveText('Copied');
-		expect(await clipboard(page)).toBe('late text');
+		await expect.poll(() => clipboard(page)).toBe('late text');
 	});
 
 	test('⋯ copies the text of every image', async ({ page }, info) => {
@@ -142,8 +139,7 @@ test.describe('ocr', () => {
 		await stubOcr(page, ['first', 'second']);
 		await page.getByRole('button', { name: 'Note menu', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Copy text from images' }).click();
-		await expect(status(page)).toHaveText('Copied');
-		expect(await clipboard(page)).toBe('first\n\nsecond');
+		await expect.poll(() => clipboard(page)).toBe('first\n\nsecond');
 	});
 
 	test('⋯ offers it only when the note has images', async ({ page }, info) => {

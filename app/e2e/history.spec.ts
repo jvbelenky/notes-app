@@ -87,13 +87,10 @@ test('History lists versions and Restore brings one back', async ({ page }) => {
 	await expect(panel(page).locator('[data-preview]')).toHaveText(/an older text\s+second line/);
 	await panel(page).getByRole('button', { name: 'Restore' }).click();
 	await expect(editor(page)).toHaveValue('an older text\nsecond line');
-	await expect(page.getByRole('status')).toContainText('Restored');
 	// what was there is in History now
 	await expect(items).toHaveCount(3);
 	await expect(items.first()).toContainText('what it says now');
 
-	await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
-	await expect(editor(page)).toHaveValue('what it says now');
 	await panel(page).getByRole('button', { name: 'Close' }).click();
 	await expect(panel(page)).toHaveCount(0);
 	await expect(editor(page)).toBeVisible();
@@ -190,9 +187,6 @@ test.describe('boards', () => {
 				)
 			)
 			.toContain('before');
-		const toast = page.getByRole('status');
-		await toast.getByRole('button', { name: 'Undo' }).click();
-		await expect(page.locator('textarea[data-editor]')).toBeVisible();
 	});
 
 	test('compare on a board conflict shows the other board', async ({ page }) => {

@@ -91,7 +91,6 @@ test.describe('promote to a board', () => {
 		const at = await shortEnd(page);
 		await dragImage(page, at.right + 200, at.y);
 		await expect(button(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
-		await expect(toast(page)).toContainText('Converted');
 		await expect(page.locator('[data-board] .tl-container')).toBeVisible({ timeout: 15_000 });
 		await expect
 			.poll(() =>

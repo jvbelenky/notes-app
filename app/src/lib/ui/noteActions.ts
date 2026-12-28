@@ -122,21 +122,14 @@ export function openHistory(noteId: string, versionId: string | null = null): vo
 
 /**
  * Reads the text of the images on this device (others are skipped), each image's text apart
- * by a blank line, and hands it to `use`; the toast says how it went meanwhile and after.
+ * by a blank line, and hands it to `use`; a toast says when nothing could be read.
  */
 export async function readImages(
 	app: AppState,
 	ids: string[],
 	use: (text: string) => void | Promise<void>
 ): Promise<void> {
-	// up however long reading takes (the first read in a browser downloads the OCR files)
-	app.toast = { text: 'Reading…', stay: true };
-	// as the state holds it (a proxy), to tell it from a newer toast
-	const reading = app.toast;
-	const done = (text: string | null) => {
-		// a newer toast (another action) stays
-		if (app.toast === reading || app.toast === null) app.toast = text === null ? null : { text };
-	};
+	const done = (text: string) => (app.toast = { text });
 	const texts: string[] = [];
 	try {
 		const { ocrImage } = await import('../ocr');
@@ -146,25 +139,23 @@ export async function readImages(
 			if (text) texts.push(text);
 		}
 	} catch {
-		return done('Could not read');
+		return void done('Could not read');
 	}
-	if (!texts.length) return done('No text found');
-	done(null);
+	if (!texts.length) return void done('No text found');
 	await use(texts.join('\n\n'));
 }
 
-/** Puts `text` on the clipboard, saying how it went. */
+/** Puts `text` on the clipboard; a toast only when that fails. */
 export async function copyText(app: AppState, text: string): Promise<void> {
 	try {
 		await navigator.clipboard.writeText(text);
-		app.toast = { text: 'Copied' };
 	} catch {
 		app.toast = { text: 'Could not copy' };
 	}
 }
 
 /**
- * Puts a PNG on the clipboard, saying how it went. A promise goes in as the item's value (Safari
+ * Puts a PNG on the clipboard; a toast only when that fails. A promise goes in as the item's value (Safari
  * needs the write made inside the tap); where that is refused, the blob is awaited and written.
  */
 export async function copyImage(app: AppState, blob: Blob | Promise<Blob>): Promise<void> {
@@ -177,7 +168,6 @@ export async function copyImage(app: AppState, blob: Blob | Promise<Blob>): Prom
 			if (!(blob instanceof Promise)) throw e;
 			await write(await blob);
 		}
-		app.toast = { text: 'Copied' };
 	} catch {
 		app.toast = { text: 'Could not copy' };
 	}
