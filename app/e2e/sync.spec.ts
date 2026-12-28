@@ -2,7 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
 
 // Runs only under `npm run test:sync`: a real local worker and two browser contexts as devices.
 
-const APP = 'http://localhost:4175';
+const APP = process.env.SYNC_E2E_APP ?? 'http://localhost:4175';
 const PASS = 'correct horse battery staple';
 const DESKTOP = { width: 1280, height: 800 };
 
@@ -157,6 +157,46 @@ test('two devices offline then online', async ({ browser }) => {
 		await p.keyboard.press('Escape');
 		await expect(p.getByText('Edited on two devices')).toHaveCount(0);
 	}
+	await a.context.close();
+	await b.context.close();
+});
+
+test('a pin made on one device shows on the other, and an unpin comes back', async ({
+	browser
+}) => {
+	const a = await device(browser);
+	const b = await device(browser);
+	await connect(a.page);
+	await connect(b.page);
+	await expect(dot(a.page, 'In sync')).toBeVisible();
+	await expect(dot(b.page, 'In sync')).toBeVisible();
+	for (const p of [a.page, b.page]) await p.keyboard.press('Escape');
+
+	const older = `older ${uid()}`;
+	const newer = `newer ${uid()}`;
+	await write(a.page, older);
+	await a.page.waitForTimeout(20);
+	await write(a.page, newer);
+	await rows(a.page).filter({ hasText: older }).click();
+	await a.page
+		.locator('[data-main] .bar')
+		.getByRole('button', { name: 'Pin', exact: true })
+		.click();
+	await syncNow(a.page);
+	await syncNow(b.page);
+	const mine = (p: Page) => rows(p).filter({ hasText: /\b(older|newer) [a-z0-9]+/ });
+	await expect(mine(b.page).first()).toContainText(older);
+	await expect(rows(b.page).filter({ hasText: older })).toHaveClass(/pinned/);
+
+	await rows(b.page).filter({ hasText: older }).click();
+	await b.page
+		.locator('[data-main] .bar')
+		.getByRole('button', { name: 'Unpin', exact: true })
+		.click();
+	await syncNow(b.page);
+	await syncNow(a.page);
+	await expect(rows(a.page).filter({ hasText: older })).not.toHaveClass(/pinned/);
+	await expect(mine(a.page).first()).toContainText(newer);
 	await a.context.close();
 	await b.context.close();
 });
