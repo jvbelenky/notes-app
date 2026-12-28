@@ -111,7 +111,7 @@
 		commitEdit();
 		let id = '';
 		// one step of history, so leaving it unnamed takes back the tagging too
-		app.editTags(null, () => {
+		app.editTags(() => {
 			id = app.addTag({ name: '' }).id;
 			toggle(id);
 		});
@@ -424,7 +424,7 @@
 	function place(id: string, over: string | null, zone: BubbleZone) {
 		const plan = planBubbleDrop(app.tags, id, over, zone);
 		if (!plan) return;
-		app.editTags(null, () => {
+		app.editTags(() => {
 			if (plan.parent !== parentOf(app.tags, id)) {
 				if (plan.parent === null) app.fileTag(id, null);
 				else app.fileProject(id, plan.parent);

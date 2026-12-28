@@ -25,12 +25,12 @@
 	});
 
 	function recolor(c: string) {
-		app.editTags(null, () => app.recolorTag(id, c));
+		app.editTags(() => app.recolorTag(id, c));
 	}
 
 	function file(into: string | null) {
 		if (parent === into || !canFile(app.tags, id, into)) return;
-		app.editTags(null, () => (into === null ? app.fileTag(id, null) : app.fileProject(id, into)));
+		app.editTags(() => (into === null ? app.fileTag(id, null) : app.fileProject(id, into)));
 	}
 
 	function focus(el: HTMLInputElement) {
