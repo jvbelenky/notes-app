@@ -234,6 +234,44 @@ test.describe('row hover actions, desktop', () => {
 		await expect.poll(() => ids(page)).toEqual(['p2', 'p1', 'a', 'b']);
 		await expect(row(page, 'p2')).toHaveAttribute('data-snoozed', '');
 		await expect(rail(page)).not.toContainText('Later');
+		// the pinned rows sit together on a raised shelf, nothing else on it
+		const shelf = rail(page).locator('[data-pinned]');
+		await expect(shelf.locator('[data-id]')).toHaveCount(2);
+		await expect(shelf).toHaveCSS('border-top-left-radius', '8px');
+		await expect(shelf).toHaveCSS('border-top-width', '1px');
+		await expect(shelf).toHaveText(/^\s*p2.*p1.*$/s);
+	});
+
+	test('tucking snoozes away tucks a snoozed pin too; a live pin stays on the shelf', async ({
+		page
+	}) => {
+		await seed(page, [
+			note('a', { editedAt: T - 1000 }),
+			note('p1', { editedAt: T - 5000, pinned: true }),
+			note('p2', { editedAt: T - 3000, pinned: true, triage: 'on', triageDue: T + 30 * DAY })
+		]);
+		await page.getByRole('button', { name: 'Settings' }).first().click();
+		await page
+			.getByRole('dialog', { name: 'Settings' })
+			.getByRole('group', { name: 'Snoozed notes' })
+			.getByRole('button', { name: 'Tuck away' })
+			.click();
+		await page.keyboard.press('Escape');
+		await expect.poll(() => ids(page)).toEqual(['p1', 'a']);
+		await expect(rail(page).locator('[data-pinned] [data-id]')).toHaveCount(1);
+	});
+});
+
+test.describe('pinned shelf, phone', () => {
+	test.beforeEach(({}, info) => test.skip(info.project.name !== 'phone'));
+
+	test('pinned notes sit on the shelf at the top of the phone list', async ({ page }) => {
+		await seed(page, [
+			note('a', { editedAt: T - 1000 }),
+			note('p', { editedAt: T - 9000, pinned: true })
+		]);
+		await expect.poll(() => ids(page)).toEqual(['p', 'a']);
+		await expect(rail(page).locator('[data-pinned] [data-id]')).toHaveCount(1);
 	});
 });
 

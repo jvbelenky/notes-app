@@ -18,7 +18,6 @@
 		inBlob = false,
 		later = false,
 		pinned = false,
-		pinEnd = false,
 		hit = false,
 		renaming = false,
 		onrename,
@@ -29,8 +28,6 @@
 		later?: boolean;
 		/** Shown among Recent's pinned rows. */
 		pinned?: boolean;
-		/** The last of them: the divider goes under it. */
-		pinEnd?: boolean;
 		hit?: boolean;
 		renaming?: boolean;
 		onrename: () => void;
@@ -119,7 +116,6 @@
 	class:arch-hit={hit}
 	class:selected
 	class:pinned
-	class:pin-end={pinEnd}
 	role="button"
 	tabindex="0"
 	data-id={note.id}
@@ -481,20 +477,6 @@
 	.item[data-later] > .s,
 	.item[data-later] > .m {
 		opacity: 0.45;
-	}
-	/* pinned rows: a placeholder look, all of it here, to be swapped for the real one */
-	.item.pin-end {
-		margin-bottom: 9px;
-	}
-	.item.pin-end::after {
-		content: '';
-		position: absolute;
-		left: 4px;
-		right: 4px;
-		bottom: -5px;
-		height: 1px;
-		background: var(--line);
-		pointer-events: none;
 	}
 	:global(.compact) .item {
 		padding-top: 3px;

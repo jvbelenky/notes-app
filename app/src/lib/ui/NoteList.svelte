@@ -225,13 +225,12 @@
 	);
 </script>
 
-{#snippet row(n: Note, hit = false, later = false, pinned = false, pinEnd = false)}
+{#snippet row(n: Note, hit = false, later = false, pinned = false)}
 	<NoteRow
 		note={n}
 		{hit}
 		{later}
 		{pinned}
-		{pinEnd}
 		renaming={renamingId === n.id}
 		onrename={() => onrename(n.id)}
 		onrenamed={(t) => onrenamed(n.id, t)}
@@ -359,9 +358,11 @@
 		</button>
 	{/if}
 	{#if flat}
-		{#each split.pinned as n, i (n.id)}
-			{@render row(n, false, false, true, i === split.pinned.length - 1)}
-		{/each}
+		{#if split.pinned.length}
+			<div class="shelf" data-pinned>
+				{#each split.pinned as n (n.id)}{@render row(n, false, false, true)}{/each}
+			</div>
+		{/if}
 		{#each split.main as n (n.id)}{@render row(n)}{/each}
 		{#if split.later.length}
 			<div class="sec">Later</div>
@@ -424,6 +425,14 @@
 {/if}
 
 <style>
+	/* Recent's pinned notes: a raised shelf at the top of the list */
+	.shelf {
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		padding: 2px;
+		margin-bottom: 6px;
+	}
 	.ctl {
 		display: flex;
 		flex-direction: column;
