@@ -37,7 +37,7 @@ test.describe('note title', () => {
 		await expect(line.locator('[data-meta]')).toHaveText(
 			/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/
 		);
-		await expect(line).toContainText('Stream');
+		await expect(line.getByRole('button', { name: 'Note tags' })).toHaveText('+ Tag');
 		const t = (await titleField(page).boundingBox())!;
 		const m = (await line.boundingBox())!;
 		const b = (await editor(page).boundingBox())!;
@@ -246,7 +246,7 @@ test.describe('desktop note pane', () => {
 		const menu = page.getByRole('menu', { name: 'Note' });
 		await expect(menu.getByRole('menuitem', { name: 'Snooze until…' })).toBeVisible();
 		await expect(menu.getByRole('menuitem', { name: 'Copy all' })).toBeVisible();
-		await expect(menu.getByRole('menuitem', { name: 'Move to Archive' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Outline' })).toBeVisible();
 		await expect(menu.getByRole('menuitem', { name: 'Share' })).toHaveCount(0);
 		await expect(menu).toContainText('4 words · 21 characters');
 		await menu.getByRole('menuitem', { name: 'Copy all' }).click();
@@ -272,12 +272,12 @@ test.describe('desktop note pane', () => {
 	test('Move to Trash from an archived note', async ({ page }) => {
 		await page.goto('/');
 		await addNote(page, 'to bin');
-		await page.getByRole('button', { name: 'Note menu' }).click();
-		await page.getByRole('menuitem', { name: 'Move to Archive' }).click();
+		const bar = page.locator('[data-main] .bar');
+		await bar.getByRole('button', { name: 'Archive', exact: true }).click();
 		await page.locator('[data-tabbar]').getByRole('button', { name: 'Archive' }).click();
 		await rows(page).first().click();
-		await page.getByRole('button', { name: 'Note menu' }).click();
-		await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+		await bar.getByRole('button', { name: 'Trash', exact: true }).click();
+		await expect(rows(page)).toHaveCount(0);
 	});
 
 	test('a blank new note is not listed, and Ctrl+N reuses it', async ({ page }) => {

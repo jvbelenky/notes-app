@@ -126,6 +126,41 @@ describe('sync engine', () => {
 		expect(noteOf(b, n.id)?.tags).toEqual([tag.id]);
 	});
 
+	it('a pin on A shows on B, and an unpin on B goes back to A', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		await sync(a, b);
+		t += 1000;
+		a.app.setPinned(n.id, true);
+		await sync(a, b);
+		expect(noteOf(b, n.id)?.pinned).toBe(true);
+		expect(noteOf(b, n.id)?.editedAt).toBe(noteOf(a, n.id)?.editedAt);
+		t += 1000;
+		b.app.setPinned(n.id, false);
+		await sync(b, a);
+		expect(noteOf(a, n.id)?.pinned).toBe(false);
+	});
+
+	it('a pin on A and typing on B both land, with no conflict', async () => {
+		const a = await device();
+		const b = await device();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'x' });
+		await sync(a, b);
+		t += 1000;
+		a.app.setPinned(n.id, true);
+		b.app.editContent(n.id, { content: 'typed on b' });
+		await sync(a, b, a);
+		for (const d of [a, b])
+			expect(noteOf(d, n.id)).toMatchObject({
+				pinned: true,
+				content: 'typed on b',
+				conflict: null
+			});
+	});
+
 	it('an archive on A shows on B after both run', async () => {
 		const a = await device();
 		const b = await device();

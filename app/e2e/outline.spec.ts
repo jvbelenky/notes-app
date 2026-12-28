@@ -99,20 +99,26 @@ const headed = () =>
 		)
 	});
 
+async function outlineFromMenu(page: Page) {
+	await button(page, 'Note menu').click();
+	await page.getByRole('menuitem', { name: 'Outline' }).click();
+}
+
 test.describe('outline', () => {
 	test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop'));
 
 	test('outline greyed without headings', async ({ page }) => {
 		await seed(page, [note('p', { type: 'plain', content: '# not a heading here' })]);
 		await row(page, 'p').click();
-		await expect(button(page, 'Outline')).toBeDisabled();
+		await button(page, 'Note menu').click();
+		await expect(page.getByRole('menuitem', { name: 'Outline' })).toBeDisabled();
 	});
 
 	test('outline lists and scrolls', async ({ page }) => {
 		await seed(page, [headed()]);
 		await row(page, 'h').click();
 		await expect(rich(page)).toBeVisible();
-		await button(page, 'Outline').click();
+		await outlineFromMenu(page);
 		const outline = page.locator('[data-outline]');
 		await expect(outline.locator('[data-heading]')).toHaveText(['First', 'Second', 'Third']);
 		await expect(row(page, 'h')).toBeHidden();
@@ -137,7 +143,7 @@ test.describe('outline', () => {
 		await row(page, 'h').click();
 		await button(page, 'Hide list').click();
 		await expect(page.locator('[data-rail]')).toBeHidden();
-		await button(page, 'Outline').click();
+		await outlineFromMenu(page);
 		await expect(page.locator('[data-rail]')).toBeVisible();
 		await expect(
 			page.locator('[data-outline]').getByRole('button', { name: 'Second' })

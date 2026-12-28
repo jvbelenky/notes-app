@@ -13,7 +13,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { installListDrag, type ZonePlace } from '../gestures/pointer';
 	import { byEdited, listNotes, search } from '../model/search';
-	import { isDue, splitLater, splitSnoozed } from '../model/lifecycle';
+	import { isDue, pinFirst, splitLater, splitSnoozed } from '../model/lifecycle';
 	import SnoozedGroup from './SnoozedGroup.svelte';
 
 	import { ancestors, childrenOf, walk, within } from '../model/tree';
@@ -99,15 +99,22 @@
 		}
 		return list.sort(byEdited);
 	});
-	// unfiltered Recent in Notes sinks snoozes that return later than a week into a Later group,
-	// or, tucking snoozes away, every snooze into a closed Snoozed group
+	// unfiltered Recent in Notes puts pinned notes first, then sinks snoozes that return later
+	// than a week into a Later group, or, tucking snoozes away, every snooze into a closed
+	// Snoozed group (a pinned note's snooze tucks it too, till it comes back on top)
 	const tuck = $derived(app.ui.snoozedNotes === 'tuck');
 	const split = $derived.by(() => {
 		const none = [] as Note[];
-		if (view !== 'notes' || filtering || !flat) return { main: shown, later: none, snoozed: none };
+		if (view !== 'notes' || filtering || !flat)
+			return { pinned: none, main: shown, later: none, snoozed: none };
 		const now = Math.max(clock.now, Date.now());
-		if (tuck) return { ...splitSnoozed(shown, now), later: none };
-		return { ...splitLater(shown, now), snoozed: none };
+		if (tuck) {
+			const { main, snoozed } = splitSnoozed(shown, now);
+			const { pinned, rest } = pinFirst(main);
+			return { pinned, main: rest, later: none, snoozed };
+		}
+		const { pinned, rest } = pinFirst(shown);
+		return { pinned, ...splitLater(rest, now), snoozed: none };
 	});
 	const archiveHits = $derived(
 		view === 'notes' && query.trim()
@@ -218,11 +225,13 @@
 	);
 </script>
 
-{#snippet row(n: Note, hit = false, later = false)}
+{#snippet row(n: Note, hit = false, later = false, pinned = false, pinEnd = false)}
 	<NoteRow
 		note={n}
 		{hit}
 		{later}
+		{pinned}
+		{pinEnd}
 		renaming={renamingId === n.id}
 		onrename={() => onrename(n.id)}
 		onrenamed={(t) => onrenamed(n.id, t)}
@@ -350,6 +359,9 @@
 		</button>
 	{/if}
 	{#if flat}
+		{#each split.pinned as n, i (n.id)}
+			{@render row(n, false, false, true, i === split.pinned.length - 1)}
+		{/each}
 		{#each split.main as n (n.id)}{@render row(n)}{/each}
 		{#if split.later.length}
 			<div class="sec">Later</div>

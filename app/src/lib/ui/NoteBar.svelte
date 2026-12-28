@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { app } from '../state/app.svelte';
 	import { ICON } from './icons';
-	import TagMenu from './TagMenu.svelte';
 	import NoteMenu from './NoteMenu.svelte';
 	import TypeSwitch from './TypeSwitch.svelte';
 	import LossBanner from './LossBanner.svelte';
@@ -10,19 +9,25 @@
 	import { imagesOf, parseDoc } from '../model/rich';
 	import { naturalSizes, type Sizes } from '../images/size';
 	import { getEditor, setPendingFocus } from './editorHandle';
+	import { leaveCurrent } from './noteActions';
+	import { placeOf } from '../model/lifecycle';
+	import type { Answer } from '../state/app.svelte';
 	import type { Loss } from '../model/rich';
 
 	import type { Note, NoteType } from '../model/types';
 
 	let { note, onoutline }: { note: Note; onoutline: () => void } = $props();
 
-	let open = $state<'tags' | 'note' | null>(null);
-	let tagBtn = $state<HTMLElement>();
+	let open = $state(false);
 	let moreBtn = $state<HTMLElement>();
 
-	// what the stored doc says; the Outline reads the headings themselves when it opens
-	const hasHeadings = $derived(note.type === 'rich' && note.content.includes('"type":"heading"'));
-	const toggle = (m: 'tags' | 'note') => (open = open === m ? null : m);
+	const place = $derived(placeOf(note));
+
+	/** Archive, Trash and the like: the open note leaves for its neighbour when it leaves the list. */
+	function leave(a: Answer) {
+		const id = note.id;
+		leaveCurrent(app, id, () => app.answer(id, a));
+	}
 
 	// a downgrade that drops something waits for the banner's Convert
 	let asked = $state<{ id: string; to: NoteType; losses: Loss[] } | null>(null);
@@ -73,37 +78,81 @@
 			{@html ICON.chevR}
 		</button>
 	{/if}
-	<button
-		class="icon-btn"
-		aria-label="Outline"
-		title="Outline"
-		disabled={!hasHeadings}
-		onclick={onoutline}
-	>
-		{@html ICON.outline}
-	</button>
-	<span class="grow"></span>
 	{#if note.type !== 'whiteboard' || parseBoard(note.content).form !== 'bad'}
 		<TypeSwitch type={note.type} onpick={pick} />
 	{/if}
-	<button
-		class="tagbtn"
-		bind:this={tagBtn}
-		aria-haspopup="menu"
-		aria-expanded={open === 'tags'}
-		aria-label="Note tags"
-		onclick={() => toggle('tags')}
-	>
-		{@html ICON.tag}
-		<span class="chev">&#9662;</span>
-	</button>
+	<span class="grow"></span>
+	{#if place === 'live'}
+		<button
+			class="act snooze"
+			aria-label="Snooze"
+			title="Snooze"
+			onclick={() => app.answer(note.id, 'snooze')}
+		>
+			{@html ICON.clock}<span class="word">Snooze</span>
+		</button>
+		<button
+			class="icon-btn desk"
+			aria-label={note.pinned ? 'Unpin' : 'Pin'}
+			title={note.pinned ? 'Unpin' : 'Pin'}
+			aria-pressed={note.pinned}
+			onclick={() => app.setPinned(note.id, !note.pinned)}
+		>
+			{@html ICON.pin}
+		</button>
+		<button
+			class="icon-btn desk"
+			aria-label="Archive"
+			title="Archive (Ctrl+E)"
+			onclick={() => leave('letGo')}
+		>
+			{@html ICON.archive}
+		</button>
+		<button class="icon-btn desk" aria-label="Trash" title="Trash" onclick={() => leave('trash')}>
+			{@html ICON.trash}
+		</button>
+	{:else if place === 'archived'}
+		<button
+			class="icon-btn desk"
+			aria-label="Restore"
+			title="Restore (Ctrl+E)"
+			onclick={() => leave('restore')}
+		>
+			{@html ICON.restore}
+		</button>
+		<button
+			class="icon-btn desk"
+			aria-label="Trash"
+			title="Trash (Ctrl+D)"
+			onclick={() => leave('trash')}
+		>
+			{@html ICON.trash}
+		</button>
+	{:else}
+		<button
+			class="icon-btn desk"
+			aria-label="Restore"
+			title="Restore (Ctrl+E)"
+			onclick={() => leave('untrash')}
+		>
+			{@html ICON.restore}
+		</button>
+		<button
+			class="icon-btn desk"
+			aria-label="Delete for good"
+			title="Delete for good"
+			onclick={() => leave('deleteForGood')}
+		>
+			{@html ICON.x}
+		</button>
+	{/if}
 	<button
 		class="icon-btn"
 		bind:this={moreBtn}
 		aria-haspopup="menu"
-		aria-expanded={open === 'note'}
+		aria-expanded={open}
 		aria-label="Note menu"
-		onclick={() => toggle('note')}
+		onclick={() => (open = !open)}
 	>
 		<svg class="i" viewBox="0 0 24 24"
 			><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle
@@ -126,10 +175,8 @@
 		oncancel={() => (asked = null)}
 	/>
 {/if}
-{#if open === 'tags' && tagBtn}
-	<TagMenu {note} anchor={tagBtn} onclose={() => (open = null)} />
-{:else if open === 'note' && moreBtn}
-	<NoteMenu {note} anchor={moreBtn} onclose={() => (open = null)} />
+{#if open && moreBtn}
+	<NoteMenu {note} anchor={moreBtn} onclose={() => (open = false)} {onoutline} />
 {/if}
 
 <style>
@@ -160,32 +207,41 @@
 	.grow {
 		flex: 1;
 	}
-	.tagbtn {
+	.act {
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
+		gap: 5px;
 		border: 1px solid var(--line);
 		background: var(--bg);
 		border-radius: 7px;
-		padding: 0 6px 0 5px;
+		padding: 0 9px 0 7px;
 		height: 28px;
-		min-width: 0;
-		max-width: 40%;
-		overflow: hidden;
-		color: var(--muted);
+		font-size: 13px;
+		color: var(--fg);
 	}
-	.tagbtn:hover {
+	.act:hover {
 		background: var(--hover);
 	}
-	.chev {
-		font-size: 9px;
+	.act :global(svg.i) {
+		width: 15px;
+		height: 15px;
+		color: var(--muted);
+	}
+	.icon-btn[aria-pressed='true'] {
+		background: var(--hover);
+		color: var(--fg);
 	}
 	@media (max-width: 700px) {
 		.back {
 			display: inline-flex;
 		}
-		.show {
+		.show,
+		.desk,
+		.word {
 			display: none;
+		}
+		.snooze {
+			padding: 0 7px;
 		}
 		.bar {
 			padding-top: calc(8px + env(safe-area-inset-top, 0px));
