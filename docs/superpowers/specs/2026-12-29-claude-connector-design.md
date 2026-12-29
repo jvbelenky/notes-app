@@ -8,16 +8,15 @@ Vivian wants to hand a note to Claude — "Claude, go take care of this" — and
 
 ## Goals
 
-- Mark any text note **For Claude** on desktop or phone.
-- Claude, connected once, sees the notes waiting for it, reads them, and can: reply under the note, finish it (archive), snooze it, and save brand-new notes.
+- Mark any note **For Claude** on desktop or phone: plain, rich or board.
+- Claude, connected once, sees the notes waiting for it, reads them (images included; a board as a picture plus its text), and can: reply in the note, finish it (archive), snooze it, and save brand-new notes.
 - Everything not marked stays end-to-end encrypted exactly as today.
 
 ## Non-goals
 
 - Claude searching or reading notes that were not marked.
 - Claude rewriting a note's own text, changing tags, or touching anything but marked notes and the notes it creates. (Vivian chose the "medium" level; "wide" was declined.)
-- Whiteboard notes for Claude in this version (Claude's call: a board has no faithful text form; the action is greyed on boards).
-- Images: a marked note's copy carries its text only, not its images (Claude's call).
+- Claude editing a board's existing shapes. It can only add its reply as a new sticky note.
 - Notifications when Claude replies (roadmap item 8 covers notifications generally).
 
 ## Anti-goals
@@ -43,23 +42,25 @@ Vivian wants to hand a note to Claude — "Claude, go take care of this" — and
 
 ### Marking (app)
 
-- **For Claude** is a note action: in the desktop note bar's ⋯ menu, the phone ⋯ menu, and a **Claude** drag target among the bubbles (`bubbleActs.ts`), shown when some dragged note is an unmarked text note. Marked notes offer **Not for Claude** instead.
+- **For Claude** is a note action: in the desktop note bar's ⋯ menu, the phone ⋯ menu, and a **Claude** drag target among the bubbles (`bubbleActs.ts`), shown when some dragged note is unmarked. Marked notes offer **Not for Claude** instead.
 - `forClaude: boolean` is a synced MetaField like `pinned` (`fieldTimes`, `merge.ts` META_FIELD_SET, `history.ts` META_KEYS; missing reads as false), so marking on the phone is seen on desktop.
 - A marked note's row shows a small Claude mark (an icon at the right of the title line, beside the type icon). No text.
-- While a note is marked, whichever device edits it re-uploads its readable copy after the normal save debounce, so Claude reads the current text. Unmarking, archiving, trashing or deleting the note removes the copy.
+- While a note is marked, whichever device edits it re-uploads its readable copy after the normal save debounce, so Claude reads the current text, images and board. Unmarking, archiving, trashing or deleting the note removes the copy, its images and its board picture.
 - On desktop, marking also offers to open Claude with a ready message via `claude://claude.ai/new?q=` ("Take care of my note “<title>”"), the deep link documented for Claude desktop. It prefills and does not send. On the phone Vivian opens Claude and says "check my notes" (no documented phone link for claude.ai chats). Whether marking opens Claude every time or only via a separate "Ask Claude" item is left to the builder; propose one in the plan.
 
 ### The readable copy (server)
 
-- A new D1 table `claude_notes`: `note_id` (primary key), `title`, `body` (Markdown: rich text converted with the app's existing Markdown serializer, plain text as is), `tags` (the note's tag names, flattened paths like `home/garden`, for context only), `updated_at`.
+- A new D1 table `claude_notes`: `note_id` (primary key), `title`, `kind` (`plain | rich | board`), `body` (Markdown: rich text converted with the app's existing Markdown serializer, plain text as is), `tags` (the note's tag names, flattened paths like `home/garden`, for context only), `updated_at`.
 - Written by the app with the existing sync token: `PUT /v1/claude/notes/:id`, `DELETE /v1/claude/notes/:id`.
+- **Images** (Vivian's call: included). The note's images are uploaded as readable copies to R2 under a separate `claude/<note_id>/` prefix, apart from the encrypted image store, and listed on the `claude_notes` row (`images`: names in body order). The body's Markdown refers to each by name where it sits. The app downscales each copy before upload so its long side is at most 1568 px (larger gains Claude nothing) and sends JPEG or PNG as fits. Removing the copy deletes the prefix.
+- **Boards** (Vivian's call: included). A board's copy is a picture of the whole board, exported with tldraw's own image export (`editor.toImage`, PNG, same 1568 px cap, its own images and drawings included), plus its text: every shape's text, top to bottom then left to right, as Markdown lines in `body`. `kind` on the row says `board` so tools can say so. The picture is re-exported on the same debounce as text edits; exporting needs the board loaded, so a device refreshes it when the board was edited there.
 
 ### Claude's actions (server → app)
 
 - A D1 table `claude_inbox`: `id`, `kind` (`reply | finish | snooze | create`), `note_id` (null for create), `payload` (JSON), `created_at`.
 - The app reads it on every sync, applies each item as an ordinary local edit, then acknowledges and the server deletes it. **Exactly one device applies each item** (Claude's call): a device claims items before applying (`POST /v1/claude/inbox/claim` returns the items it now holds, with a lease of a few minutes); a second device gets none of them; an unacked item whose lease runs out can be claimed again. Acks go to `POST /v1/claude/inbox/ack`. The applying device also records applied inbox ids locally and skips repeats, for the rare lease expiry mid-apply.
 - Applying:
-  - **reply:** appends to the note's body a new paragraph block starting "Claude: " followed by the text (plain notes: a blank line, then the same). It counts as an edit (History, sync, resets the snooze ladder like any edit).
+  - **reply:** appends to the note's body a new paragraph block starting "Claude: " followed by the text (plain notes: a blank line, then the same). **On a board** the reply is a new sticky note with the same text, placed below the lowest shape, lined up with the leftmost, a gap of one sticky height (Claude's call: it never covers anything, and it's where you'd look last). It counts as an edit (History, sync, resets the snooze ladder like any edit).
   - **finish:** optional reply as above, then archive the note and unmark it.
   - **snooze:** optional reply, then snooze until the given date at 09:00 local (it does not move the ladder step), and unmark it (Claude's call: the task is handed back to Vivian; Claude can't see it until re-marked).
   - **create:** a new plain-text note with the given title and body, unmarked, untagged, arriving in the list like any new note (Claude's call: tag names on the server are encrypted, so Claude can't reliably pick tags).
@@ -74,7 +75,7 @@ Vivian wants to hand a note to Claude — "Claude, go take care of this" — and
 - The sync token and the OAuth tokens are separate: Claude's tokens can only reach the `/mcp` tools, never `/v1/pull`, `/v1/push` or the ciphertext.
 - **Tools** (names and exact shapes left to the builder, but this set):
   - `list_waiting` — marked notes not already finished/snoozed in the queue: id, title, tags, updated time.
-  - `read_note(id)` — title, tags, body.
+  - `read_note(id)` — title, tags, kind, body, then its images (or the board picture) as image content.
   - `reply(id, text)`
   - `finish(id, reply?)`
   - `snooze(id, until_date, reply?)`
@@ -87,13 +88,12 @@ Vivian wants to hand a note to Claude — "Claude, go take care of this" — and
 - The OAuth library choice and token lifetimes (refresh tokens long-lived, access tokens short).
 - Rate limits and size caps on the inbox (a note body and a reply each capped, e.g. 100 kB).
 - Exact icons for the Claude mark and drag target.
-- Tests: server tests for pairing, token scope (an OAuth token on `/v1/pull` gets 401), inbox ordering and ack; app tests for applying each inbox kind, idempotency, copy refresh on edit and removal on unmark/archive/trash; an e2e for mark → copy exists → simulated reply appears in the note.
+- Tests: server tests for pairing, token scope (an OAuth token on `/v1/pull` gets 401), inbox ordering and ack; app tests for applying each inbox kind (board replies included), idempotency, image and board-picture upload, copy refresh on edit and removal on unmark/archive/trash; an e2e for mark → copy exists → simulated reply appears in the note.
 
 ## Calls made while writing (Claude's, for Vivian to check)
 
-- Boards can't be marked for Claude in this version.
-- Images aren't sent to Claude.
-- Claude's replies are appended as a paragraph starting "Claude: ".
+- Images and board pictures are downscaled to 1568 px on the long side before they're sent.
+- Claude's replies are appended as a paragraph starting "Claude: "; on a board, as a sticky note below everything else.
 - Snooze and finish both unmark the note.
 - Notes Claude creates arrive untagged and unmarked.
 - Marked notes show a small Claude icon on their row.
