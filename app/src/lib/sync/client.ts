@@ -79,6 +79,12 @@ export interface ClaudeNoteBody {
 
 export type ClaudeImageType = 'image/jpeg' | 'image/png';
 
+/** What a claim of the inbox answers. */
+export interface Claimed {
+	items: InboxItem[];
+	copies: string[] | null;
+}
+
 export interface Transport {
 	claim(token: string): Promise<void>;
 	pull(since: number): Promise<Page>;
@@ -100,8 +106,11 @@ export interface Transport {
 		bytes: Uint8Array,
 		type: ClaudeImageType
 	): Promise<void>;
-	/** The inbox items this device now holds (for a few minutes), oldest first. */
-	claimInbox(device: string): Promise<InboxItem[]>;
+	/**
+	 * The inbox items this device now holds (for a few minutes), oldest first, and the ids of the
+	 * notes with a copy up (null from a server that does not say).
+	 */
+	claimInbox(device: string): Promise<Claimed>;
 	/** Removes applied items from the inbox. */
 	ackInbox(ids: string[]): Promise<void>;
 	/** A one-time code for Claude's sign-in page. */
@@ -205,9 +214,10 @@ export function httpTransport(baseUrl: string, token: string): Transport {
 			await send('PUT', path, type, bytes as BodyInit);
 		},
 		async claimInbox(device) {
-			return (
-				await json<{ items: InboxItem[] }>(await call('POST', '/v1/claude/inbox/claim', { device }))
-			).items;
+			const r = await json<{ items: InboxItem[]; copies?: string[] }>(
+				await call('POST', '/v1/claude/inbox/claim', { device })
+			);
+			return { items: r.items, copies: Array.isArray(r.copies) ? r.copies : null };
 		},
 		async ackInbox(ids) {
 			await call('POST', '/v1/claude/inbox/ack', { ids });

@@ -1108,14 +1108,16 @@ describe('httpTransport', () => {
 	});
 
 	it("calls Claude's routes", async () => {
-		const fetch = vi.fn(async () => new Response(JSON.stringify({ items: [], code: 'ABCD2345' })));
+		const fetch = vi.fn(
+			async () => new Response(JSON.stringify({ items: [], copies: ['n2'], code: 'ABCD2345' }))
+		);
 		vi.stubGlobal('fetch', fetch);
 		const tr = httpTransport('https://sync.example', 'tok');
 		const copy = { kind: 'plain' as const, title: 't', body: 'b', tags: [], images: [] };
 		await tr.putClaudeNote('n1', copy);
 		await tr.deleteClaudeNote('n1');
 		await tr.putClaudeImage('n1', '1.jpg', new Uint8Array([1]), 'image/jpeg');
-		expect(await tr.claimInbox('dev')).toEqual([]);
+		expect(await tr.claimInbox('dev')).toEqual({ items: [], copies: ['n2'] });
 		await tr.ackInbox(['i1']);
 		expect(await tr.pairClaude()).toBe('ABCD2345');
 		await tr.disconnectClaude();
@@ -1260,12 +1262,78 @@ describe('claude', () => {
 		});
 		expect(server.claudeImages.get(`${n.id}/1.png`)).toEqual({ bytes, type: 'image/png' });
 		await a.repo.putImage({ id: two, hash: 'h2', bytes: bytes.slice().buffer, uploaded: true });
+		// not arrived through sync: sent again only after an hour
+		await sync(a);
+		expect(server.claudeNotes.get(n.id)?.images).toEqual(['1.png']);
+		t += 60 * 60_000;
 		await sync(a);
 		expect(server.claudeNotes.get(n.id)?.images).toEqual(['1.png', '2.png']);
 		// unmarked: its images go with it
 		a.app.setForClaude(n.id, false);
 		await sync(a);
 		expect(server.claudeImages.size).toBe(0);
+	});
+
+	it('a copy short of an image goes up again once the image arrives, not every run', async () => {
+		const { transport, calls } = counting(server.connect(TOKEN));
+		const a = await claudeDevice(transport);
+		const b = await claudeDevice();
+		const two = crypto.randomUUID();
+		const bytes = Uint8Array.from([...PNG, 4, 5]);
+		const n = a.app.createNote();
+		const doc = { type: 'doc', content: [{ type: 'image', attrs: { src: `img:${two}` } }] };
+		a.app.editContent(n.id, { type: 'rich', content: JSON.stringify(doc) });
+		a.app.setForClaude(n.id, true);
+		await sync(a, a, a);
+		expect(calls.filter((c) => c.startsWith('put'))).toEqual([`put ${n.id}`]);
+		expect(server.claudeNotes.get(n.id)?.images).toEqual([]);
+		// another device has it and sends it up; a fetches it on its next try
+		await b.repo.putImage({ id: two, hash: 'h2', bytes: bytes.slice().buffer, uploaded: false });
+		await sync(b);
+		expect(server.images.has(two)).toBe(true);
+		t += 60_000;
+		await sync(a);
+		expect(await a.repo.hasImage(two)).toBe(true);
+		await sync(a);
+		expect(server.claudeNotes.get(n.id)?.images).toEqual(['1.png']);
+		await sync(a);
+		expect(calls.filter((c) => c.startsWith('put'))).toHaveLength(2);
+	});
+
+	it('after another device turns sync off, this one uploads its marked notes again', async () => {
+		const { transport, calls } = counting(server.connect(TOKEN));
+		const a = await claudeDevice(transport);
+		const b = await claudeDevice();
+		const id = marked(a);
+		await sync(a, b);
+		expect(server.claudeNotes.has(id)).toBe(true);
+		// b's sync-off wipes Claude's side for everyone
+		await b.transport.wipeClaude();
+		expect(server.claudeNotes.size).toBe(0);
+		await sync(a);
+		expect(server.claudeNotes.get(id)?.body).toBe('hello');
+		await sync(a);
+		expect(calls.filter((c) => c === `put ${id}`)).toHaveLength(2);
+	});
+
+	it('a copy of a note unmarked elsewhere is taken down by any device', async () => {
+		const a = await claudeDevice();
+		const b = await claudeDevice();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'hello' });
+		await sync(a, b);
+		a.app.setForClaude(n.id, true);
+		await sync(a);
+		expect(server.claudeNotes.has(n.id)).toBe(true);
+		// b never sent it; it archives the note while a is away
+		b.app.answer(n.id, 'letGo');
+		// a note b has never heard of (just made elsewhere) keeps its copy
+		const copy = { kind: 'plain' as const, title: '', body: 'new', tags: [], images: [] };
+		await b.transport.putClaudeNote('elsewhere', copy);
+		await sync(b);
+		expect(noteOf(b, n.id)?.forClaude).toBe(true);
+		expect(server.claudeNotes.has(n.id)).toBe(false);
+		expect(server.claudeNotes.has('elsewhere')).toBe(true);
 	});
 
 	it("a board's copy goes up with its picture, or its text alone", async () => {
@@ -1392,12 +1460,12 @@ describe('claude', () => {
 
 	it('acks after applying', async () => {
 		const inner = server.connect(TOKEN);
-		const seen: (string | undefined)[] = [];
+		const seen: unknown[] = [];
 		let a: Device;
 		const transport: Transport = {
 			...inner,
 			ackInbox: async (ids) => {
-				seen.push(noteOf(a, id)?.content);
+				seen.push(noteOf(a, id)?.content, server.claudeNotes.has(id));
 				await inner.ackInbox(ids);
 			}
 		};
@@ -1406,12 +1474,10 @@ describe('claude', () => {
 		await sync(a);
 		server.enqueue({ kind: 'finish', noteId: id, payload: { text: 'done' } });
 		await sync(a);
-		expect(seen).toEqual(['hello\n\nClaude: done']);
+		// finished: unmarked, so its copy went before the ack (never seen waiting again)
+		expect(seen).toEqual(['hello\n\nClaude: done', false]);
 		expect(server.inbox).toEqual([]);
 		expect(noteOf(a, id)?.archived).toBe(true);
-		// finished: unmarked, so its copy goes
-		await sync(a);
-		expect(server.claudeNotes.has(id)).toBe(false);
 	});
 
 	it('a copy uploaded but not recorded is still deleted on unmark', async () => {

@@ -61,6 +61,20 @@ describe('claude', () => {
     expect(await claimItems('a')).toHaveLength(1); // the inbox survives
   });
 
+  it('claim also names the notes with a copy up', async () => {
+    await setup();
+    const copies = async () =>
+      ((await (await call('POST', '/v1/claude/inbox/claim', A, { device: 'a' })).json()) as { copies: string[] }).copies;
+    expect(await copies()).toEqual([]);
+    await call('PUT', '/v1/claude/notes/n2', A, copy());
+    await call('PUT', '/v1/claude/notes/n1', A, copy());
+    expect(await copies()).toEqual(['n1', 'n2']);
+    await call('DELETE', '/v1/claude/notes/n2', A);
+    expect(await copies()).toEqual(['n1']);
+    await call('POST', '/v1/claude/wipe', A);
+    expect(await copies()).toEqual([]);
+  });
+
   it('caps bodies at 100 kB', async () => {
     await setup();
     const big = 'x'.repeat(100_001);

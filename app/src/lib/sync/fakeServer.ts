@@ -230,7 +230,10 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 						i.leasedTo = device;
 						i.leaseUntil = t + LEASE;
 					}
-					return inbox.filter((i) => i.leasedTo === device && i.leaseUntil > t).map(publicItem);
+					return {
+						items: inbox.filter((i) => i.leasedTo === device && i.leaseUntil > t).map(publicItem),
+						copies: [...claudeNotes.keys()].sort()
+					};
 				},
 				async ackInbox(ids) {
 					await authorized();

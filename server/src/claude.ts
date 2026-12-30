@@ -116,7 +116,7 @@ async function claimInbox(req: Request, db: D1Database): Promise<Response> {
   const t = now();
   // Own live leases are extended and returned, but never count against the limit,
   // so a device holding items it hasn't acked still reaches newer ones.
-  const [, , read] = await db.batch([
+  const [, , read, notes] = await db.batch([
     db
       .prepare('UPDATE claude_inbox SET lease_until = ?2 WHERE leased_to = ?1 AND lease_until > ?3')
       .bind(device, t + LEASE, t),
@@ -129,7 +129,8 @@ async function claimInbox(req: Request, db: D1Database): Promise<Response> {
       .bind(device, t + LEASE, t, CLAIM_LIMIT),
     db
       .prepare('SELECT * FROM claude_inbox WHERE leased_to = ? AND lease_until > ? ORDER BY created_at, rowid')
-      .bind(device, t)
+      .bind(device, t),
+    db.prepare('SELECT note_id FROM claude_notes ORDER BY note_id')
   ]);
   const items: InboxItem[] = read.results.map((r: any) => ({
     id: r.id,
@@ -138,7 +139,9 @@ async function claimInbox(req: Request, db: D1Database): Promise<Response> {
     payload: JSON.parse(r.payload),
     createdAt: r.created_at
   }));
-  return json({ items });
+  // the notes with a copy up: a device that sent one learns when it went (a sync-off wiped it)
+  const copies = notes.results.map((r: any) => r.note_id as string);
+  return json({ items, copies });
 }
 
 async function ack(req: Request, db: D1Database): Promise<Response> {

@@ -6,7 +6,15 @@ import { claudeImage } from '../claude/images';
 import { UNMARKED_FOR, unmarkedAt } from '../claude/unmarked';
 import type { ImageIO } from '../images/prepare';
 import type { AppState, RemovedTag } from '../state/app.svelte';
-import { Offline, Refused, Rejected, type PushItem, type Row, type Transport } from './client';
+import {
+	Offline,
+	Refused,
+	Rejected,
+	type Claimed,
+	type PushItem,
+	type Row,
+	type Transport
+} from './client';
 import { open, openBytes, seal, sealBytes } from './crypto';
 import { noteImages } from '../model/text';
 import { imageArrived } from '../images/store';
@@ -107,6 +115,10 @@ const IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 /** How long an image the server does not have waits before it is asked for again, at first and at most. */
 const IMAGE_WAIT_FIRST = 30_000;
 const IMAGE_WAIT_MAX = 60 * 60_000;
+/** Marks a `sent` key the server turned away: not on the server, and not sent again. */
+const TURNED_AWAY = '!';
+/** How long a copy short of an image waits before it is sent again with no new image. */
+const SHORT_WAIT = 60 * 60_000;
 
 /** The editedAt both sides hold: a push whose answer was lost may be what the server has. */
 function agreedFor(m: Progress, id: string, remote: Note | null): number | null {
@@ -147,6 +159,11 @@ export function createEngine({
 	let scanImages = true;
 	/** The notes marked For Claude at the last run: one unmarked since is noted as such. */
 	let markedBefore = new Set<string>();
+	/**
+	 * Copies that went up short of an image, by note id: sent again only once one of `missing`
+	 * arrives here, or after `SHORT_WAIT`.
+	 */
+	const shortCopies = new Map<string, { key: string; at: number; missing: Set<string> }>();
 	/** Each note's images, as of its editedAt: a scan reads a doc only when it changed. */
 	const imagesSeen = new Map<string, { at: number; ids: string[] }>();
 	/** Wanted images the server did not have: when each is asked for again, and the wait after. */
@@ -451,6 +468,7 @@ export function createEngine({
 				await repo.putImage({ id, hash: '', bytes, uploaded: true });
 				imageArrived(id);
 				onImage?.(id);
+				for (const [noteId, s] of shortCopies) if (s.missing.has(id)) shortCopies.delete(noteId);
 			} catch (e) {
 				// the server will never give it
 				if (e instanceof Rejected) wantedImages.delete(id);
@@ -503,12 +521,12 @@ export function createEngine({
 	 */
 	async function claudeImages(n: Note, copy: ClaudeCopy) {
 		const names: string[] = [];
-		let short = false;
+		const missing: string[] = [];
 		for (const [i, id] of copy.imageIds.entries()) {
 			const stored = await repo.getImage(id);
 			// not on this device yet: the copy goes without it, and again once it is
 			if (!stored) {
-				short = true;
+				missing.push(id);
 				continue;
 			}
 			const up = await claudeUpload(n.id, String(i + 1), stored.bytes);
@@ -527,21 +545,22 @@ export function createEngine({
 				if (up.name) names.push(up.name);
 			}
 		}
-		return { names, short };
+		return { names, missing };
 	}
 
-	/**
-	 * Brings Claude's readable copies up to date: each marked live note whose copy changed goes
-	 * up, and the copy of each note no longer marked and live comes down.
-	 */
-	async function claudeCopies(m: Progress): Promise<void> {
-		const sent = m.claude.sent;
+	/** The notes marked For Claude and live, as they are now. */
+	function markedNow(): Map<string, Note> {
 		const marked = new Map<string, Note>();
 		for (const n of app.notes)
 			if (n.forClaude && placeOf(n) === 'live') marked.set(n.id, app.noteSnapshot(n.id)!);
-		// unmarked here since the last run: what Claude queued for it before still lands
+		return marked;
+	}
+
+	/** Notes when each note marked last run, or sent, was unmarked: what Claude queued before still lands. */
+	async function claudeUnmarks(m: Progress): Promise<void> {
+		const marked = markedNow();
 		let changed = false;
-		for (const id of new Set([...markedBefore, ...Object.keys(sent)])) {
+		for (const id of new Set([...markedBefore, ...Object.keys(m.claude.sent)])) {
 			if (marked.has(id)) continue;
 			// when Vivian unmarked it (here or elsewhere), else when this device first saw it so
 			const at = unmarkedAt(app.noteSnapshot(id)) ?? m.claude.unmarked[id] ?? now();
@@ -552,19 +571,56 @@ export function createEngine({
 		}
 		markedBefore = new Set(marked.keys());
 		if (changed) await save(m);
+	}
+
+	/** Takes down a copy; false if it should be tried again next run. */
+	async function claudeRemove(id: string): Promise<boolean> {
+		try {
+			await transport.deleteClaudeNote(id);
+		} catch (e) {
+			if (!(e instanceof Rejected)) {
+				claudeFailed(e, 'removing a copy');
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Brings Claude's readable copies up to date: each marked live note whose copy changed goes
+	 * up, and the copy of each note no longer marked and live comes down. `copies` are the notes
+	 * with a copy up on the server (null when not known): a copy this device sent that is gone
+	 * (another device turned sync off) goes up again, and one another device left up for a note
+	 * this device holds as not marked comes down.
+	 */
+	async function claudeCopies(m: Progress, copies: Set<string> | null): Promise<void> {
+		const sent = m.claude.sent;
+		const marked = markedNow();
+		if (copies) {
+			let changed = false;
+			for (const id of Object.keys(sent))
+				if (marked.has(id) && !copies.has(id) && !sent[id].startsWith(TURNED_AWAY)) {
+					// still recorded, so a copy left half sent is still taken down
+					sent[id] = '';
+					shortCopies.delete(id);
+					changed = true;
+				}
+			if (changed) await save(m);
+		}
 		for (const id of Object.keys(sent)) {
 			if (marked.has(id) || halted) continue;
-			try {
-				await transport.deleteClaudeNote(id);
-			} catch (e) {
-				if (!(e instanceof Rejected)) {
-					claudeFailed(e, 'removing a copy');
-					continue;
-				}
-			}
+			if (!(await claudeRemove(id))) continue;
 			delete sent[id];
+			shortCopies.delete(id);
 			await save(m);
 		}
+		// a note this device has never heard of (just made elsewhere) keeps its copy
+		if (copies)
+			for (const id of copies) {
+				if (halted) return;
+				if (marked.has(id) || sent[id] !== undefined || !app.noteSnapshot(id)) continue;
+				await claudeRemove(id);
+			}
 		for (const [id, n] of marked) {
 			if (halted) return;
 			let copy: ClaudeCopy;
@@ -575,7 +631,16 @@ export function createEngine({
 				continue;
 			}
 			const key = copyKey(copy);
-			if (sent[id] === key) continue;
+			if (sent[id] === key || sent[id] === TURNED_AWAY + key) continue;
+			// short of an image: sent again once one arrives here, or after a while
+			const short = shortCopies.get(id);
+			if (
+				short?.key === key &&
+				now() - short.at < SHORT_WAIT &&
+				sent[id] !== undefined &&
+				(!copies || copies.has(id))
+			)
+				continue;
 			// recorded before anything goes up, so a copy left half sent is still taken down
 			if (sent[id] === undefined) {
 				sent[id] = '';
@@ -586,17 +651,19 @@ export function createEngine({
 				const images = await claudeImages(n, copy);
 				// the copy already up keeps its picture until a new one can be made
 				if (!images) continue;
-				const { names, short } = images;
+				const { names, missing } = images;
 				const { kind, title, body, tags } = copy;
 				mayUpload();
 				await transport.putClaudeNote(id, { kind, title, body, tags, images: names });
 				// on the server either way, so unmarking takes it down
-				sent[id] = short ? '' : key;
+				sent[id] = missing.length ? '' : key;
+				if (missing.length) shortCopies.set(id, { key, at: now(), missing: new Set(missing) });
+				else shortCopies.delete(id);
 			} catch (e) {
 				// the server will not take it: not sent again until it changes
 				if (e instanceof Rejected) {
 					console.warn('sync: a copy the server will not take for Claude');
-					sent[id] = key;
+					sent[id] = TURNED_AWAY + key;
 				} else {
 					claudeFailed(e, 'a copy');
 					continue;
@@ -607,21 +674,24 @@ export function createEngine({
 	}
 
 	/**
-	 * Claims what Claude did, applies it as edits made here, and acknowledges it. An item
-	 * applied here already (its lease ran out before the ack) is not applied again.
+	 * Claims what Claude did and applies it as edits made here; what was claimed, or null if the
+	 * claim did not get through. An item applied here already (its lease ran out before the ack)
+	 * is not applied again.
 	 */
-	async function claudeInbox(m: Progress): Promise<void> {
+	async function claudeInbox(m: Progress): Promise<Claimed | null> {
 		const c = m.claude;
 		if (!c.device) {
 			c.device = newId();
 			await save(m);
 		}
-		let items;
+		let claimed: Claimed;
 		try {
-			items = await transport.claimInbox(c.device);
+			claimed = await transport.claimInbox(c.device);
 		} catch (e) {
-			return claudeFailed(e, 'the inbox');
+			claudeFailed(e, 'the inbox');
+			return null;
 		}
+		const { items } = claimed;
 		const at = now();
 		let changed = false;
 		for (const [id, when] of Object.entries(c.applied))
@@ -637,7 +707,7 @@ export function createEngine({
 			}
 		const fresh = items.filter((i) => c.applied[i.id] === undefined);
 		if (fresh.length > 0) {
-			if (halted) return;
+			if (halted) throw new Stopped();
 			// recorded as applied before it is: if the page goes mid-way, an item is lost, never
 			// applied twice
 			for (const i of fresh) c.applied[i.id] = at;
@@ -663,12 +733,28 @@ export function createEngine({
 			}
 		}
 		if (changed) await save(m);
-		if (items.length === 0) return;
+		return claimed;
+	}
+
+	/** Acknowledges what was claimed, once applied and the copies are up to date. */
+	async function claudeAck(claimed: Claimed | null): Promise<void> {
+		if (!claimed?.items.length || halted) return;
 		try {
-			await transport.ackInbox(items.map((i) => i.id));
+			await transport.ackInbox(claimed.items.map((i) => i.id));
 		} catch (e) {
 			claudeFailed(e, 'an acknowledgement');
 		}
+	}
+
+	/**
+	 * Claude's part of a run: unmarks noted, then claim and apply, then the copies (so a note
+	 * Claude finished has its copy down before its items go), then the ack.
+	 */
+	async function claudeSteps(m: Progress): Promise<void> {
+		await claudeUnmarks(m);
+		const claimed = await claudeInbox(m);
+		await claudeCopies(m, claimed?.copies ? new Set(claimed.copies) : null);
+		await claudeAck(claimed);
 	}
 
 	/**
@@ -765,8 +851,7 @@ export function createEngine({
 			if (await pull(m, touched)) await push(m);
 			await pushVersions();
 			// only once a pull got through: Claude sees, and changes, what this device is up to date with
-			await claudeCopies(m);
-			await claudeInbox(m);
+			await claudeSteps(m);
 			await fetchImages(touched, scan);
 			if (!halted) scanImages = false;
 			setStatus('idle');
