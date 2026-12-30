@@ -3,6 +3,7 @@ import { claudeCopy, copyKey } from './copy';
 import { newNote } from '../model/edits';
 import { fromPlain, imageNode } from '../model/rich';
 import { seedContent } from '../model/board';
+import { snippet } from '../model/search';
 import type { Note, Tag } from '../model/types';
 
 const mk = (over: Partial<Note>): Note => ({ ...newNote('n1', 1), ...over });
@@ -41,11 +42,22 @@ describe('claudeCopy', () => {
 		const c = claudeCopy(mk({ content: 'just text\nmore' }), []);
 		expect(c).toEqual({
 			kind: 'plain',
-			title: '',
+			title: 'just text more',
 			body: 'just text\nmore',
 			tags: [],
 			imageIds: []
 		});
+	});
+
+	it('an untitled note is named by the snippet the notes list shows', () => {
+		const rich = mk({
+			type: 'rich',
+			title: '  ',
+			content: JSON.stringify(fromPlain('# Plan\nthe rest'))
+		});
+		expect(claudeCopy(rich, []).title).toBe(snippet(rich));
+		expect(claudeCopy(rich, []).title).toBe('Plan the rest');
+		expect(claudeCopy(mk({ title: 'Named', content: 'x' }), []).title).toBe('Named');
 	});
 
 	it('board copy is its text in reading order', () => {

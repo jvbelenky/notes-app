@@ -1,5 +1,6 @@
 import { boardText } from '../model/board';
 import { imagesOf, parseDoc, toMarkdown, type PMNode } from '../model/rich';
+import { snippet } from '../model/search';
 import { ancestors } from '../model/tree';
 import type { Note, Tag } from '../model/types';
 
@@ -52,7 +53,8 @@ function tagPaths(note: Note, tags: Tag[]): string[] {
 }
 
 export function claudeCopy(note: Note, tags: Tag[]): ClaudeCopy {
-	const base = { title: note.title, tags: tagPaths(note, tags) };
+	// untitled: named as the notes list names it
+	const base = { title: note.title.trim() || snippet(note), tags: tagPaths(note, tags) };
 	if (note.type === 'plain') return { kind: 'plain', ...base, body: note.content, imageIds: [] };
 	if (note.type === 'whiteboard')
 		return {

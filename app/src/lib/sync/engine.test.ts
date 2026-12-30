@@ -1213,7 +1213,7 @@ describe('claude', () => {
 		await sync(a);
 		expect(server.claudeNotes.get(id)).toEqual({
 			kind: 'plain',
-			title: '',
+			title: 'hello',
 			body: 'hello',
 			tags: [],
 			images: []
