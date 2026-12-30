@@ -51,9 +51,16 @@ describe('claudeImage', () => {
 		expect((await claudeImage(file(WEBP), opaque)).type).toBe('image/jpeg');
 	});
 
-	it('a JPEG or PNG that cannot be measured goes as it is; anything else cannot go', async () => {
+	it('an image that cannot be measured does not go, whatever it is', async () => {
 		const blind: ImageIO = { measure: async () => null, encode: async () => null };
-		expect((await claudeImage(file(JPEG), blind)).type).toBe('image/jpeg');
+		await expect(claudeImage(file(JPEG), blind)).rejects.toThrow();
+		const failing: ImageIO = {
+			measure: async () => {
+				throw new Error('no decoder');
+			},
+			encode: async () => null
+		};
+		await expect(claudeImage(file(PNG), failing)).rejects.toThrow();
 		await expect(claudeImage(file(WEBP), blind)).rejects.toThrow();
 		await expect(claudeImage(file([1, 2, 3]), blind)).rejects.toThrow();
 	});

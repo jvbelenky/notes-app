@@ -28,7 +28,7 @@ const sendable = (t: string | null): t is ClaudeImageType =>
 /**
  * An image as Claude is sent it: at most 1568 px on the long side, PNG if it has transparency
  * (or `as` says so), else JPEG at quality 0.85. A JPEG or PNG small enough goes byte for byte.
- * Throws when it cannot be made into one.
+ * Throws when it cannot be made into one, or its size cannot be measured.
  */
 export async function claudeImage(
 	bytes: ArrayBuffer,
@@ -39,9 +39,10 @@ export async function claudeImage(
 	if (!kind) throw new Error('not an image');
 	const file = new Blob([bytes], { type: kind });
 	const size = await io.measure(file).catch(() => null);
-	const fits = !size || Math.max(size.width, size.height) <= CLAUDE_EDGE;
-	if (fits && sendable(kind) && (!as || as === kind)) return { bytes, type: kind };
+	// not measured: it may be past the cap, so it does not go
 	if (!size) throw new Error('not an image this browser can read');
+	const fits = Math.max(size.width, size.height) <= CLAUDE_EDGE;
+	if (fits && sendable(kind) && (!as || as === kind)) return { bytes, type: kind };
 	const type: ClaudeImageType =
 		as ??
 		(kind === 'image/jpeg'
