@@ -22,7 +22,7 @@
 	import type { Note } from '../model/types';
 	import { snippet } from '../model/search';
 	import { isDesktop } from '../desktop';
-	import { openUrl } from '../links';
+	import { openClaude } from '../links';
 
 	let {
 		note,
@@ -160,8 +160,7 @@
 
 	function askClaude() {
 		onclose();
-		const q = encodeURIComponent(`Take care of my note “${note.title.trim() || snippet(note)}”`);
-		void openUrl(`claude://claude.ai/new?q=${q}`);
+		void openClaude(`Take care of my note “${note.title.trim() || snippet(note)}”`);
 	}
 
 	const desktop = isDesktop();
