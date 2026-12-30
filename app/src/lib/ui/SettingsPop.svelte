@@ -5,7 +5,11 @@
 	import type { SyncSetup } from '../sync/setup';
 	import { isDesktop, startAtLogin, updates } from '../desktop';
 
-	let { onclose, sync = null }: { onclose: () => void; sync?: SyncSetup | null } = $props();
+	let {
+		onclose,
+		sync = null,
+		syncUrl = ''
+	}: { onclose: () => void; sync?: SyncSetup | null; syncUrl?: string } = $props();
 
 	const desktop = isDesktop();
 	let atLogin = $state(false);
@@ -76,6 +80,48 @@
 			busy = false;
 		}
 	}
+
+	// Claude: a one-time code, hidden again once it has run out
+	const CODE_SHOWN = 10 * 60_000;
+	const mcpUrl = $derived(syncUrl.replace(/\/+$/, '') + '/mcp');
+	let code = $state('');
+	let claude = $state<'idle' | 'busy' | 'failed'>('idle');
+	let codeTimer: ReturnType<typeof setTimeout> | undefined;
+	const CLAUDE_LABEL = { idle: 'Connect', busy: 'Connect', failed: 'Could not connect' };
+	function hideCode() {
+		clearTimeout(codeTimer);
+		code = '';
+	}
+	async function pair() {
+		if (!sync || claude === 'busy') return;
+		claude = 'busy';
+		try {
+			code = await sync.pairClaude();
+			clearTimeout(codeTimer);
+			codeTimer = setTimeout(hideCode, CODE_SHOWN);
+			claude = 'idle';
+		} catch {
+			claude = 'failed';
+			setTimeout(() => (claude = 'idle'), 3000);
+		}
+	}
+	async function unpair() {
+		if (!sync || claude === 'busy') return;
+		claude = 'busy';
+		try {
+			await sync.disconnectClaude();
+			hideCode();
+			claude = 'idle';
+		} catch {
+			claude = 'failed';
+			setTimeout(() => (claude = 'idle'), 3000);
+		}
+	}
+	const copy = (text: string) => void navigator.clipboard?.writeText(text).catch(() => {});
+	$effect(() => {
+		if (!connected) hideCode();
+		return () => clearTimeout(codeTimer);
+	});
 
 	const DEFAULT_FORMAT = 'MMM D, h:mm A';
 	const FORMATS = [
@@ -201,7 +247,7 @@
 		</div>
 	{/if}
 	{#if sync}
-		<div class="tw">
+		<div class="tw" role="group" aria-label="Sync">
 			<span>Sync</span>
 			{#if connected}
 				<div class="sync">
@@ -228,6 +274,27 @@
 						<span class="sync-off">Offline</span>
 					{/if}
 				</form>
+			{/if}
+		</div>
+	{/if}
+	{#if sync && connected}
+		<div class="tw" role="group" aria-label="Claude">
+			<span>Claude</span>
+			<div class="sync">
+				<button class="btn" disabled={claude === 'busy'} onclick={pair}
+					>{CLAUDE_LABEL[claude]}</button
+				>
+				<button class="btn" disabled={claude === 'busy'} onclick={unpair}>Disconnect</button>
+			</div>
+			{#if code}
+				<div class="copyable">
+					<code class="code" data-claude-code>{code}</code>
+					<button class="btn" onclick={() => copy(code)}>Copy</button>
+				</div>
+				<div class="copyable">
+					<code class="url" data-claude-url>{mcpUrl}</code>
+					<button class="btn" onclick={() => copy(mcpUrl)}>Copy</button>
+				</div>
 			{/if}
 		</div>
 	{/if}
@@ -335,6 +402,26 @@
 	.sync-off {
 		font-size: 12px;
 		color: var(--t-orange);
+	}
+	.copyable {
+		display: flex;
+		gap: 6px;
+		align-items: center;
+	}
+	.code {
+		font-family: var(--font-mono);
+		font-size: 22px;
+		letter-spacing: 0.08em;
+		user-select: all;
+	}
+	.url {
+		flex: 1;
+		min-width: 0;
+		font-family: var(--font-mono);
+		font-size: 12px;
+		color: var(--muted);
+		overflow-wrap: anywhere;
+		user-select: all;
 	}
 	.cb {
 		display: flex;

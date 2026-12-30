@@ -154,6 +154,12 @@
 		<div class="s" class:named={!!name}>
 			<span class="t">{name || snippet(note) || 'Empty note'}</span>
 			{#if back}<span class="back cb">{@html ICON.clock}back {back}</span>{/if}
+			{#if note.forClaude && place === 'live'}<span
+					class="claude-i"
+					role="img"
+					aria-label="For Claude"
+					title="For Claude">{@html ICON.claude}</span
+				>{/if}
 			{#if kind}<span class="kind-i" role="img" aria-label={kind.label} title={kind.label}
 					>{@html kind.icon}</span
 				>{/if}
@@ -345,6 +351,19 @@
 		display: inline-flex;
 		margin-left: auto;
 		color: var(--muted);
+	}
+	.claude-i {
+		flex: none;
+		display: inline-flex;
+		margin-left: auto;
+		color: var(--accent);
+	}
+	.claude-i + .kind-i {
+		margin-left: 4px;
+	}
+	.claude-i :global(svg.i) {
+		width: 14px;
+		height: 14px;
 	}
 	.kind-i :global(svg.i) {
 		width: 14px;

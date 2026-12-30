@@ -419,7 +419,7 @@
 		<TabBar onsettings={toggleSettings} />
 	</div>
 	{#if settingsOpen}
-		<SettingsPop {sync} onclose={() => (settingsOpen = false)} />
+		<SettingsPop {sync} syncUrl={SYNC_URL} onclose={() => (settingsOpen = false)} />
 	{/if}
 	{#if tagSpace}
 		{#key tagSpace}

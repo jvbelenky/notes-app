@@ -4,7 +4,7 @@ import { placeOf, snoozedUntil } from '../model/lifecycle';
 import type { Note } from '../model/types';
 import { ICON } from './icons';
 
-export type ActKey = 'unsnooze' | 'pin' | 'unpin' | 'archive' | 'trash';
+export type ActKey = 'unsnooze' | 'pin' | 'unpin' | 'claude' | 'unclaude' | 'archive' | 'trash';
 
 export type Act = {
 	key: ActKey;
@@ -34,6 +34,18 @@ export const ACTS: readonly Act[] = [
 		label: 'Unpin',
 		icon: ICON.pin,
 		shows: (ns) => live(ns).length > 0 && live(ns).every((n) => n.pinned)
+	},
+	{
+		key: 'claude',
+		label: 'For Claude',
+		icon: ICON.claude,
+		shows: (ns) => live(ns).some((n) => !n.forClaude)
+	},
+	{
+		key: 'unclaude',
+		label: 'Not for Claude',
+		icon: ICON.claude,
+		shows: (ns) => live(ns).length > 0 && live(ns).every((n) => n.forClaude)
 	},
 	{
 		key: 'archive',

@@ -922,6 +922,10 @@
 	.ts-act.unpin {
 		--h: var(--fg);
 	}
+	.ts-act.claude,
+	.ts-act.unclaude {
+		--h: var(--accent);
+	}
 	.ts-act.archive {
 		--h: var(--arch-fg);
 	}

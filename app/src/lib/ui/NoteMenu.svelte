@@ -20,6 +20,9 @@
 	import { getEditor } from './editorHandle';
 	import { openFind } from '../keys';
 	import type { Note } from '../model/types';
+	import { snippet } from '../model/search';
+	import { isDesktop } from '../desktop';
+	import { openUrl } from '../links';
 
 	let {
 		note,
@@ -150,6 +153,19 @@
 		app.setPinned(note.id, !note.pinned);
 	}
 
+	function forClaude() {
+		onclose();
+		app.setForClaude(note.id, !note.forClaude);
+	}
+
+	function askClaude() {
+		onclose();
+		const q = encodeURIComponent(`Take care of my note “${note.title.trim() || snippet(note)}”`);
+		void openUrl(`claude://claude.ai/new?q=${q}`);
+	}
+
+	const desktop = isDesktop();
+
 	function leave(a: 'letGo' | 'restore' | 'trash' | 'untrash' | 'deleteForGood') {
 		onclose();
 		leaveCurrent(app, note.id, () => app.answer(note.id, a));
@@ -203,6 +219,18 @@
 			<button class="opt" role="menuitem" disabled={!hasHeadings} onclick={outline}
 				><span class="ic">{@html ICON.outline}</span>Outline</button
 			>
+		{/if}
+		{#if place === 'live'}
+			<button class="opt" role="menuitem" onclick={forClaude}>
+				<span class="ic">{@html ICON.claude}</span>{note.forClaude
+					? 'Not for Claude'
+					: 'For Claude'}
+			</button>
+			{#if desktop && note.forClaude}
+				<button class="opt" role="menuitem" onclick={askClaude}>
+					<span class="ic">{@html ICON.claude}</span>Ask Claude
+				</button>
+			{/if}
 		{/if}
 		<!-- the desktop bar has these as buttons; the phone's has no room -->
 		<div class="phone">

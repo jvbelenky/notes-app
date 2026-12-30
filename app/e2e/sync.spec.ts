@@ -89,7 +89,9 @@ test('connect, type, appears on the other device', async ({ browser }) => {
 	const a = await device(browser);
 	await expect(anyDot(a.page)).toHaveCount(0);
 	const pop = await connect(a.page);
-	await expect(pop.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+	await expect(
+		pop.getByRole('group', { name: 'Sync' }).getByRole('button', { name: 'Disconnect' })
+	).toBeVisible();
 	await expect(dot(a.page, 'In sync')).toBeVisible();
 	await a.page.keyboard.press('Escape');
 	const text = `typed on A ${uid()}`;
@@ -212,7 +214,9 @@ test('wrong passphrase', async ({ browser }) => {
 	const pop = await connect(b.page, 'not the passphrase');
 	await expect(pop.getByText('Wrong passphrase')).toBeVisible();
 	await expect(pop.getByLabel('Passphrase')).toBeVisible();
-	await expect(pop.getByRole('button', { name: 'Disconnect' })).toHaveCount(0);
+	await expect(
+		pop.getByRole('group', { name: 'Sync' }).getByRole('button', { name: 'Disconnect' })
+	).toHaveCount(0);
 	await expect(dot(b.page, 'Wrong passphrase')).toBeVisible();
 	await expect(rows(b.page).filter({ hasText: mine })).toHaveCount(1);
 	await b.page.reload();
@@ -242,9 +246,14 @@ test('refused while in use: Disconnect is offered', async ({ browser }) => {
 	const pop = await settings(a.page);
 	await expect(pop.getByText('Wrong passphrase')).toBeVisible();
 	await expect(pop.getByLabel('Passphrase')).toBeVisible();
-	await pop.getByRole('button', { name: 'Disconnect' }).click();
+	await pop
+		.getByRole('group', { name: 'Sync' })
+		.getByRole('button', { name: 'Disconnect' })
+		.click();
 	await expect(anyDot(a.page)).toHaveCount(0);
-	await expect(pop.getByRole('button', { name: 'Disconnect' })).toHaveCount(0);
+	await expect(
+		pop.getByRole('group', { name: 'Sync' }).getByRole('button', { name: 'Disconnect' })
+	).toHaveCount(0);
 	await a.page.reload();
 	await expect(anyDot(a.page)).toHaveCount(0);
 	await a.context.close();
@@ -296,7 +305,10 @@ test('disconnect keeps notes', async ({ browser }) => {
 	await write(a.page, kept);
 	await syncNow(a.page);
 	const pop = await settings(a.page);
-	await pop.getByRole('button', { name: 'Disconnect' }).click();
+	await pop
+		.getByRole('group', { name: 'Sync' })
+		.getByRole('button', { name: 'Disconnect' })
+		.click();
 	await expect(pop.getByLabel('Passphrase')).toBeVisible();
 	await expect(anyDot(a.page)).toHaveCount(0);
 	await expect(rows(a.page).filter({ hasText: kept })).toHaveCount(1);
@@ -328,7 +340,10 @@ test('two tabs: one syncs, both show the dot', async ({ browser }) => {
 	await expect(rows(other.page).filter({ hasText: text })).toHaveCount(1);
 
 	const pop = await settings(follower);
-	await pop.getByRole('button', { name: 'Disconnect' }).click();
+	await pop
+		.getByRole('group', { name: 'Sync' })
+		.getByRole('button', { name: 'Disconnect' })
+		.click();
 	await expect(anyDot(leader)).toHaveCount(0);
 	await expect(anyDot(follower)).toHaveCount(0);
 	await context.close();
@@ -639,4 +654,17 @@ test('opening a synced board sends nothing back', async ({ browser }) => {
 	expect((await storedNote(a.page, text))!.editedAt).toBe(onA!.editedAt);
 	await a.context.close();
 	await b.context.close();
+});
+
+test('Settings Connect shows a code', async ({ browser }) => {
+	const a = await device(browser);
+	const pop = await connect(a.page);
+	const claude = pop.getByRole('group', { name: 'Claude' });
+	await expect(claude).toBeVisible();
+	await claude.getByRole('button', { name: 'Connect', exact: true }).click();
+	await expect(claude.locator('[data-claude-code]')).toHaveText(/^[A-Za-z0-9-]{4,}$/);
+	await expect(claude.locator('[data-claude-url]')).toHaveText(/\/mcp$/);
+	await claude.getByRole('button', { name: 'Disconnect' }).click();
+	await expect(claude.locator('[data-claude-code]')).toHaveCount(0);
+	await a.context.close();
 });

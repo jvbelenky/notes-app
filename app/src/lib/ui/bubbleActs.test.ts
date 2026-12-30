@@ -8,13 +8,19 @@ const make = (over: Partial<Note>): Note => ({ ...newNote('n', NOW - 5000), ...o
 const keys = (ns: Note[]) => actsFor(ns, NOW).map((a) => a.key);
 
 describe('actsFor', () => {
-	it('a live note gets Pin, Archive and Trash, in that order', () => {
-		expect(keys([make({ triage: 'new' })])).toEqual(['pin', 'archive', 'trash']);
+	it('a live note gets Pin, For Claude, Archive and Trash, in that order', () => {
+		expect(keys([make({ triage: 'new' })])).toEqual(['pin', 'claude', 'archive', 'trash']);
 	});
 	it('a pinned note gets Unpin; a group pins unless all are pinned', () => {
-		expect(keys([make({ triage: 'new', pinned: true })])).toEqual(['unpin', 'archive', 'trash']);
+		expect(keys([make({ triage: 'new', pinned: true })])).toEqual([
+			'unpin',
+			'claude',
+			'archive',
+			'trash'
+		]);
 		expect(keys([make({ triage: 'new', pinned: true }), make({ triage: 'new' })])).toEqual([
 			'pin',
+			'claude',
 			'archive',
 			'trash'
 		]);
@@ -23,11 +29,13 @@ describe('actsFor', () => {
 		expect(keys([make({ triage: 'on', triageDue: NOW + 1000 })])).toEqual([
 			'unsnooze',
 			'pin',
+			'claude',
 			'archive',
 			'trash'
 		]);
 		expect(keys([make({ triage: 'on', triageDue: NOW - 1000 })])).toEqual([
 			'pin',
+			'claude',
 			'archive',
 			'trash'
 		]);
@@ -36,6 +44,21 @@ describe('actsFor', () => {
 		expect(keys([make({ triage: 'new' }), make({ triage: 'on', triageDue: NOW + 1 })])).toEqual([
 			'unsnooze',
 			'pin',
+			'claude',
+			'archive',
+			'trash'
+		]);
+	});
+	it('a marked note gets Not for Claude; a group offers For Claude unless all are marked', () => {
+		expect(keys([make({ triage: 'new', forClaude: true })])).toEqual([
+			'pin',
+			'unclaude',
+			'archive',
+			'trash'
+		]);
+		expect(keys([make({ triage: 'new', forClaude: true }), make({ triage: 'new' })])).toEqual([
+			'pin',
+			'claude',
 			'archive',
 			'trash'
 		]);
