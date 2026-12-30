@@ -229,6 +229,14 @@ describe('mcp', () => {
     expect(refresh.status).toBe(400);
   });
 
+  it('a code issued before Disconnect is refused afterwards', async () => {
+    await setup();
+    const p = await openSignIn(fetch, BASE, await register(fetch, BASE));
+    const { code } = (await (await call('POST', '/v1/claude/pair', A)).json()) as { code: string };
+    expect((await call('POST', '/v1/claude/disconnect', A)).status).toBe(204);
+    expect((await submitCode(fetch, BASE, p, code)).status).toBe(401);
+  });
+
   it('tokens: access one hour, refresh without expiry', async () => {
     await setup();
     const res = await SELF.fetch(`${BASE}/.well-known/oauth-authorization-server`);

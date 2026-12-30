@@ -3,6 +3,7 @@
 	import { formatDate } from '../model/date';
 	import { pushKeyLayer } from '../keys';
 	import type { SyncSetup } from '../sync/setup';
+	import { copyText } from './noteActions';
 	import { isDesktop, startAtLogin, updates } from '../desktop';
 
 	let {
@@ -117,7 +118,6 @@
 			setTimeout(() => (claude = 'idle'), 3000);
 		}
 	}
-	const copy = (text: string) => void navigator.clipboard?.writeText(text).catch(() => {});
 	$effect(() => {
 		if (!connected) hideCode();
 		return () => clearTimeout(codeTimer);
@@ -289,11 +289,11 @@
 			{#if code}
 				<div class="copyable">
 					<code class="code" data-claude-code>{code}</code>
-					<button class="btn" onclick={() => copy(code)}>Copy</button>
+					<button class="btn" onclick={() => copyText(app, code)}>Copy</button>
 				</div>
 				<div class="copyable">
 					<code class="url" data-claude-url>{mcpUrl}</code>
-					<button class="btn" onclick={() => copy(mcpUrl)}>Copy</button>
+					<button class="btn" onclick={() => copyText(app, mcpUrl)}>Copy</button>
 				</div>
 			{/if}
 		</div>

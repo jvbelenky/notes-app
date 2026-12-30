@@ -248,7 +248,10 @@ async function route(req: Request, env: Env): Promise<Response> {
   const key = `${req.method} ${url.pathname}`;
   if (key === 'POST /v1/claim') return claim(req, db);
   if (!(await authorized(req, db))) return new Response(null, { status: 401 });
-  if (key === 'POST /v1/claude/disconnect') return disconnect(env.OAUTH_PROVIDER!);
+  if (key === 'POST /v1/claude/disconnect') {
+    await dropPairCode(db);
+    return disconnect(env.OAUTH_PROVIDER!);
+  }
   if (key === 'POST /v1/claude/wipe') {
     // Claude loses access first, then what it could read goes
     await dropPairCode(db);

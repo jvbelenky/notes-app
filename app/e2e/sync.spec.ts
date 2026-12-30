@@ -217,6 +217,7 @@ test('wrong passphrase', async ({ browser }) => {
 	await expect(
 		pop.getByRole('group', { name: 'Sync' }).getByRole('button', { name: 'Disconnect' })
 	).toHaveCount(0);
+	await expect(pop.getByRole('group', { name: 'Claude' })).toHaveCount(0);
 	await expect(dot(b.page, 'Wrong passphrase')).toBeVisible();
 	await expect(rows(b.page).filter({ hasText: mine })).toHaveCount(1);
 	await b.page.reload();
@@ -254,6 +255,7 @@ test('refused while in use: Disconnect is offered', async ({ browser }) => {
 	await expect(
 		pop.getByRole('group', { name: 'Sync' }).getByRole('button', { name: 'Disconnect' })
 	).toHaveCount(0);
+	await expect(pop.getByRole('group', { name: 'Claude' })).toHaveCount(0);
 	await a.page.reload();
 	await expect(anyDot(a.page)).toHaveCount(0);
 	await a.context.close();
