@@ -4,7 +4,7 @@ export default defineConfig({
 	webServer: { command: 'npm run dev -- --port 4176 --strictPort', port: 4176 },
 	testDir: 'e2e',
 	// needs the worker: npm run test:sync
-	testIgnore: 'sync.spec.ts',
+	testIgnore: ['sync.spec.ts', 'claude-sync.spec.ts'],
 	projects: [
 		{
 			name: 'desktop',

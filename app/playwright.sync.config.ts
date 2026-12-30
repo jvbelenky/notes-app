@@ -17,7 +17,9 @@ export default defineConfig({
 		{
 			command:
 				`npx wrangler d1 migrations apply notes --local --persist-to ${state} && ` +
-				`npx wrangler dev --port ${WORKER} --ip 127.0.0.1 --persist-to ${state}`,
+				`npx wrangler dev --port ${WORKER} --ip 127.0.0.1 --persist-to ${state} ` +
+				// Claude's tokens are bound to the worker's own /mcp
+				`--var MCP_RESOURCE:http://127.0.0.1:${WORKER}/mcp`,
 			cwd: '../server',
 			url: `http://127.0.0.1:${WORKER}/v1/pull`,
 			env: { WRANGLER_SEND_METRICS: 'false', CI: '1' },
@@ -30,7 +32,7 @@ export default defineConfig({
 		}
 	],
 	testDir: 'e2e',
-	testMatch: 'sync.spec.ts',
+	testMatch: ['sync.spec.ts', 'claude-sync.spec.ts'],
 	workers: 1,
 	fullyParallel: false,
 	use: { baseURL: `http://localhost:${APP}` },
