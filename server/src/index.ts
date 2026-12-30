@@ -1,10 +1,17 @@
+import { OAuthProvider, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
+import { env as boundEnv } from 'cloudflare:workers';
+import { authorize, disconnect } from './authorize';
 import { claudeRoute } from './claude';
+import { HttpError, bad, body, cappedBody, json, sha256Hex, str } from './http';
+import { mcpHandler } from './mcp';
 
 // Dumb compare-and-swap store of encrypted blobs. Never merges or decrypts.
+// Claude's side: OAuth tokens reach only /mcp; the sync token reaches only /v1/*.
 
 interface Env {
   DB: D1Database;
   IMAGES: R2Bucket;
+  OAUTH_PROVIDER?: OAuthHelpers;
 }
 
 type Kind = 'note' | 'tag';
@@ -44,14 +51,6 @@ const DAY = 86_400_000;
 const KEEP_NEWEST = 50;
 const DEFAULT_LIMIT = 500;
 
-export class HttpError extends Error {
-  constructor(public status: number) {
-    super(String(status));
-  }
-}
-export const bad = () => new HttpError(400);
-
-export const str = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : (() => { throw bad(); })());
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : (() => { throw bad(); })());
 const nonNegInt = (v: unknown): number => {
   const n = num(v);
@@ -96,23 +95,6 @@ const toRow = (r: any): Row => ({
   deleted: r.deleted === 1,
   blob: r.blob
 });
-
-async function sha256Hex(s: string): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-export function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-}
-
-export async function body(req: Request): Promise<any> {
-  try {
-    return await req.json();
-  } catch {
-    throw bad();
-  }
-}
 
 async function claim(req: Request, db: D1Database): Promise<Response> {
   const hash = await sha256Hex(str((await body(req)).token));
@@ -245,35 +227,8 @@ async function dismiss(req: Request, db: D1Database): Promise<Response> {
 }
 
 // Images: sealed bytes, by the id a note refers to them with.
-const MAX_IMAGE = 12 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMAGE_PATH = /^\/v1\/images\/([^/]*)$/;
-
-/** The body, refused with 413 once it is over MAX_IMAGE, whatever Content-Length claims. */
-export async function cappedBody(req: Request, max = MAX_IMAGE): Promise<Uint8Array> {
-  if (Number(req.headers.get('Content-Length')) > max) throw new HttpError(413);
-  const reader = req.body?.getReader();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const r = await reader?.read();
-    if (!r || r.done) break;
-    size += r.value.byteLength;
-    if (size > max) {
-      await reader!.cancel();
-      throw new HttpError(413);
-    }
-    parts.push(r.value);
-  }
-  if (size === 0) throw bad();
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.byteLength;
-  }
-  return out;
-}
 
 async function image(req: Request, id: string, images: R2Bucket): Promise<Response> {
   if (!UUID.test(id)) throw bad();
@@ -293,6 +248,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   const key = `${req.method} ${url.pathname}`;
   if (key === 'POST /v1/claim') return claim(req, db);
   if (!(await authorized(req, db))) return new Response(null, { status: 401 });
+  if (key === 'POST /v1/claude/disconnect') return disconnect(env.OAUTH_PROVIDER!);
   if (url.pathname.startsWith('/v1/claude/')) {
     const res = await claudeRoute(req, url, db, env.IMAGES);
     if (res) return res;
@@ -314,7 +270,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   return new Response(null, { status: 404 });
 }
 
-export default {
+const syncServer = {
   async fetch(req: Request, env: Env): Promise<Response> {
     let res: Response;
     if (req.method === 'OPTIONS') res = new Response(null, { status: 204 });
@@ -333,4 +289,30 @@ export default {
     for (const [k, v] of Object.entries(CORS)) out.headers.set(k, v);
     return out;
   }
+};
+
+const HOUR = 3600;
+
+// The sign-in page sits outside the sync API: no CORS, its own error handling.
+const defaultHandler = {
+  fetch: (req: Request, env: Env) =>
+    new URL(req.url).pathname === '/authorize' ? authorize(req, env.OAUTH_PROVIDER!, env.DB) : syncServer.fetch(req, env)
+};
+
+const provider = new OAuthProvider({
+  apiRoute: '/mcp',
+  apiHandler: mcpHandler,
+  defaultHandler,
+  authorizeEndpoint: '/authorize',
+  tokenEndpoint: '/token',
+  clientRegistrationEndpoint: '/register',
+  clientIdMetadataDocumentEnabled: true, // newer clients name themselves by URL instead of registering
+  accessTokenTTL: HOUR,
+  refreshTokenTTL: undefined, // until Disconnect revokes it
+  resourceMetadata: { resource: (boundEnv as unknown as { MCP_RESOURCE: string }).MCP_RESOURCE }
+});
+
+// ctx is optional so tests can call the Worker directly, as before; only /mcp uses it.
+export default {
+  fetch: (req: Request, env: Env, ctx?: ExecutionContext) => provider.fetch(req, env, ctx as ExecutionContext)
 };

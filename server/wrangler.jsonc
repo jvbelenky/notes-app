@@ -2,6 +2,10 @@
   "name": "notes-sync",
   "main": "src/index.ts",
   "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "vars": {
+    "MCP_RESOURCE": "https://notes-sync.notes-sync-server.workers.dev/mcp"
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -14,6 +18,12 @@
     {
       "binding": "IMAGES",
       "bucket_name": "notes-images"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "00000000000000000000000000000000"
     }
   ]
 }

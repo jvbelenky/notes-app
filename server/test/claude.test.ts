@@ -90,6 +90,20 @@ describe('claude', () => {
     expect((await claimItems('b')).length).toBe(2);
   });
 
+  it('own leases do not crowd out newer items', async () => {
+    await setup();
+    let t = 2_000_000;
+    setNow(() => t);
+    for (let i = 0; i < 101; i++) {
+      await enqueue(env.DB, { kind: 'reply', noteId: 'n1', payload: { text: String(i) } });
+      t += 1;
+    }
+    expect(await claimItems('a')).toHaveLength(100);
+    const again = await claimItems('a');
+    expect(again).toHaveLength(101);
+    expect(again[100].payload.text).toBe('100');
+  });
+
   it('ack deletes', async () => {
     await setup();
     await enqueue(env.DB, { kind: 'create', noteId: null, payload: { title: 'x', body: 'y' } });

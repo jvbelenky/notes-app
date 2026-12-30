@@ -10,7 +10,7 @@ export default defineWorkersConfig(async () => {
         workers: {
           singleWorker: true,
           wrangler: { configPath: './wrangler.jsonc' },
-          miniflare: { bindings: { MIGRATIONS: migrations } }
+          miniflare: { bindings: { MIGRATIONS: migrations, MCP_RESOURCE: 'https://x.test/mcp' } }
         }
       }
     }

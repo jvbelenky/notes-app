@@ -1,6 +1,6 @@
 // Readable copies of notes marked For Claude, and the inbox of what Claude did with them.
-// The sync token reaches these routes; Task 2's MCP side uses the exported helpers.
-import { HttpError, bad, body, cappedBody, json, str } from './index';
+// The sync token reaches these routes; the MCP tools (mcp.ts) use the exported helpers.
+import { HttpError, bad, body, cappedBody, json, sha256Hex, str } from './http';
 
 export type NoteKind = 'plain' | 'rich' | 'board';
 export type InboxKind = 'reply' | 'finish' | 'snooze' | 'create';
@@ -46,10 +46,6 @@ const text = (v: unknown): string => {
 };
 const strings = (v: unknown): string[] =>
   Array.isArray(v) && v.every((s) => typeof s === 'string') ? v : (() => { throw bad(); })();
-async function sha256Hex(s: string): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 const toCopy = (r: any): Copy => ({
   noteId: r.note_id,
@@ -61,14 +57,27 @@ const toCopy = (r: any): Copy => ({
   updatedAt: r.updated_at
 });
 
-/** Every copy, newest first. */
+// A copy is waiting unless Claude already queued its finish or snooze.
+const WAITING = `NOT EXISTS (SELECT 1 FROM claude_inbox i WHERE i.note_id = claude_notes.note_id AND i.kind IN ('finish', 'snooze'))`;
+
+/** The copies waiting for Claude, newest first. */
 export async function listWaiting(db: D1Database): Promise<Copy[]> {
-  const { results } = await db.prepare('SELECT * FROM claude_notes ORDER BY updated_at DESC').all();
+  const { results } = await db.prepare(`SELECT * FROM claude_notes WHERE ${WAITING} ORDER BY updated_at DESC`).all();
   return results.map(toCopy);
 }
 
+/** The texts of replies Claude queued for a note and no device has applied yet, oldest first. */
+export async function queuedReplies(db: D1Database, id: string): Promise<string[]> {
+  const { results } = await db
+    .prepare('SELECT payload FROM claude_inbox WHERE note_id = ? ORDER BY created_at, rowid')
+    .bind(id)
+    .all<{ payload: string }>();
+  return results.map((r) => JSON.parse(r.payload).text).filter((t): t is string => typeof t === 'string');
+}
+
+/** A waiting copy with its image bytes; null when the note is not waiting. */
 export async function readCopy(db: D1Database, images: R2Bucket, id: string) {
-  const r = await db.prepare('SELECT * FROM claude_notes WHERE note_id = ?').bind(id).first();
+  const r = await db.prepare(`SELECT * FROM claude_notes WHERE note_id = ? AND ${WAITING}`).bind(id).first();
   if (!r) return null;
   const copy = toCopy(r);
   const pics = await Promise.all(
@@ -81,25 +90,40 @@ export async function readCopy(db: D1Database, images: R2Bucket, id: string) {
 }
 
 export async function enqueue(db: D1Database, item: Omit<InboxItem, 'id' | 'createdAt'>): Promise<string> {
+  return (await insertItem(db, item, false))!;
+}
+
+/** Enqueue for a note only while it is waiting, in one statement; null when it isn't. */
+export function enqueueIfWaiting(db: D1Database, item: Omit<InboxItem, 'id' | 'createdAt'> & { noteId: string }) {
+  return insertItem(db, item, true);
+}
+
+async function insertItem(db: D1Database, item: Omit<InboxItem, 'id' | 'createdAt'>, ifWaiting: boolean) {
   const p = item.payload;
   if (p.text !== undefined) text(p.text);
   if (p.body !== undefined) text(p.body);
   const id = crypto.randomUUID();
-  await db
-    .prepare('INSERT INTO claude_inbox (id, kind, note_id, payload, created_at) VALUES (?, ?, ?, ?, ?)')
+  const guard = ifWaiting ? `WHERE EXISTS (SELECT 1 FROM claude_notes WHERE note_id = ?3 AND ${WAITING})` : '';
+  const r = await db
+    .prepare(`INSERT INTO claude_inbox (id, kind, note_id, payload, created_at) SELECT ?1, ?2, ?3, ?4, ?5 ${guard}`)
     .bind(id, item.kind, item.noteId, JSON.stringify(p), now())
     .run();
-  return id;
+  return r.meta.changes === 1 ? id : null;
 }
 
 async function claimInbox(req: Request, db: D1Database): Promise<Response> {
   const device = str((await body(req)).device);
   const t = now();
-  const [, read] = await db.batch([
+  // Own live leases are extended and returned, but never count against the limit,
+  // so a device holding items it hasn't acked still reaches newer ones.
+  const [, , read] = await db.batch([
+    db
+      .prepare('UPDATE claude_inbox SET lease_until = ?2 WHERE leased_to = ?1 AND lease_until > ?3')
+      .bind(device, t + LEASE, t),
     db
       .prepare(
         `UPDATE claude_inbox SET leased_to = ?1, lease_until = ?2 WHERE id IN (
-           SELECT id FROM claude_inbox WHERE leased_to IS NULL OR lease_until <= ?3 OR leased_to = ?1
+           SELECT id FROM claude_inbox WHERE leased_to IS NULL OR lease_until <= ?3
            ORDER BY created_at, rowid LIMIT ?4)`
       )
       .bind(device, t + LEASE, t, CLAIM_LIMIT),
