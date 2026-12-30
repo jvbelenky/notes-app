@@ -1262,6 +1262,31 @@ describe('Claude', () => {
 		expect(app.notes[0].content).toBe('x\n\nClaude: before\n\nClaude: skew');
 	});
 
+	it("an archived marked note's late reply follows the unmark rules", async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'x' });
+		app.setForClaude(n.id, true);
+		t += 10;
+		const queued = t;
+		t += 10;
+		app.answer(n.id, 'letGo'); // archived, still marked
+		const archivedAt = t;
+		const reply = (id: string, createdAt: number) => ({
+			id,
+			kind: 'reply' as const,
+			noteId: n.id,
+			payload: { text: id },
+			createdAt
+		});
+		t += 5 * 60_000;
+		app.applyClaude([reply('late', archivedAt + 2 * 60_000), reply('early', queued)]);
+		expect(app.notes[0].content).toBe('x\n\nClaude: early');
+		t += 8 * DAY;
+		app.applyClaude([reply('old', queued)]);
+		expect(app.notes[0].content).toBe('x\n\nClaude: early');
+	});
+
 	it('applyClaude: one bad item does not stop the rest', async () => {
 		const app = await setup();
 		const n = app.createNote();

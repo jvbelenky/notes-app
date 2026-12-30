@@ -4,7 +4,6 @@ import { DAY, isBlank, placeOf } from '../model/lifecycle';
 import { claudeCopy, copyKey, type ClaudeCopy } from '../claude/copy';
 import { claudeImage } from '../claude/images';
 import { UNMARKED_FOR, unmarkedAt } from '../claude/unmarked';
-import { sendLeft } from '../claude/cleanup';
 import type { ImageIO } from '../images/prepare';
 import type { AppState, RemovedTag } from '../state/app.svelte';
 import { Offline, Refused, Rejected, type PushItem, type Row, type Transport } from './client';
@@ -469,20 +468,9 @@ export function createEngine({
 		if (!(e instanceof Offline)) console.warn(`sync: ${what} did not reach Claude`, e);
 	}
 
-	/**
-	 * Ends the run before something goes up for Claude once sync is stopped or being turned
-	 * off (from any tab), so nothing lands after its cleanup.
-	 */
-	async function mayUpload(): Promise<void> {
-		if (halted || (await repo.getSync()).claudeHold) throw new Stopped();
-	}
-
-	/** Takes down what turning sync off from this server left behind, if anything. */
-	async function claudeLeftovers(m: Progress): Promise<void> {
-		if (m.claudeLeft.length === 0) return;
-		const before = JSON.stringify(m.claudeLeft);
-		m.claudeLeft = await sendLeft(m.claudeLeft, token, transport);
-		if (JSON.stringify(m.claudeLeft) !== before) await save(m);
+	/** Ends the run before something goes up for Claude once the engine is stopped. */
+	function mayUpload(): void {
+		if (halted) throw new Stopped();
 	}
 
 	/** Puts up one image for Claude; false if it should be tried again next run. */
@@ -496,7 +484,7 @@ export function createEngine({
 			return { name: null, again: false };
 		}
 		const full = png ? name : `${name}.${made.type === 'image/png' ? 'png' : 'jpg'}`;
-		await mayUpload();
+		mayUpload();
 		try {
 			await transport.putClaudeImage(noteId, full, new Uint8Array(made.bytes), made.type);
 			return { name: full, again: false };
@@ -585,7 +573,7 @@ export function createEngine({
 			try {
 				const { names, short } = await claudeImages(n, copy);
 				const { kind, title, body, tags } = copy;
-				await mayUpload();
+				mayUpload();
 				await transport.putClaudeNote(id, { kind, title, body, tags, images: names });
 				// on the server either way, so unmarking takes it down
 				sent[id] = short ? '' : key;
@@ -748,8 +736,8 @@ export function createEngine({
 		if (halted) return;
 		setStatus('syncing');
 		try {
-			const { cursor, revs, agreed, sent, claude, claudeLeft } = await repo.getSync();
-			const m: Progress = { cursor, revs, agreed, sent, claude, claudeLeft };
+			const { cursor, revs, agreed, sent, claude } = await repo.getSync();
+			const m: Progress = { cursor, revs, agreed, sent, claude };
 			const scan = scanImages;
 			// set again unless this run gets through
 			scanImages = true;
@@ -762,7 +750,6 @@ export function createEngine({
 			if (await pull(m, touched)) await push(m);
 			await pushVersions();
 			// only once a pull got through: Claude sees, and changes, what this device is up to date with
-			await claudeLeftovers(m);
 			await claudeCopies(m);
 			await claudeInbox(m);
 			await fetchImages(touched, scan);

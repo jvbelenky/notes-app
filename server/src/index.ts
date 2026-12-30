@@ -1,7 +1,7 @@
 import { OAuthProvider, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { env as boundEnv } from 'cloudflare:workers';
 import { authorize, disconnect } from './authorize';
-import { claudeRoute } from './claude';
+import { claudeRoute, wipe } from './claude';
 import { HttpError, bad, body, cappedBody, json, sha256Hex, str } from './http';
 import { mcpHandler } from './mcp';
 
@@ -249,6 +249,10 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (key === 'POST /v1/claim') return claim(req, db);
   if (!(await authorized(req, db))) return new Response(null, { status: 401 });
   if (key === 'POST /v1/claude/disconnect') return disconnect(env.OAUTH_PROVIDER!);
+  if (key === 'POST /v1/claude/wipe') {
+    await wipe(db, env.IMAGES);
+    return disconnect(env.OAUTH_PROVIDER!);
+  }
   if (url.pathname.startsWith('/v1/claude/')) {
     const res = await claudeRoute(req, url, db, env.IMAGES);
     if (res) return res;

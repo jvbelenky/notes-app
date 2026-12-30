@@ -108,6 +108,8 @@ export interface Transport {
 	pairClaude(): Promise<string>;
 	/** Signs Claude out everywhere. */
 	disconnectClaude(): Promise<void>;
+	/** Removes all Claude can read or has queued, and signs it out: sync is being turned off. */
+	wipeClaude(): Promise<void>;
 }
 
 export function httpTransport(baseUrl: string, token: string): Transport {
@@ -212,6 +214,9 @@ export function httpTransport(baseUrl: string, token: string): Transport {
 		},
 		async disconnectClaude() {
 			await call('POST', '/v1/claude/disconnect');
+		},
+		async wipeClaude() {
+			await call('POST', '/v1/claude/wipe');
 		}
 	};
 }

@@ -1,5 +1,5 @@
 import { applyItem, type InboxItem } from '../claude/apply';
-import { UNMARK_SKEW, UNMARKED_FOR } from '../claude/unmarked';
+import { UNMARK_SKEW, UNMARKED_FOR, unmarkedAt } from '../claude/unmarked';
 import { normNote, type Repo } from '../db/idb';
 import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
@@ -492,11 +492,12 @@ export class AppState {
 		const ops: Op[] = [];
 		// marked, or unmarked here lately and queued before that (give or take the clocks)
 		const allowed = (id: string, createdAt: number) => {
-			const at = unmarked[id];
-			return (
-				!!before.get(id)?.forClaude ||
-				(at !== undefined && now - at <= UNMARKED_FOR && createdAt <= at + UNMARK_SKEW)
-			);
+			const n = before.get(id);
+			if (!n) return false;
+			if (n.forClaude && life.placeOf(n) === 'live') return true;
+			// taken back (unmarked, archived, trashed): when, as this device saw it or as the note says
+			const at = unmarked[id] ?? unmarkedAt(n);
+			return at !== null && now - at <= UNMARKED_FOR && createdAt <= at + UNMARK_SKEW;
 		};
 		for (const item of items) {
 			const id = item.noteId;

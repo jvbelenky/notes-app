@@ -170,13 +170,7 @@ async function putCopy(req: Request, id: string, db: D1Database): Promise<Respon
 
 async function deleteCopy(id: string, db: D1Database, images: R2Bucket): Promise<Response> {
   await db.prepare('DELETE FROM claude_notes WHERE note_id = ?').bind(id).run();
-  const prefix = `claude/${id}/`;
-  let cursor: string | undefined;
-  do {
-    const page = await images.list({ prefix, cursor });
-    if (page.objects.length) await images.delete(page.objects.map((o) => o.key));
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
+  await deletePrefix(images, `claude/${id}/`);
   return new Response(null, { status: 204 });
 }
 
@@ -186,6 +180,29 @@ async function putImage(req: Request, noteId: string, name: string, images: R2Bu
   const bytes = await cappedBody(req, MAX_CLAUDE_IMAGE);
   await images.put(`claude/${noteId}/${name}`, bytes, { httpMetadata: { contentType: type } });
   return new Response(null, { status: 204 });
+}
+
+/** Deletes every R2 object under `prefix`, page by page. */
+async function deletePrefix(images: R2Bucket, prefix: string) {
+  let cursor: string | undefined;
+  do {
+    const page = await images.list({ prefix, cursor });
+    if (page.objects.length) await images.delete(page.objects.map((o) => o.key));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}
+
+/**
+ * Everything Claude could read or had queued: every copy, its images, the inbox and a pending
+ * pairing code. Sync being turned off; the caller revokes Claude's grants too. Idempotent.
+ */
+export async function wipe(db: D1Database, images: R2Bucket): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM claude_notes'),
+    db.prepare('DELETE FROM claude_inbox'),
+    db.prepare("DELETE FROM meta WHERE key = 'claude_pair'")
+  ]);
+  await deletePrefix(images, 'claude/');
 }
 
 /** A pairing code: stored hashed with its expiry; a new one replaces the old. */

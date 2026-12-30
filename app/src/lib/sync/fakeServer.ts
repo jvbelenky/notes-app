@@ -54,7 +54,7 @@ export interface FakeServer {
 	/** Queues an item as Claude's tools would; returns its id. */
 	enqueue(item: Omit<InboxItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }): string;
 	/** The live pairing code, if any, and how many times Claude was disconnected. */
-	readonly claude: { code: string | null; disconnects: number };
+	readonly claude: { code: string | null; disconnects: number; wipes: number };
 	/** The clock for inbox leases. */
 	now: () => number;
 }
@@ -66,7 +66,7 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 	const claudeNotes = new Map<string, ClaudeNoteBody>();
 	const claudeImages = new Map<string, { bytes: Uint8Array; type: ClaudeImageType }>();
 	const inbox: Leased[] = [];
-	const claude = { code: null as string | null, disconnects: 0 };
+	const claude = { code: null as string | null, disconnects: 0, wipes: 0 };
 	let auth: string | null = null;
 	let seq = 0;
 
@@ -244,6 +244,15 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 				},
 				async disconnectClaude() {
 					await authorized();
+					claude.disconnects++;
+				},
+				async wipeClaude() {
+					await authorized();
+					claudeNotes.clear();
+					claudeImages.clear();
+					inbox.length = 0;
+					claude.code = null;
+					claude.wipes++;
 					claude.disconnects++;
 				}
 			};

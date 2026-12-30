@@ -1,8 +1,8 @@
 import { defaultSync, type Repo } from '../db/idb';
 import type { Version } from '../model/types';
-import { sendLeft } from '../claude/cleanup';
+import { addWipe, hashToken } from '../claude/cleanup';
 import type { AppState, SyncStatus, VersionServer } from '../state/app.svelte';
-import { httpTransport, Offline, Refused, type Transport } from './client';
+import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
 import { deriveKeys } from './crypto';
 import { imageArrived } from '../images/store';
 import { createEngine, type Engine } from './engine';
@@ -11,8 +11,18 @@ import { fetchVersions } from './versions';
 
 export type ConnectResult = 'on' | 'refused' | 'offline';
 
-/** How long a follower turning sync off waits for the leader to stop its run. */
-const HOLD_WAIT = 10_000;
+/** How long turning sync off waits for a run in flight (in this tab or the leader) to end. */
+export const STOP_WAIT = 10_000;
+
+/** `p`, or nothing after `ms`: whichever comes first. */
+const bounded = (p: Promise<unknown>, ms: number) =>
+	new Promise<void>((resolve) => {
+		const timer = setTimeout(resolve, ms);
+		void p.finally(() => {
+			clearTimeout(timer);
+			resolve();
+		});
+	});
 
 /** Asked of the server while sync is off: there is no server to ask. */
 export class SyncOff extends Error {
@@ -122,13 +132,18 @@ export function startSync(
 		return refreshing;
 	}
 
-	/** Stops the engine; resolves once a run it had in flight has ended. */
+	/** Every engine stopped and the run each had in flight: ended once all have. */
+	let stopping: Promise<void> = Promise.resolve();
+	/** Stops the engine; resolves once every run stopped so far has ended. */
 	function stopEngine(): Promise<void> {
-		const stopped = engine?.stop() ?? Promise.resolve();
+		if (engine) {
+			const ended = engine.stop().catch(() => {});
+			stopping = Promise.all([stopping, ended]).then(() => {});
+		}
 		engine = null;
 		offWrites?.();
 		offWrites = null;
-		return stopped;
+		return stopping;
 	}
 
 	const forward = () => {
@@ -207,9 +222,21 @@ export function startSync(
 		const old = await repo.getSync();
 		// a new server (or none before): what was learned from the old one means nothing here
 		const base = old.token === token ? old : defaultSync();
-		// what turning sync off could not take down from this server goes first
-		const claudeLeft = await sendLeft(old.claudeLeft, token, transport(token));
-		await repo.putSync({ ...base, claudeLeft, claudeHold: false, token, key, state: 'on' });
+		// a server whose Claude side sync-off could not wipe is wiped before anything syncs
+		let claudeWipes = old.claudeWipes;
+		const hash = await hashToken(token);
+		if (claudeWipes.some((w) => w.tokenHash === hash)) {
+			try {
+				await transport(token).wipeClaude();
+				claudeWipes = claudeWipes.filter((w) => w.tokenHash !== hash);
+			} catch (e) {
+				// tried again at the next Connect; nothing syncs until it goes through
+				if (e instanceof Rejected) claudeWipes = claudeWipes.filter((w) => w.tokenHash !== hash);
+				else if (e instanceof Offline) return 'offline';
+				else throw e;
+			}
+		}
+		await repo.putSync({ ...base, claudeWipes, token, key, state: 'on' });
 		for (const n of app.notes) {
 			// deleted before any sync: there is nothing on the server to delete
 			if (n.deleted && base.revs[`note:${n.id}`] === undefined) continue;
@@ -222,38 +249,33 @@ export function startSync(
 		return 'on';
 	}
 
-	/** A follower asks the leader to stop its engine; resolves once it has, or after a wait. */
-	async function holdLeader(): Promise<void> {
-		if (!channel) return;
+	/** A follower asks the leader to stop its engine; resolves once its run has ended. */
+	function holdLeader(): Promise<void> {
+		if (!channel) return Promise.resolve();
 		const id = crypto.randomUUID();
-		await new Promise<void>((resolve) => {
-			const timer = setTimeout(resolve, HOLD_WAIT);
-			waiting.set(id, () => {
-				clearTimeout(timer);
-				resolve();
-			});
+		return new Promise<void>((resolve) => {
+			waiting.set(id, resolve);
 			post({ hold: id });
-		});
-		waiting.delete(id);
+		}).finally(() => waiting.delete(id));
 	}
 
 	async function disconnect(): Promise<void> {
-		// stored first: no tab's engine sends anything more for Claude from here on
-		const before = await repo.getSync();
-		if (before.state !== 'off') await repo.putSync({ ...before, claudeHold: true });
-		// a run in flight ends before the copies it may be sending are read
-		if (leader) await stopEngine();
-		else await holdLeader();
+		// a run in flight (here or in the leader) ends first, so nothing it sends lands after
+		// the wipe; a run that hangs is not waited for past the bound
+		await bounded(leader ? stopEngine() : holdLeader(), STOP_WAIT);
 		const old = await repo.getSync();
-		// Claude's copies and sign-in go with sync; what the server does not take now is kept
-		// (without the token) for the next Connect with this passphrase
-		const claudeLeft = old.token
-			? await sendLeft(old.claudeLeft, old.token, transport(old.token), {
-					ids: Object.keys(old.claude.sent),
-					signOut: true
-				})
-			: old.claudeLeft;
-		await repo.putSync({ ...defaultSync(), claudeLeft });
+		// Claude's side goes with sync: every copy, image, queued item and sign-in. A server that
+		// does not answer is wiped at the next Connect to it (by the token's hash, not the token)
+		let claudeWipes = old.claudeWipes;
+		if (old.token) {
+			try {
+				await transport(old.token).wipeClaude();
+			} catch (e) {
+				if (e instanceof Offline && !(e instanceof Rejected))
+					claudeWipes = addWipe(claudeWipes, await hashToken(old.token));
+			}
+		}
+		await repo.putSync({ ...defaultSync(), claudeWipes });
 		app.sync.status = 'off';
 		if (leader) await refresh(true);
 		else post({ sync: 'changed' });

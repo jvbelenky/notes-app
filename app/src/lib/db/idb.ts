@@ -77,10 +77,7 @@ const toRow = (img: StoredImage): ImageRow => (img.uploaded ? img : { ...img, pe
 const fromRow = ({ pending: _p, ...img }: ImageRow): StoredImage => img;
 
 /** What one sync run learns. */
-export type SyncProgress = Pick<
-	SyncMeta,
-	'cursor' | 'revs' | 'agreed' | 'sent' | 'claude' | 'claudeLeft'
->;
+export type SyncProgress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed' | 'sent' | 'claude'>;
 
 /** What the repo stores for a version: the app never sees `pushed`. */
 export type StoredVersion = Version & { pushed: boolean };
@@ -91,8 +88,7 @@ export const defaultSync = (): SyncMeta => ({
 	agreed: {},
 	sent: {},
 	claude: { sent: {}, device: null, applied: {}, edited: {}, unmarked: {} },
-	claudeLeft: [],
-	claudeHold: false,
+	claudeWipes: [],
 	token: null,
 	key: null,
 	state: 'off'
@@ -106,8 +102,7 @@ export const withProgress = (m: SyncMeta, p: SyncProgress): SyncMeta =>
 		revs: p.revs,
 		agreed: p.agreed,
 		sent: p.sent,
-		claude: p.claude,
-		claudeLeft: p.claudeLeft
+		claude: p.claude
 	});
 
 /** A copy that shares nothing but the CryptoKey with the original. */
@@ -123,11 +118,7 @@ export const copySync = (m: SyncMeta): SyncMeta => ({
 		edited: { ...m.claude?.edited },
 		unmarked: { ...m.claude?.unmarked }
 	},
-	claudeLeft: (Array.isArray(m.claudeLeft) ? m.claudeLeft : []).map((l) => ({
-		...l,
-		ids: [...l.ids]
-	})),
-	claudeHold: m.claudeHold ?? false
+	claudeWipes: (Array.isArray(m.claudeWipes) ? m.claudeWipes : []).map((w) => ({ ...w }))
 });
 
 /** Fills in what older data lacks: a conflict (from before sync), a pin (from before pins). */

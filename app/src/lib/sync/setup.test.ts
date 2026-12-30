@@ -5,7 +5,7 @@ import { newNote } from '../model/edits';
 import { defaultSync, type Repo } from '../db/idb';
 import { Offline, type Transport } from './client';
 import { fakeServer, type FakeServer } from './fakeServer';
-import { startSync, SyncOff, type SyncSetup } from './setup';
+import { startSync, STOP_WAIT, SyncOff, type SyncSetup } from './setup';
 import { onImageArrived } from '../images/store';
 
 /** Same-name channels hear each other, like tabs of one origin (not themselves). */
@@ -424,117 +424,86 @@ describe('claude', () => {
 });
 
 describe('turning sync off', () => {
-	it('turning sync off deletes copies and disconnects Claude', async () => {
+	const copy = { kind: 'plain' as const, title: '', body: 'b', tags: [], images: [] };
+
+	it("sync-off wipes Claude's side", async () => {
 		const a = await tab();
 		expect(await a.sync.connect(PASS)).toBe('on');
 		const m = await a.repo.getSync();
-		server.connect(m.token!).putClaudeNote('n1', {
-			kind: 'plain',
-			title: '',
-			body: 'b',
-			tags: [],
-			images: []
-		});
-		await a.repo.putSync({ ...m, claude: { ...m.claude, sent: { n1: 'k' } } });
+		const t = server.connect(m.token!);
+		await t.putClaudeNote('n1', copy);
+		await t.putClaudeImage('n1', '1.png', new Uint8Array([1]), 'image/png');
+		server.enqueue({ kind: 'create', noteId: null, payload: { title: 'x' } });
 		await a.sync.disconnect();
 		expect(server.claudeNotes.size).toBe(0);
-		expect(server.claude.disconnects).toBe(1);
+		expect(server.claudeImages.size).toBe(0);
+		expect(server.inbox).toEqual([]);
+		expect(server.claude.wipes).toBe(1);
 		expect(await a.repo.getSync()).toEqual(defaultSync());
 		a.sync.close();
 	});
 
-	it('what an unreachable server missed is sent at the next Connect with the passphrase', async () => {
-		let down = false;
-		const a = await tab({
-			transport: (t) => {
-				const inner = server.connect(t);
-				return {
-					...inner,
-					deleteClaudeNote: (id) =>
-						down ? Promise.reject(new Offline()) : inner.deleteClaudeNote(id),
-					disconnectClaude: () => (down ? Promise.reject(new Offline()) : inner.disconnectClaude())
-				};
-			}
-		});
-		expect(await a.sync.connect(PASS)).toBe('on');
-		const m = await a.repo.getSync();
-		const copy = { kind: 'plain' as const, title: '', body: 'b', tags: [], images: [] };
-		await server.connect(m.token!).putClaudeNote('n1', copy);
-		await a.repo.putSync({ ...m, claude: { ...m.claude, sent: { n1: 'k' } } });
-		down = true;
-		await a.sync.disconnect();
-		const off = await a.repo.getSync();
-		expect(off).toMatchObject({ state: 'off', token: null, key: null });
-		expect(off.claudeLeft).toMatchObject([{ ids: ['n1'], signOut: true }]);
-		expect(JSON.stringify(off.claudeLeft)).not.toContain(m.token!);
-		expect(server.claudeNotes.has('n1')).toBe(true);
-		down = false;
-		expect(await a.sync.connect(PASS)).toBe('on');
-		expect(server.claudeNotes.has('n1')).toBe(false);
-		expect(server.claude.disconnects).toBe(1);
-		expect((await a.repo.getSync()).claudeLeft).toEqual([]);
-		a.sync.close();
-	});
-});
-
-describe('turning sync off, held', () => {
-	const copy = { kind: 'plain' as const, title: '', body: 'b', tags: [], images: [] };
-
-	it('two unreachable sync-offs keep both cleanups', async () => {
+	it('unreachable sync-off keeps a pending wipe that Connect sends first', async () => {
 		const servers = [server, fakeServer()];
 		const tokens: string[] = [];
 		let down = false;
+		const calls: string[] = [];
 		const a = await tab({
 			transport: (t) => {
 				if (!tokens.includes(t)) tokens.push(t);
 				const inner = servers[tokens.indexOf(t)].connect(t);
-				const fail = () => Promise.reject(new Offline());
 				return {
 					...inner,
-					deleteClaudeNote: (id) => (down ? fail() : inner.deleteClaudeNote(id)),
-					disconnectClaude: () => (down ? fail() : inner.disconnectClaude())
+					pull: (since) => (calls.push('pull'), inner.pull(since)),
+					wipeClaude: () => {
+						calls.push('wipe');
+						return down ? Promise.reject(new Offline()) : inner.wipeClaude();
+					}
 				};
 			}
 		});
-		/** Connects, leaves copy `id` on the server, and turns sync off while it is unreachable. */
-		async function offWith(pass: string, id: string, s: FakeServer, reachable = true) {
-			down = !reachable;
+		/** Connects, leaves a copy, and turns sync off while Claude's side is unreachable. */
+		async function offUnreachable(pass: string, i: number) {
+			down = false;
 			expect(await a.sync.connect(pass)).toBe('on');
-			const m = await a.repo.getSync();
-			await s.connect(m.token!).putClaudeNote(id, copy);
-			await a.repo.putSync({ ...m, claude: { ...m.claude, sent: { [id]: 'k' } } });
+			await a.sync.syncNow();
+			await servers[i].connect(tokens[i]).putClaudeNote('n1', copy);
 			down = true;
 			await a.sync.disconnect();
 		}
-		await offWith(PASS, 'n1', servers[0]);
-		await offWith('other pass', 'n2', servers[1]);
-		// the same server again, still unreachable: joined with what it still owes
-		await offWith('other pass', 'n3', servers[1], false);
-		const left = (await a.repo.getSync()).claudeLeft;
-		expect(left.map((l) => [...l.ids].sort())).toEqual([['n1'], ['n2', 'n3']]);
+		await offUnreachable(PASS, 0);
+		await offUnreachable('other pass', 1);
+		const off = await a.repo.getSync();
+		expect(off).toMatchObject({ state: 'off', token: null, key: null });
+		expect(off.claudeWipes).toHaveLength(2);
+		expect(JSON.stringify(off.claudeWipes)).not.toContain(tokens[0]);
+		expect(servers.map((s) => s.claudeNotes.size)).toEqual([1, 1]);
+		// unreachable at Connect too: not connected, the record stays
+		expect(await a.sync.connect(PASS)).toBe('offline');
+		expect((await a.repo.getSync()).claudeWipes).toHaveLength(2);
 		down = false;
+		calls.length = 0;
 		expect(await a.sync.connect(PASS)).toBe('on');
-		expect(servers[0].claudeNotes.size).toBe(0);
-		expect(servers[1].claudeNotes.size).toBe(2);
-		expect((await a.repo.getSync()).claudeLeft.map((l) => l.ids)).toEqual([['n2', 'n3']]);
+		await a.sync.syncNow();
+		expect(calls.slice(0, 2)).toEqual(['wipe', 'pull']);
+		expect(servers.map((s) => s.claudeNotes.size)).toEqual([0, 1]);
+		expect((await a.repo.getSync()).claudeWipes).toHaveLength(1);
 		await a.sync.disconnect();
 		expect(await a.sync.connect('other pass')).toBe('on');
 		expect(servers[1].claudeNotes.size).toBe(0);
-		expect(servers[1].claude.disconnects).toBe(1);
-		expect((await a.repo.getSync()).claudeLeft).toEqual([]);
+		expect((await a.repo.getSync()).claudeWipes).toEqual([]);
 		a.sync.close();
 	});
 
-	it('sync-off waits for a running upload before cleaning up', async () => {
-		let release = () => {};
-		const gate = new Promise<void>((r) => (release = r));
+	/** A tab whose Claude uploads are let through by `gate` (never, if it never resolves). */
+	async function uploading(gate: Promise<void>, repo = memoryRepo()) {
 		let puts = 0;
 		const a = await tab({
+			repo,
 			transport: (t) => {
 				const inner = server.connect(t);
 				return {
 					...inner,
-					// already on its way when sync is turned off
 					putClaudeNote: async (id, c) => {
 						puts++;
 						await gate;
@@ -550,6 +519,12 @@ describe('turning sync off, held', () => {
 		a.app.setForClaude(n.id, true);
 		const run = a.sync.syncNow();
 		await vi.waitFor(() => expect(puts).toBe(1));
+		return { a, run };
+	}
+
+	it('sync-off waits for a running upload before wiping', async () => {
+		let release = () => {};
+		const { a, run } = await uploading(new Promise<void>((r) => (release = r)));
 		let done = false;
 		const off = a.sync.disconnect().then(() => (done = true));
 		await settle();
@@ -557,9 +532,41 @@ describe('turning sync off, held', () => {
 		release();
 		await off;
 		await run;
-		await settle();
 		expect(server.claudeNotes.size).toBe(0);
 		expect(await a.repo.getSync()).toEqual(defaultSync());
 		a.sync.close();
+	});
+
+	it('sync-off finishes within the bound when a run hangs', async () => {
+		const { a } = await uploading(new Promise<void>(() => {}));
+		vi.useFakeTimers();
+		let done = false;
+		const off = a.sync.disconnect().then(() => (done = true));
+		await vi.advanceTimersByTimeAsync(STOP_WAIT - 100);
+		expect(done).toBe(false);
+		await vi.advanceTimersByTimeAsync(200);
+		vi.useRealTimers();
+		await off;
+		expect(server.claude.wipes).toBe(1);
+		expect((await a.repo.getSync()).state).toBe('off');
+		a.sync.close();
+	});
+
+	it('a follower turning sync off waits for the leader to stop, within the bound', async () => {
+		const repo = memoryRepo();
+		const { a: leader } = await uploading(new Promise<void>(() => {}), repo);
+		const follower = await tab({ repo, leader: false });
+		vi.useFakeTimers();
+		let done = false;
+		const off = follower.sync.disconnect().then(() => (done = true));
+		await vi.advanceTimersByTimeAsync(STOP_WAIT - 100);
+		expect(done).toBe(false);
+		await vi.advanceTimersByTimeAsync(200);
+		vi.useRealTimers();
+		await off;
+		expect(server.claude.wipes).toBe(1);
+		expect((await repo.getSync()).state).toBe('off');
+		leader.sync.close();
+		follower.sync.close();
 	});
 });

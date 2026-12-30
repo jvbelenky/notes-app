@@ -1,6 +1,7 @@
 import { SELF, env } from 'cloudflare:test';
 import { afterEach, describe, expect, it } from 'vitest';
 import { enqueue, listWaiting, setNow, takePairCode } from '../src/claude';
+import { mintToken } from './oauth';
 
 const A = 'aa'.repeat(32);
 const MIN = 60_000;
@@ -31,7 +32,8 @@ describe('claude', () => {
       ['PUT', '/v1/claude/images/n1/a.png', new Uint8Array([1])],
       ['POST', '/v1/claude/inbox/claim', { device: 'a' }],
       ['POST', '/v1/claude/inbox/ack', { ids: [] }],
-      ['POST', '/v1/claude/pair']
+      ['POST', '/v1/claude/pair'],
+      ['POST', '/v1/claude/wipe']
     ];
     for (const [m, p, b] of routes) {
       expect((await call(m, p, null, b)).status, `${m} ${p}`).toBe(401);
@@ -129,5 +131,34 @@ describe('claude', () => {
     expect(await takePairCode(env.DB, second.code)).toBe(false); // replaced
     t += 10 * MIN + 1;
     expect(await takePairCode(env.DB, third.code)).toBe(false); // expired
+  });
+
+  it('wipe deletes copies, images, inbox and grants', async () => {
+    await setup();
+    const tokens = await mintToken((u, i) => SELF.fetch(u, i), 'https://x.test', A);
+    await call('PUT', '/v1/claude/notes/n1', A, copy({ images: ['a.png'] }));
+    await call('PUT', '/v1/claude/images/n1/a.png', A, new Uint8Array([1]), { 'Content-Type': 'image/png' });
+    await env.IMAGES.put('claude/n2/b.png', new Uint8Array([2]));
+    await env.IMAGES.put('not-claude', new Uint8Array([3]));
+    await enqueue(env.DB, { kind: 'create', noteId: null, payload: { title: 't', body: 'b' } });
+    await call('POST', '/v1/claude/pair', A);
+    expect((await call('POST', '/v1/claude/wipe', tokens.accessToken)).status).toBe(401);
+    expect((await call('POST', '/v1/claude/wipe', A)).status).toBe(204);
+    expect(await listWaiting(env.DB)).toEqual([]);
+    expect((await env.IMAGES.list({ prefix: 'claude/' })).objects).toEqual([]);
+    expect(await env.IMAGES.head('not-claude')).not.toBeNull();
+    expect(await claimItems('a')).toEqual([]);
+    const mcp = await SELF.fetch('https://x.test/mcp', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokens.accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream'
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+    });
+    expect(mcp.status).toBe(401);
+    // again: nothing left, still fine
+    expect((await call('POST', '/v1/claude/wipe', A)).status).toBe(204);
   });
 });

@@ -9,7 +9,6 @@ import { fakeServer, type FakeServer } from './fakeServer';
 import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
 import { setEditor, type EditorHandle } from '../ui/editorHandle';
 import { DAY } from '../model/lifecycle';
-import { hashToken } from '../claude/cleanup';
 
 const TOKEN = 'token';
 let key: CryptoKey;
@@ -1439,31 +1438,6 @@ describe('claude', () => {
 		a.app.setForClaude(id, false);
 		await sync(a);
 		expect(noteOf(a, id)?.content).toBe('hello\n\nClaude: early');
-	});
-
-	it('while on, a run sends what an earlier sync-off left for this server', async () => {
-		const a = await claudeDevice();
-		const copy = { kind: 'plain' as const, title: '', body: 'b', tags: [], images: [] };
-		await a.transport.putClaudeNote('old', copy);
-		const other = { tokenHash: 'someone else', ids: ['x'], signOut: true };
-		const m = await a.repo.getSync();
-		await a.repo.putSync({
-			...m,
-			claudeLeft: [{ tokenHash: await hashToken(TOKEN), ids: ['old'], signOut: true }, other]
-		});
-		await sync(a);
-		expect(server.claudeNotes.has('old')).toBe(false);
-		expect(server.claude.disconnects).toBe(1);
-		expect((await a.repo.getSync()).claudeLeft).toEqual([other]);
-	});
-
-	it('nothing goes up for Claude while sync is being turned off', async () => {
-		const a = await claudeDevice();
-		const id = marked(a);
-		const m = await a.repo.getSync();
-		await a.repo.putSync({ ...m, claudeHold: true });
-		await sync(a);
-		expect(server.claudeNotes.has(id)).toBe(false);
 	});
 
 	it('a crash after applying does not apply twice', async () => {

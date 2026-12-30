@@ -81,14 +81,10 @@ export interface ClaudeSync {
 	unmarked: Record<string, number>;
 }
 
-/** Sent first at the next Connect with the same passphrase. */
-export interface ClaudeLeft {
+/** A server whose Claude side could not be wiped when sync was turned off. */
+export interface ClaudeWipe {
 	/** SHA-256 (hex) of the token it is for; the token itself is not kept. */
 	tokenHash: string;
-	/** Copies still to take down. */
-	ids: string[];
-	/** Claude is still to be signed out. */
-	signOut: boolean;
 }
 
 export interface SyncMeta {
@@ -99,10 +95,8 @@ export interface SyncMeta {
 	/** editedAts pushed per note whose answer has not come back: the server may hold them. */
 	sent: Record<string, number[]>;
 	claude: ClaudeSync;
-	/** Per server that did not answer when sync was turned off: what is still to take down. */
-	claudeLeft: ClaudeLeft[];
-	/** Set while sync is being turned off: no tab sends anything more for Claude. */
-	claudeHold: boolean;
+	/** Servers that did not answer when sync was turned off: wiped at the next Connect to them. */
+	claudeWipes: ClaudeWipe[];
 	token: string | null;
 	key: CryptoKey | null;
 	state: 'off' | 'on' | 'refused';
