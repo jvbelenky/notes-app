@@ -1,3 +1,5 @@
+import { claudeRoute } from './claude';
+
 // Dumb compare-and-swap store of encrypted blobs. Never merges or decrypts.
 
 interface Env {
@@ -35,21 +37,21 @@ interface VersionIn {
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type'
 };
 const DAY = 86_400_000;
 const KEEP_NEWEST = 50;
 const DEFAULT_LIMIT = 500;
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(public status: number) {
     super(String(status));
   }
 }
-const bad = () => new HttpError(400);
+export const bad = () => new HttpError(400);
 
-const str = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : (() => { throw bad(); })());
+export const str = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : (() => { throw bad(); })());
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : (() => { throw bad(); })());
 const nonNegInt = (v: unknown): number => {
   const n = num(v);
@@ -100,11 +102,11 @@ async function sha256Hex(s: string): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function json(body: unknown, status = 200): Response {
+export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-async function body(req: Request): Promise<any> {
+export async function body(req: Request): Promise<any> {
   try {
     return await req.json();
   } catch {
@@ -248,8 +250,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMAGE_PATH = /^\/v1\/images\/([^/]*)$/;
 
 /** The body, refused with 413 once it is over MAX_IMAGE, whatever Content-Length claims. */
-async function cappedBody(req: Request): Promise<Uint8Array> {
-  if (Number(req.headers.get('Content-Length')) > MAX_IMAGE) throw new HttpError(413);
+export async function cappedBody(req: Request, max = MAX_IMAGE): Promise<Uint8Array> {
+  if (Number(req.headers.get('Content-Length')) > max) throw new HttpError(413);
   const reader = req.body?.getReader();
   const parts: Uint8Array[] = [];
   let size = 0;
@@ -257,7 +259,7 @@ async function cappedBody(req: Request): Promise<Uint8Array> {
     const r = await reader?.read();
     if (!r || r.done) break;
     size += r.value.byteLength;
-    if (size > MAX_IMAGE) {
+    if (size > max) {
       await reader!.cancel();
       throw new HttpError(413);
     }
@@ -291,6 +293,10 @@ async function route(req: Request, env: Env): Promise<Response> {
   const key = `${req.method} ${url.pathname}`;
   if (key === 'POST /v1/claim') return claim(req, db);
   if (!(await authorized(req, db))) return new Response(null, { status: 401 });
+  if (url.pathname.startsWith('/v1/claude/')) {
+    const res = await claudeRoute(req, url, db, env.IMAGES);
+    if (res) return res;
+  }
   const img = IMAGE_PATH.exec(url.pathname);
   if (img) return image(req, img[1], env.IMAGES);
   switch (key) {

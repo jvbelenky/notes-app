@@ -7,6 +7,8 @@ beforeEach(async () => {
     env.DB.prepare('DROP TABLE IF EXISTS meta'),
     env.DB.prepare('DROP TABLE IF EXISTS items'),
     env.DB.prepare('DROP TABLE IF EXISTS versions'),
+    env.DB.prepare('DROP TABLE IF EXISTS claude_notes'),
+    env.DB.prepare('DROP TABLE IF EXISTS claude_inbox'),
     env.DB.prepare('DROP TABLE IF EXISTS d1_migrations')
   ]);
   await applyD1Migrations(env.DB, env.MIGRATIONS);
