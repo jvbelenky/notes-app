@@ -48,7 +48,10 @@ export interface EngineDeps {
 	onStatus?: (status: SyncStatus) => void;
 	/** Told each image fetched and stored, after this tab's listeners heard of it. */
 	onImage?: (id: string) => void;
-	/** A picture of a board for Claude's copy, or null when there is none to give (then none goes). */
+	/**
+	 * A picture of a board for Claude's copy, or null when there is none to give (then none goes).
+	 * Throws when one can't be made: then the copy is left as it is, and tried again next run.
+	 */
 	boardPicture?: (n: Note) => Promise<Blob | null>;
 	/** How Claude's copies of images are measured and re-encoded; the browser's by default. */
 	imageIO?: ImageIO;
@@ -494,7 +497,10 @@ export function createEngine({
 		}
 	}
 
-	/** Uploads a copy's images; their names in body order, and whether one is still to come. */
+	/**
+	 * Uploads a copy's images; their names in body order, and whether one is still to come.
+	 * Null when a board's picture can't be made now: its copy is not to go up without it.
+	 */
 	async function claudeImages(n: Note, copy: ClaudeCopy) {
 		const names: string[] = [];
 		let short = false;
@@ -509,7 +515,13 @@ export function createEngine({
 			if (up.name) names.push(up.name);
 		}
 		if (copy.kind === 'board') {
-			const pic = await boardPicture(n).catch(() => null);
+			let pic: Blob | null;
+			try {
+				pic = await boardPicture(n);
+			} catch (e) {
+				console.warn("sync: a board's picture for Claude could not be made", e);
+				return null;
+			}
 			if (pic) {
 				const up = await claudeUpload(n.id, 'board.png', await pic.arrayBuffer(), true);
 				if (up.name) names.push(up.name);
@@ -571,7 +583,10 @@ export function createEngine({
 			}
 			delete m.claude.unmarked[id];
 			try {
-				const { names, short } = await claudeImages(n, copy);
+				const images = await claudeImages(n, copy);
+				// the copy already up keeps its picture until a new one can be made
+				if (!images) continue;
+				const { names, short } = images;
 				const { kind, title, body, tags } = copy;
 				mayUpload();
 				await transport.putClaudeNote(id, { kind, title, body, tags, images: names });

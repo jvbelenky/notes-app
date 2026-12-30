@@ -26,8 +26,8 @@ export interface EditorHandle {
 	endFind(): void;
 	/** Puts `text` after the block of image `imageId`, a paragraph a line; plain notes have none. */
 	insertBelowImage(imageId: string, text: string): void;
-	/** A board's whole page as a PNG; null when it is empty. Boards only. */
-	exportPng?(): Promise<Blob | null>;
+	/** A board's whole page as a PNG, long side at most `maxSide`; null when empty. Boards only. */
+	exportPng?(maxSide?: number): Promise<Blob | null>;
 	/** Writes what is not yet saved to the note now. Boards only. */
 	flush?(): void;
 	/** Whether the last Escape was the board's (something was selected or being edited). */

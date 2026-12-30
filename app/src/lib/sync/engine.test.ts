@@ -9,6 +9,8 @@ import { fakeServer, type FakeServer } from './fakeServer';
 import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
 import { setEditor, type EditorHandle } from '../ui/editorHandle';
 import { DAY } from '../model/lifecycle';
+import { seedContent } from '../model/board';
+import { fromPlain } from '../model/rich';
 
 const TOKEN = 'token';
 let key: CryptoKey;
@@ -1280,6 +1282,56 @@ describe('claude', () => {
 		await sync(a);
 		expect(server.claudeNotes.get(n.id)?.images).toEqual(['board.png']);
 		expect(server.claudeImages.get(`${n.id}/board.png`)?.type).toBe('image/png');
+	});
+
+	it("a board whose picture can't be made keeps its copy for the next run", async () => {
+		const picture = new Blob([Uint8Array.from([...PNG, 7])], { type: 'image/png' });
+		let fail = false;
+		const a = await device(undefined, clock, {
+			imageIO,
+			boardPicture: async () => {
+				if (fail) throw new Error('render failed');
+				return picture;
+			}
+		});
+		const n = a.app.createNote();
+		a.app.convert(n.id, 'whiteboard');
+		a.app.setForClaude(n.id, true);
+		await sync(a);
+		expect(server.claudeNotes.get(n.id)?.images).toEqual(['board.png']);
+		fail = true;
+		a.app.editContent(n.id, { title: 'renamed' });
+		await sync(a);
+		// not put up without its picture
+		expect(server.claudeNotes.get(n.id)).toMatchObject({ title: '', images: ['board.png'] });
+		expect(a.app.sync.status).toBe('idle');
+		fail = false;
+		await sync(a);
+		expect(server.claudeNotes.get(n.id)).toMatchObject({ title: 'renamed', images: ['board.png'] });
+	});
+
+	it("a board's copy goes up again when its shapes move", async () => {
+		const picture = new Blob([Uint8Array.from([...PNG, 7])], { type: 'image/png' });
+		let pictures = 0;
+		const a = await device(undefined, clock, {
+			imageIO,
+			boardPicture: async () => {
+				pictures++;
+				return picture;
+			}
+		});
+		const n = a.app.createNote();
+		const at = (x: number) =>
+			seedContent([{ kind: 'text', doc: fromPlain('same text'), x, y: 0, w: 200 }]);
+		a.app.editContent(n.id, { type: 'whiteboard', content: at(0) });
+		a.app.setForClaude(n.id, true);
+		await sync(a);
+		expect(pictures).toBe(1);
+		await sync(a);
+		expect(pictures).toBe(1);
+		a.app.editContent(n.id, { content: at(300) });
+		await sync(a);
+		expect(pictures).toBe(2);
 	});
 
 	it('a refused copy does not stop sync', async () => {

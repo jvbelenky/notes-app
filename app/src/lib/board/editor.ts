@@ -42,8 +42,11 @@ export type BoardMount = {
 	editor: Editor;
 	setContent(content: string): void;
 	flush(): void;
-	/** The page as a PNG; null when empty, rejects when the render fails. */
-	exportPng(): Promise<Blob | null>;
+	/**
+	 * The page as a PNG; null when empty, rejects when the render fails. With `maxSide`, its
+	 * long side is at most that many pixels.
+	 */
+	exportPng(maxSide?: number): Promise<Blob | null>;
 	/** Whether the last Escape went to tldraw (something was selected or being edited). */
 	escapes(): boolean;
 	focus(): void;
@@ -140,6 +143,29 @@ function load(editor: Editor, blank: TLStoreSnapshot, content: string, fit: bool
 	editor.clearHistory();
 	const bounds = fit ? editor.getCurrentPageBounds() : undefined;
 	if (bounds) editor.zoomToBounds(bounds, { targetZoom: 1, immediate: true });
+}
+
+/**
+ * Every shape on the page as a PNG at twice its size, or smaller so its long side is at most
+ * `maxSide`; null when the page is empty.
+ */
+export async function pagePng(editor: Editor, maxSide = Infinity): Promise<Blob | null> {
+	const ids = [...editor.getCurrentPageShapeIds()];
+	if (!ids.length) return null;
+	const png = (pixelRatio: number) =>
+		editor.toImage(ids, { format: 'png', background: true, padding: 32, pixelRatio });
+	const bounds = editor.getCurrentPageBounds();
+	const long = bounds ? Math.max(bounds.w, bounds.h) + 64 : 0;
+	let ratio = long > 0 ? Math.min(2, maxSide / long) : 2;
+	let out = await png(ratio);
+	// what a shape draws past its bounds (strokes, labels) makes the picture larger than guessed;
+	// the size given back is in page units, the picture's pixels are that times the ratio
+	const got = Math.max(out.width, out.height) * ratio;
+	if (got > maxSide) {
+		ratio *= maxSide / got;
+		out = await png(ratio);
+	}
+	return out.blob;
 }
 
 /** What would reach outside the app becomes what can't: links are text, embeds never stay. */
@@ -319,17 +345,7 @@ export function mountBoard(el: HTMLElement, opts: BoardOpts): Promise<BoardMount
 					}
 				},
 				flush: save,
-				exportPng: async () => {
-					const ids = [...editor.getCurrentPageShapeIds()];
-					if (!ids.length) return null;
-					const { blob } = await editor.toImage(ids, {
-						format: 'png',
-						background: true,
-						padding: 32,
-						pixelRatio: 2
-					});
-					return blob;
-				},
+				exportPng: (maxSide) => pagePng(editor, maxSide),
 				escapes: () => escaped,
 				focus: () => editor.focus(),
 				destroy: () => {

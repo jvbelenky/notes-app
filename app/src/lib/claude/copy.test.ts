@@ -71,4 +71,14 @@ describe('claudeCopy', () => {
 		expect(copyKey(a)).toBe(copyKey(claudeCopy(mk({ content: 'a' }), [])));
 		expect(copyKey(a)).not.toBe(copyKey(claudeCopy(mk({ content: 'b' }), [])));
 	});
+
+	it("a board's copyKey changes when its shapes move, not only its text", () => {
+		const at = (x: number) =>
+			mk({
+				type: 'whiteboard',
+				content: seedContent([{ kind: 'text', doc: fromPlain('same'), x, y: 0, w: 200 }])
+			});
+		expect(copyKey(claudeCopy(at(0), []))).toBe(copyKey(claudeCopy(at(0), [])));
+		expect(copyKey(claudeCopy(at(0), []))).not.toBe(copyKey(claudeCopy(at(300), [])));
+	});
 });

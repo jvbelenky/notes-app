@@ -95,7 +95,7 @@
 						endFind: () => {},
 						insertBelowImage: () => {},
 						flush: () => b.flush(),
-						exportPng: () => b.exportPng(),
+						exportPng: (maxSide) => b.exportPng(maxSide),
 						escapes: () => b.escapes()
 					};
 					setEditor(handle);

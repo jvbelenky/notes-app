@@ -137,7 +137,9 @@ export function startSync(
 					token: m.token!,
 					app,
 					onStatus: (s) => post({ status: s }),
-					onImage: (id) => post({ image: id })
+					onImage: (id) => post({ image: id }),
+					// loaded only once a board is marked for Claude
+					boardPicture: (n) => import('../claude/boardPicture').then((m) => m.boardPicture(n))
 				});
 				engine = e;
 				offWrites = app.addWriteListener((_key, local) => {
