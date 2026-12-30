@@ -67,6 +67,18 @@ export interface Version {
 	dismissed: boolean;
 }
 
+/** What this device knows of Claude's side of the server; never synced. */
+export interface ClaudeSync {
+	/** Per note whose readable copy is on the server, the copyKey it was sent as ('' if short). */
+	sent: Record<string, string>;
+	/** This device's name when it claims Claude's inbox; made once. */
+	device: string | null;
+	/** Inbox items applied here, with when: skipped if claimed again, forgotten after a day. */
+	applied: Record<string, number>;
+	/** Per marked note, the editedAt Claude's last reply here gave it: that edit is not Vivian's. */
+	edited: Record<string, number>;
+}
+
 export interface SyncMeta {
 	cursor: number;
 	revs: Record<string, number>;
@@ -74,6 +86,7 @@ export interface SyncMeta {
 	agreed: Record<string, number>;
 	/** editedAts pushed per note whose answer has not come back: the server may hold them. */
 	sent: Record<string, number[]>;
+	claude: ClaudeSync;
 	token: string | null;
 	key: CryptoKey | null;
 	state: 'off' | 'on' | 'refused';

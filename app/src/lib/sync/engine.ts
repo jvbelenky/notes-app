@@ -1,6 +1,9 @@
 import type { Repo, SyncProgress } from '../db/idb';
 import type { Note, Tag, Version } from '../model/types';
-import { isBlank } from '../model/lifecycle';
+import { DAY, isBlank, placeOf } from '../model/lifecycle';
+import { claudeCopy, copyKey, type ClaudeCopy } from '../claude/copy';
+import { claudeImage } from '../claude/images';
+import type { ImageIO } from '../images/prepare';
 import type { AppState, RemovedTag } from '../state/app.svelte';
 import { Offline, Refused, Rejected, type PushItem, type Row, type Transport } from './client';
 import { open, openBytes, seal, sealBytes } from './crypto';
@@ -41,6 +44,10 @@ export interface EngineDeps {
 	onStatus?: (status: SyncStatus) => void;
 	/** Told each image fetched and stored, after this tab's listeners heard of it. */
 	onImage?: (id: string) => void;
+	/** A picture of a board for Claude's copy, or null when there is none to give (then none goes). */
+	boardPicture?: (n: Note) => Promise<Blob | null>;
+	/** How Claude's copies of images are measured and re-encoded; the browser's by default. */
+	imageIO?: ImageIO;
 }
 
 const MAX_TRIES = 3;
@@ -115,7 +122,9 @@ export function createEngine({
 	app,
 	now = Date.now,
 	onStatus,
-	onImage
+	onImage,
+	boardPicture = async () => null,
+	imageIO
 }: EngineDeps): Engine {
 	/** Stopped from outside: nothing more is sent, and a run in flight no longer shows. */
 	let halted = false;
@@ -442,6 +451,167 @@ export function createEngine({
 		}
 	}
 
+	// ── Claude ────────────────────────────────────────────────────
+
+	/**
+	 * A Claude call that failed is tried again next run; it never fails the run (the next pull
+	 * finds out if the server is gone). A refused token, or a stop, still ends the run.
+	 */
+	function claudeFailed(e: unknown, what: string) {
+		if (e instanceof Refused || e instanceof Stopped) throw e;
+		if (!(e instanceof Offline)) console.warn(`sync: ${what} did not reach Claude`, e);
+	}
+
+	/** Puts up one image for Claude; false if it should be tried again next run. */
+	async function claudeUpload(noteId: string, name: string, img: ArrayBuffer, png = false) {
+		let made: Awaited<ReturnType<typeof claudeImage>>;
+		try {
+			made = await claudeImage(img, imageIO, png ? 'image/png' : undefined);
+		} catch {
+			// not a picture this device can make: never sent
+			console.warn('sync: an image Claude cannot be sent');
+			return { name: null, again: false };
+		}
+		const full = png ? name : `${name}.${made.type === 'image/png' ? 'png' : 'jpg'}`;
+		try {
+			await transport.putClaudeImage(noteId, full, new Uint8Array(made.bytes), made.type);
+			return { name: full, again: false };
+		} catch (e) {
+			if (e instanceof Rejected) return { name: null, again: false };
+			throw e;
+		}
+	}
+
+	/** Uploads a copy's images; their names in body order, and whether one is still to come. */
+	async function claudeImages(n: Note, copy: ClaudeCopy) {
+		const names: string[] = [];
+		let short = false;
+		for (const [i, id] of copy.imageIds.entries()) {
+			const stored = await repo.getImage(id);
+			// not on this device yet: the copy goes without it, and again once it is
+			if (!stored) {
+				short = true;
+				continue;
+			}
+			const up = await claudeUpload(n.id, String(i + 1), stored.bytes);
+			if (up.name) names.push(up.name);
+		}
+		if (copy.kind === 'board') {
+			const pic = await boardPicture(n).catch(() => null);
+			if (pic) {
+				const up = await claudeUpload(n.id, 'board.png', await pic.arrayBuffer(), true);
+				if (up.name) names.push(up.name);
+			}
+		}
+		return { names, short };
+	}
+
+	/**
+	 * Brings Claude's readable copies up to date: each marked live note whose copy changed goes
+	 * up, and the copy of each note no longer marked and live comes down.
+	 */
+	async function claudeCopies(m: Progress): Promise<void> {
+		const sent = m.claude.sent;
+		const marked = new Map<string, Note>();
+		for (const n of app.notes)
+			if (n.forClaude && placeOf(n) === 'live') marked.set(n.id, app.noteSnapshot(n.id)!);
+		for (const id of Object.keys(sent)) {
+			if (marked.has(id) || halted) continue;
+			try {
+				await transport.deleteClaudeNote(id);
+			} catch (e) {
+				if (!(e instanceof Rejected)) {
+					claudeFailed(e, 'removing a copy');
+					continue;
+				}
+			}
+			delete sent[id];
+			await save(m);
+		}
+		for (const [id, n] of marked) {
+			if (halted) return;
+			let copy: ClaudeCopy;
+			try {
+				copy = claudeCopy(n, app.tags);
+			} catch (e) {
+				console.warn('sync: a note Claude cannot be sent', e);
+				continue;
+			}
+			const key = copyKey(copy);
+			if (sent[id] === key) continue;
+			try {
+				const { names, short } = await claudeImages(n, copy);
+				const { kind, title, body, tags } = copy;
+				await transport.putClaudeNote(id, { kind, title, body, tags, images: names });
+				// on the server either way, so unmarking takes it down
+				sent[id] = short ? '' : key;
+			} catch (e) {
+				// the server will not take it: not sent again until it changes
+				if (e instanceof Rejected) {
+					console.warn('sync: a copy the server will not take for Claude');
+					sent[id] = key;
+				} else {
+					claudeFailed(e, 'a copy');
+					continue;
+				}
+			}
+			await save(m);
+		}
+	}
+
+	/**
+	 * Claims what Claude did, applies it as edits made here, and acknowledges it. An item
+	 * applied here already (its lease ran out before the ack) is not applied again.
+	 */
+	async function claudeInbox(m: Progress): Promise<void> {
+		const c = m.claude;
+		if (!c.device) {
+			c.device = newId();
+			await save(m);
+		}
+		let items;
+		try {
+			items = await transport.claimInbox(c.device);
+		} catch (e) {
+			return claudeFailed(e, 'the inbox');
+		}
+		const at = now();
+		let changed = false;
+		for (const [id, when] of Object.entries(c.applied))
+			if (at - when > DAY) {
+				delete c.applied[id];
+				changed = true;
+			}
+		const fresh = items.filter((i) => c.applied[i.id] === undefined);
+		if (fresh.length > 0) {
+			try {
+				Object.assign(c.edited, app.applyClaude(fresh, c.edited));
+			} catch (e) {
+				// left unacknowledged: claimed and tried again once its lease runs out
+				console.error('sync: what Claude did could not be applied', e);
+				return;
+			}
+			// stored before it is acknowledged, so nothing is lost if the page goes now
+			await app.flush();
+			for (const i of fresh) c.applied[i.id] = at;
+			changed = true;
+		}
+		for (const id of Object.keys(c.edited)) {
+			const n = app.noteSnapshot(id);
+			if (!n?.forClaude || placeOf(n) !== 'live') {
+				delete c.edited[id];
+				changed = true;
+			}
+		}
+		if (changed) await save(m);
+		if (items.length === 0) return;
+		try {
+			await transport.ackInbox(items.map((i) => i.id));
+		} catch (e) {
+			claudeFailed(e, 'an acknowledgement');
+		}
+	}
+
 	/**
 	 * Pulls every page; true if it merged into an item still waiting to be pushed. Adds the id of
 	 * every note it merged to `touched`.
@@ -522,8 +692,8 @@ export function createEngine({
 		if (halted) return;
 		setStatus('syncing');
 		try {
-			const { cursor, revs, agreed, sent } = await repo.getSync();
-			const m: Progress = { cursor, revs, agreed, sent };
+			const { cursor, revs, agreed, sent, claude } = await repo.getSync();
+			const m: Progress = { cursor, revs, agreed, sent, claude };
 			const scan = scanImages;
 			// set again unless this run gets through
 			scanImages = true;
@@ -535,6 +705,9 @@ export function createEngine({
 			const touched = new Set<string>();
 			if (await pull(m, touched)) await push(m);
 			await pushVersions();
+			// only once a pull got through: Claude sees, and changes, what this device is up to date with
+			await claudeCopies(m);
+			await claudeInbox(m);
 			await fetchImages(touched, scan);
 			if (!halted) scanImages = false;
 			setStatus('idle');

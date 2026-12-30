@@ -10,6 +10,14 @@ import { fetchVersions } from './versions';
 
 export type ConnectResult = 'on' | 'refused' | 'offline';
 
+/** Asked of the server while sync is off: there is no server to ask. */
+export class SyncOff extends Error {
+	constructor() {
+		super('Sync is off');
+		this.name = 'SyncOff';
+	}
+}
+
 export interface SyncSetup extends VersionServer {
 	/** Claims the server with the passphrase's token, stores the keys and starts syncing. */
 	connect(passphrase: string): Promise<ConnectResult>;
@@ -19,6 +27,13 @@ export interface SyncSetup extends VersionServer {
 	syncNow(): Promise<void>;
 	/** Whether sync is stored as on (a refused one too, until Disconnect). */
 	isOn(): Promise<boolean>;
+	/**
+	 * A one-time code for Claude's sign-in page. Throws SyncOff while sync is off, and the
+	 * server's Offline or Refused when it does not answer.
+	 */
+	pairClaude(): Promise<string>;
+	/** Signs Claude out; throws as pairClaude does. */
+	disconnectClaude(): Promise<void>;
 	close(): void;
 }
 
@@ -241,5 +256,24 @@ export function startSync(
 
 	const isOn = async () => (await repo.getSync()).state === 'on';
 
-	return { connect, disconnect, syncNow, isOn, close, versions, dismiss };
+	/** Runs `f` with the stored token's transport, in any tab; SyncOff unless sync is on. */
+	async function claudeServer<T>(f: (t: Transport) => Promise<T>): Promise<T> {
+		const m = await repo.getSync();
+		if (closed || m.state !== 'on' || !m.token) throw new SyncOff();
+		return f(transport(m.token));
+	}
+	const pairClaude = () => claudeServer((t) => t.pairClaude());
+	const disconnectClaude = () => claudeServer((t) => t.disconnectClaude());
+
+	return {
+		connect,
+		disconnect,
+		syncNow,
+		isOn,
+		close,
+		versions,
+		dismiss,
+		pairClaude,
+		disconnectClaude
+	};
 }

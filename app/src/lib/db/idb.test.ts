@@ -262,6 +262,7 @@ describe.each<[string, () => Promise<Repo>]>([
 			revs: {},
 			agreed: {},
 			sent: {},
+			claude: { sent: {}, device: null, applied: {}, edited: {} },
 			token: null,
 			key: null,
 			state: 'off'
@@ -275,12 +276,19 @@ describe.each<[string, () => Promise<Repo>]>([
 			revs: { a: 1 },
 			agreed: { a: 2 },
 			sent: { a: [3] },
+			claude: { sent: { a: 'k' }, device: 'd', applied: { i: 1 }, edited: { a: 2 } },
 			token: 'tok',
 			key,
 			state: 'on'
 		});
 		const got = await repo.getSync();
 		expect(got.cursor).toBe(5);
+		expect(got.claude).toEqual({
+			sent: { a: 'k' },
+			device: 'd',
+			applied: { i: 1 },
+			edited: { a: 2 }
+		});
 		expect(got.key).toBeInstanceOf(CryptoKey);
 		expect(got.key?.algorithm).toEqual({ name: 'AES-GCM', length: 256 });
 	});
@@ -334,7 +342,13 @@ describe.each<[string, () => Promise<Repo>]>([
 
 	it('progress is saved only while sync is on with the same token', async () => {
 		const repo = await open();
-		const progress = { cursor: 7, revs: { 'note:a': 3 }, agreed: { a: 4 }, sent: { a: [5] } };
+		const progress = {
+			cursor: 7,
+			revs: { 'note:a': 3 },
+			agreed: { a: 4 },
+			sent: { a: [5] },
+			claude: { sent: { a: 'k' }, device: 'd', applied: {}, edited: {} }
+		};
 		// off: nothing to save into
 		expect(await repo.saveProgress(progress, 'tok')).toBe(false);
 		expect(await repo.getSync()).toEqual(defaultSync());
@@ -343,6 +357,7 @@ describe.each<[string, () => Promise<Repo>]>([
 		expect((await repo.getSync()).cursor).toBe(0);
 		expect(await repo.saveProgress(progress, 'tok')).toBe(true);
 		progress.revs['note:a'] = 99;
+		progress.claude.sent.a = 'changed';
 		expect(await repo.getSync()).toEqual({
 			...defaultSync(),
 			token: 'tok',
@@ -350,7 +365,8 @@ describe.each<[string, () => Promise<Repo>]>([
 			cursor: 7,
 			revs: { 'note:a': 3 },
 			agreed: { a: 4 },
-			sent: { a: [5] }
+			sent: { a: [5] },
+			claude: { sent: { a: 'k' }, device: 'd', applied: {}, edited: {} }
 		});
 	});
 

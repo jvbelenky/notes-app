@@ -5,7 +5,7 @@ import { newNote } from '../model/edits';
 import { defaultSync, type Repo } from '../db/idb';
 import { Offline, type Transport } from './client';
 import { fakeServer, type FakeServer } from './fakeServer';
-import { startSync, type SyncSetup } from './setup';
+import { startSync, SyncOff, type SyncSetup } from './setup';
 import { onImageArrived } from '../images/store';
 
 /** Same-name channels hear each other, like tabs of one origin (not themselves). */
@@ -400,5 +400,19 @@ describe('versions', () => {
 		expect(await c.sync.versions(n.id)).toEqual([]);
 		await c.sync.dismiss('v1');
 		for (const t of [a, b, c]) t.sync.close();
+	});
+});
+
+describe('claude', () => {
+	it('pairs and disconnects while sync is on; says so while it is off', async () => {
+		const a = await tab();
+		await expect(a.sync.pairClaude()).rejects.toBeInstanceOf(SyncOff);
+		await expect(a.sync.disconnectClaude()).rejects.toBeInstanceOf(SyncOff);
+		expect(await a.sync.connect(PASS)).toBe('on');
+		const code = await a.sync.pairClaude();
+		expect(code).toBe(server.claude.code);
+		await a.sync.disconnectClaude();
+		expect(server.claude.disconnects).toBe(1);
+		a.sync.close();
 	});
 });

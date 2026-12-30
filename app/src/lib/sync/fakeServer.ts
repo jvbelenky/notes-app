@@ -1,5 +1,8 @@
 // In-memory stand-in for the sync worker (server/src/index.ts), with the same semantics.
+import type { InboxItem } from '../claude/apply';
 import {
+	type ClaudeImageType,
+	type ClaudeNoteBody,
 	Offline,
 	Refused,
 	Rejected,
@@ -17,6 +20,14 @@ const MAX_BLOB = 1_900_000;
 /** As the worker: the largest image body, and the ids it takes. */
 const MAX_IMAGE = 12 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** As the worker's Claude routes (server/src/claude.ts). */
+const MAX_TEXT = 100_000;
+const MAX_CLAUDE_IMAGE = 5 * 1024 * 1024;
+const LEASE = 5 * 60_000;
+const CLAIM_LIMIT = 100;
+const SEGMENT = /^[A-Za-z0-9._-]{1,128}$/;
+
+type Leased = InboxItem & { leasedTo: string | null; leaseUntil: number };
 
 type StoredVersion = VersionBlob & { dismissed: boolean };
 
@@ -34,12 +45,28 @@ export interface FakeServer {
 	failPushAfter: number | null;
 	/** Longest blob an item may carry; longer ones are answered `too-large`. */
 	maxBlob: number;
+	/** Readable copies of notes marked For Claude, by note id. */
+	readonly claudeNotes: Map<string, ClaudeNoteBody>;
+	/** Their images, by `noteId/name`. */
+	readonly claudeImages: Map<string, { bytes: Uint8Array; type: ClaudeImageType }>;
+	/** What Claude did, waiting for a device, oldest first. */
+	readonly inbox: InboxItem[];
+	/** Queues an item as Claude's tools would; returns its id. */
+	enqueue(item: Omit<InboxItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }): string;
+	/** The live pairing code, if any, and how many times Claude was disconnected. */
+	readonly claude: { code: string | null; disconnects: number };
+	/** The clock for inbox leases. */
+	now: () => number;
 }
 
 export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 	const items = new Map<string, Row>();
 	const versions = new Map<string, StoredVersion>();
 	const images = new Map<string, Uint8Array>();
+	const claudeNotes = new Map<string, ClaudeNoteBody>();
+	const claudeImages = new Map<string, { bytes: Uint8Array; type: ClaudeImageType }>();
+	const inbox: Leased[] = [];
+	const claude = { code: null as string | null, disconnects: 0 };
 	let auth: string | null = null;
 	let seq = 0;
 
@@ -75,9 +102,33 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 		}
 	}
 
+	const segment = (v: string) => {
+		if (!SEGMENT.test(v)) throw new Rejected(400);
+		return v;
+	};
+	const publicItem = ({ leasedTo: _t, leaseUntil: _u, ...i }: Leased): InboxItem => copy(i);
+
 	const server: FakeServer = {
 		items,
 		images,
+		claudeNotes,
+		claudeImages,
+		get inbox() {
+			return inbox.map(publicItem);
+		},
+		claude,
+		now: () => Date.now(),
+		enqueue(item) {
+			const id = item.id ?? crypto.randomUUID();
+			inbox.push({
+				...copy(item),
+				id,
+				createdAt: item.createdAt ?? server.now(),
+				leasedTo: null,
+				leaseUntil: 0
+			});
+			return id;
+		},
 		pageSize: opts.pageSize ?? 500,
 		failPushAfter: null,
 		maxBlob: MAX_BLOB,
@@ -144,6 +195,56 @@ export function fakeServer(opts: { pageSize?: number } = {}): FakeServer {
 					if (!UUID.test(id)) throw new Rejected(400);
 					const b = images.get(id);
 					return b ? b.slice().buffer : null;
+				},
+				async putClaudeNote(id, c) {
+					await authorized();
+					segment(id);
+					if (!['plain', 'rich', 'board'].includes(c.kind)) throw new Rejected(400);
+					if (c.body.length > MAX_TEXT) throw new Rejected(413);
+					c.images.forEach(segment);
+					claudeNotes.set(id, copy(c));
+				},
+				async deleteClaudeNote(id) {
+					await authorized();
+					segment(id);
+					claudeNotes.delete(id);
+					for (const k of [...claudeImages.keys()])
+						if (k.startsWith(`${id}/`)) claudeImages.delete(k);
+				},
+				async putClaudeImage(noteId, name, bytes, type) {
+					await authorized();
+					segment(noteId);
+					segment(name);
+					if (type !== 'image/jpeg' && type !== 'image/png') throw new Rejected(400);
+					if (bytes.byteLength > MAX_CLAUDE_IMAGE) throw new Rejected(413);
+					claudeImages.set(`${noteId}/${name}`, { bytes: bytes.slice(), type });
+				},
+				async claimInbox(device) {
+					await authorized();
+					const t = server.now();
+					const own = inbox.filter((i) => i.leasedTo === device && i.leaseUntil > t);
+					const free = inbox
+						.filter((i) => i.leasedTo === null || i.leaseUntil <= t)
+						.slice(0, CLAIM_LIMIT);
+					for (const i of [...own, ...free]) {
+						i.leasedTo = device;
+						i.leaseUntil = t + LEASE;
+					}
+					return inbox.filter((i) => i.leasedTo === device && i.leaseUntil > t).map(publicItem);
+				},
+				async ackInbox(ids) {
+					await authorized();
+					for (let i = inbox.length - 1; i >= 0; i--)
+						if (ids.includes(inbox[i].id)) inbox.splice(i, 1);
+				},
+				async pairClaude() {
+					await authorized();
+					claude.code = Math.random().toString(36).slice(2, 10).toUpperCase();
+					return claude.code;
+				},
+				async disconnectClaude() {
+					await authorized();
+					claude.disconnects++;
 				}
 			};
 		}

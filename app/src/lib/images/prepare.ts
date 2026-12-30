@@ -7,8 +7,18 @@ const WEBP = 'image/webp';
 export type ImageIO = {
 	/** The image's size, without decoding all of it; null when it is not an image this can read. */
 	measure(file: Blob): Promise<{ width: number; height: number } | null>;
-	/** The image at `w`×`h` as WebP (quality 0.9), or whatever the browser can encode instead. */
-	encode(file: Blob, w: number, h: number): Promise<Blob | null>;
+	/**
+	 * The image at `w`×`h` as WebP (quality 0.9), or as `as` says; whatever the browser can
+	 * encode instead when it cannot.
+	 */
+	encode(
+		file: Blob,
+		w: number,
+		h: number,
+		as?: { type: string; quality?: number }
+	): Promise<Blob | null>;
+	/** Whether any of the image's pixels are not fully opaque; unknown when absent. */
+	transparent?(file: Blob): Promise<boolean>;
 };
 
 /**
@@ -35,7 +45,7 @@ export async function prepareImage(
 	return out.arrayBuffer();
 }
 
-const browserIO: ImageIO = {
+export const browserIO: ImageIO = {
 	measure: (file) =>
 		new Promise((resolve) => {
 			if (typeof Image !== 'function') return resolve(null);
@@ -50,7 +60,7 @@ const browserIO: ImageIO = {
 			img.onerror = () => done(null);
 			img.src = url;
 		}),
-	async encode(file, w, h) {
+	async encode(file, w, h, as = { type: WEBP, quality: 0.9 }) {
 		// scaled while decoding, so a huge photo never sits in memory at full size
 		const bitmap = await createImageBitmap(file, {
 			resizeWidth: w,
@@ -62,13 +72,33 @@ const browserIO: ImageIO = {
 			if (typeof OffscreenCanvas === 'function') {
 				const c = new OffscreenCanvas(w, h);
 				c.getContext('2d')?.drawImage(bitmap, 0, 0, w, h);
-				return await c.convertToBlob({ type: WEBP, quality: 0.9 });
+				return await c.convertToBlob(as);
 			}
 			const c = document.createElement('canvas');
 			c.width = w;
 			c.height = h;
 			c.getContext('2d')?.drawImage(bitmap, 0, 0, w, h);
-			return await new Promise<Blob | null>((resolve) => c.toBlob(resolve, WEBP, 0.9));
+			return await new Promise<Blob | null>((resolve) => c.toBlob(resolve, as.type, as.quality));
+		} finally {
+			bitmap.close();
+		}
+	},
+	async transparent(file) {
+		// a small copy shows whether any pixel lets the background through
+		const bitmap = await createImageBitmap(file, { resizeWidth: 256, resizeQuality: 'low' });
+		try {
+			const { width: w, height: h } = bitmap;
+			const ctx =
+				typeof OffscreenCanvas === 'function'
+					? new OffscreenCanvas(w, h).getContext('2d')
+					: Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext(
+							'2d'
+						);
+			if (!ctx) return false;
+			ctx.drawImage(bitmap, 0, 0);
+			const px = ctx.getImageData(0, 0, w, h).data;
+			for (let i = 3; i < px.length; i += 4) if (px[i] < 255) return true;
+			return false;
 		} finally {
 			bitmap.close();
 		}

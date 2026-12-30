@@ -77,7 +77,7 @@ const toRow = (img: StoredImage): ImageRow => (img.uploaded ? img : { ...img, pe
 const fromRow = ({ pending: _p, ...img }: ImageRow): StoredImage => img;
 
 /** What one sync run learns. */
-export type SyncProgress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed' | 'sent'>;
+export type SyncProgress = Pick<SyncMeta, 'cursor' | 'revs' | 'agreed' | 'sent' | 'claude'>;
 
 /** What the repo stores for a version: the app never sees `pushed`. */
 export type StoredVersion = Version & { pushed: boolean };
@@ -87,6 +87,7 @@ export const defaultSync = (): SyncMeta => ({
 	revs: {},
 	agreed: {},
 	sent: {},
+	claude: { sent: {}, device: null, applied: {}, edited: {} },
 	token: null,
 	key: null,
 	state: 'off'
@@ -94,14 +95,27 @@ export const defaultSync = (): SyncMeta => ({
 
 /** `m` with a run's progress, copied in. */
 export const withProgress = (m: SyncMeta, p: SyncProgress): SyncMeta =>
-	copySync({ ...m, cursor: p.cursor, revs: p.revs, agreed: p.agreed, sent: p.sent });
+	copySync({
+		...m,
+		cursor: p.cursor,
+		revs: p.revs,
+		agreed: p.agreed,
+		sent: p.sent,
+		claude: p.claude
+	});
 
 /** A copy that shares nothing but the CryptoKey with the original. */
 export const copySync = (m: SyncMeta): SyncMeta => ({
 	...m,
 	revs: { ...m.revs },
 	agreed: { ...m.agreed },
-	sent: Object.fromEntries(Object.entries(m.sent).map(([k, v]) => [k, [...v]]))
+	sent: Object.fromEntries(Object.entries(m.sent).map(([k, v]) => [k, [...v]])),
+	claude: {
+		sent: { ...m.claude?.sent },
+		device: m.claude?.device ?? null,
+		applied: { ...m.claude?.applied },
+		edited: { ...m.claude?.edited }
+	}
 });
 
 /** Fills in what older data lacks: a conflict (from before sync), a pin (from before pins). */

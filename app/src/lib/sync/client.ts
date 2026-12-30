@@ -1,3 +1,4 @@
+import type { InboxItem } from '../claude/apply';
 import type { VersionKind } from '../model/types';
 
 /** The server refused the token: stop syncing until it is set again. */
@@ -67,6 +68,17 @@ export interface VersionBlob {
 	blob: string;
 }
 
+/** A note as Claude reads it: in the clear, images named as uploaded (`1.jpg`, `board.png`). */
+export interface ClaudeNoteBody {
+	kind: 'plain' | 'rich' | 'board';
+	title: string;
+	body: string;
+	tags: string[];
+	images: string[];
+}
+
+export type ClaudeImageType = 'image/jpeg' | 'image/png';
+
 export interface Transport {
 	claim(token: string): Promise<void>;
 	pull(since: number): Promise<Page>;
@@ -78,6 +90,24 @@ export interface Transport {
 	putImage(id: string, body: Uint8Array): Promise<void>;
 	/** An image's sealed bytes, or null when the server has none. */
 	getImage(id: string): Promise<ArrayBuffer | null>;
+	/** Stores the readable copy of a note marked For Claude, over any before it. */
+	putClaudeNote(id: string, copy: ClaudeNoteBody): Promise<void>;
+	/** Removes a note's readable copy and its images; removing one not there is harmless. */
+	deleteClaudeNote(id: string): Promise<void>;
+	putClaudeImage(
+		noteId: string,
+		name: string,
+		bytes: Uint8Array,
+		type: ClaudeImageType
+	): Promise<void>;
+	/** The inbox items this device now holds (for a few minutes), oldest first. */
+	claimInbox(device: string): Promise<InboxItem[]>;
+	/** Removes applied items from the inbox. */
+	ackInbox(ids: string[]): Promise<void>;
+	/** A one-time code for Claude's sign-in page. */
+	pairClaude(): Promise<string>;
+	/** Signs Claude out everywhere. */
+	disconnectClaude(): Promise<void>;
 }
 
 export function httpTransport(baseUrl: string, token: string): Transport {
@@ -85,7 +115,7 @@ export function httpTransport(baseUrl: string, token: string): Transport {
 
 	/** Sends a request; a 404 is answered null when `missingOk`, any other failure throws. */
 	async function send(
-		method: 'GET' | 'POST' | 'PUT',
+		method: 'GET' | 'POST' | 'PUT' | 'DELETE',
 		path: string,
 		type: string | null,
 		body: BodyInit | undefined,
@@ -106,12 +136,17 @@ export function httpTransport(baseUrl: string, token: string): Transport {
 		return res;
 	}
 
-	async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
+	async function call(
+		method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+		path: string,
+		body?: unknown
+	): Promise<Response> {
 		const json = body === undefined ? undefined : JSON.stringify(body);
 		return (await send(method, path, json === undefined ? null : 'application/json', json))!;
 	}
 
 	const imagePath = (id: string) => `/v1/images/${encodeURIComponent(id)}`;
+	const claudeNote = (id: string) => `/v1/claude/notes/${encodeURIComponent(id)}`;
 
 	async function json<T>(res: Response): Promise<T> {
 		try {
@@ -153,6 +188,30 @@ export function httpTransport(baseUrl: string, token: string): Transport {
 			} catch (cause) {
 				throw new Offline('Bad response', { cause });
 			}
+		},
+		async putClaudeNote(id, copy) {
+			await call('PUT', claudeNote(id), copy);
+		},
+		async deleteClaudeNote(id) {
+			await call('DELETE', claudeNote(id));
+		},
+		async putClaudeImage(noteId, name, bytes, type) {
+			const path = `/v1/claude/images/${encodeURIComponent(noteId)}/${encodeURIComponent(name)}`;
+			await send('PUT', path, type, bytes as BodyInit);
+		},
+		async claimInbox(device) {
+			return (
+				await json<{ items: InboxItem[] }>(await call('POST', '/v1/claude/inbox/claim', { device }))
+			).items;
+		},
+		async ackInbox(ids) {
+			await call('POST', '/v1/claude/inbox/ack', { ids });
+		},
+		async pairClaude() {
+			return (await json<{ code: string }>(await call('POST', '/v1/claude/pair'))).code;
+		},
+		async disconnectClaude() {
+			await call('POST', '/v1/claude/disconnect');
 		}
 	};
 }

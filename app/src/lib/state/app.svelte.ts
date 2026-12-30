@@ -1,3 +1,4 @@
+import { applyItem, type InboxItem } from '../claude/apply';
 import { normNote, type Repo } from '../db/idb';
 import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
@@ -448,6 +449,83 @@ export class AppState {
 		this.syncHistory();
 	}
 
+	/** Marks notes For Claude (live ones only), or unmarks them; one step of history, no toast. */
+	setForClaude(ids: string | string[], on: boolean): void {
+		const notes = this.many(typeof ids === 'string' ? [ids] : ids).filter(
+			(n) => n.forClaude !== on && (!on || life.placeOf(n) === 'live')
+		);
+		if (notes.length === 0) return;
+		const change = () => notes.forEach((n) => this.patch(n.id, { forClaude: on }));
+		if (this.batching) return change();
+		this.history.record(this.snap());
+		change();
+		this.syncHistory();
+	}
+
+	/**
+	 * Applies what Claude did, as edits made here: a reply as a content edit (the text from before
+	 * kept in History), a finish or snooze as organising, in one step of history. Each item is
+	 * judged against its note as it was before the batch; `claudeEditedAt` holds, per note, the
+	 * editedAt Claude's last reply gave it. Returns that for each note replied to now.
+	 */
+	applyClaude(
+		items: InboxItem[],
+		claudeEditedAt: Record<string, number> = {}
+	): Record<string, number> {
+		// what an open board has not written yet is in the note first
+		getEditor()?.flush?.();
+		const now = this.now();
+		const before = new Map<string, Note>();
+		for (const { noteId } of items) {
+			const n = noteId === null || before.has(noteId) ? undefined : this.noteSnapshot(noteId);
+			if (n) before.set(n.id, n);
+		}
+		type Op =
+			| { create: { title: string; content: string } }
+			| { id: string; item: InboxItem; reply: boolean; meta: Partial<Note> };
+		const ops: Op[] = [];
+		for (const item of items) {
+			const id = item.noteId;
+			const a = applyItem(
+				id === null ? undefined : before.get(id),
+				item,
+				now,
+				id === null ? undefined : claudeEditedAt[id]
+			);
+			if (a?.create) ops.push({ create: a.create });
+			else if (a?.patch && id !== null) {
+				const { content, editedAt: _at, ...meta } = a.patch;
+				ops.push({ id, item, reply: content !== undefined, meta });
+			}
+		}
+		const edited: Record<string, number> = {};
+		const run = () => {
+			for (const op of ops) {
+				if ('create' in op) {
+					this.notes.push({ ...newNote(crypto.randomUUID(), now), ...op.create });
+					this.saveContent(this.notes[this.notes.length - 1]);
+					continue;
+				}
+				const n = this.note(op.id);
+				if (!n) continue;
+				if (op.reply) {
+					// added to the note as it is now, so an earlier reply in the batch stays
+					const r = applyItem($state.snapshot(n), { ...op.item, kind: 'reply' }, now);
+					if (r?.patch?.content !== undefined) {
+						this.keepVersion(n);
+						this.editContent(op.id, { content: r.patch.content });
+						edited[op.id] = n.editedAt;
+					}
+				}
+				if (Object.keys(op.meta).length > 0) this.patch(op.id, op.meta);
+			}
+		};
+		const organising = ops.some((o) => 'meta' in o && Object.keys(o.meta).length > 0);
+		if (organising) this.organise(null, run);
+		else run();
+		return edited;
+	}
+
 	reorder(id: string, above: string | null, below: string | null): void {
 		const order = orderBetween(
 			above === null ? null : (this.note(above)?.order ?? null),
@@ -777,6 +855,22 @@ export class AppState {
 	/** The notes with these ids, each once, in the order given. */
 	private many(ids: string[]): Note[] {
 		return [...new Set(ids)].flatMap((id) => this.note(id) ?? []);
+	}
+
+	/** Keeps the note's content as it is now in History, unless it is blank. */
+	private keepVersion(n: Note): void {
+		if (life.isBlank(n)) return;
+		const kept: Version = {
+			id: crypto.randomUUID(),
+			noteId: n.id,
+			createdAt: this.now(),
+			kind: 'auto',
+			type: n.type,
+			title: n.title,
+			content: n.content,
+			dismissed: false
+		};
+		this.write((r) => r.putVersion(kept));
 	}
 
 	private snap(): Snapshot {

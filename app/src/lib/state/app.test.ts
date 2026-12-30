@@ -1112,3 +1112,119 @@ describe('several notes at once', () => {
 		expect(app.notes.find((n) => n.id === a.id)!.pinned).toBe(true);
 	});
 });
+
+describe('Claude', () => {
+	it('setForClaude marks live notes, one history step', async () => {
+		const app = await setup();
+		const ids = ['a', 'b', 'c'].map((text) => {
+			const n = app.createNote();
+			app.editContent(n.id, { content: text });
+			return n.id;
+		});
+		app.answer(ids[2], 'letGo');
+		const edited = app.notes.map((n) => n.editedAt);
+		app.toast = null;
+		t += 10;
+		app.setForClaude(ids, true);
+		const byId = (id: string) => app.notes.find((n) => n.id === id)!;
+		expect(ids.map((id) => byId(id).forClaude)).toEqual([true, true, false]);
+		expect(byId(ids[0]).fieldTimes.forClaude).toBe(t);
+		expect(app.notes.map((n) => n.editedAt)).toEqual(edited);
+		expect(app.toast).toBeNull();
+		app.undo();
+		expect(ids.map((id) => byId(id).forClaude)).toEqual([false, false, false]);
+		expect(byId(ids[2]).archived).toBe(true);
+		app.redo();
+		app.setForClaude(ids[0], false);
+		expect(byId(ids[0]).forClaude).toBe(false);
+		expect(byId(ids[1]).forClaude).toBe(true);
+	});
+
+	it('applyClaude reply is undoable', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'hello' });
+		app.setForClaude(n.id, true);
+		await app.flush();
+		t += 10;
+		const createdAt = t;
+		t += 10;
+		const edited = app.applyClaude([
+			{ id: 'i1', kind: 'finish', noteId: n.id, payload: { text: 'done' }, createdAt }
+		]);
+		const note = () => app.notes.find((x) => x.id === n.id)!;
+		expect(note().content).toBe('hello\n\nClaude: done');
+		expect(note().archived).toBe(true);
+		expect(note().forClaude).toBe(false);
+		expect(edited).toEqual({ [n.id]: t });
+		expect(note().editedAt).toBe(t);
+		await app.flush();
+		// organising comes back with one Undo
+		expect(app.undo()).toBe(true);
+		expect(note().archived).toBe(false);
+		expect(note().forClaude).toBe(true);
+		// the text from before is kept in History
+		const kept = (await app.localVersions(n.id)).find((v) => v.content === 'hello');
+		expect(kept).toBeDefined();
+		await app.restoreVersion(kept!);
+		expect(note().content).toBe('hello');
+	});
+
+	it('applyClaude judges each item against the note from before the batch', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'x' });
+		app.setForClaude(n.id, true);
+		t += 10;
+		const at = t;
+		t += 10;
+		app.applyClaude([
+			{ id: 'i1', kind: 'reply', noteId: n.id, payload: { text: 'one' }, createdAt: at },
+			{ id: 'i2', kind: 'finish', noteId: n.id, payload: { text: 'two' }, createdAt: at }
+		]);
+		const note = app.notes.find((x) => x.id === n.id)!;
+		expect(note.content).toBe('x\n\nClaude: one\n\nClaude: two');
+		expect(note.archived).toBe(true);
+	});
+
+	it('applyClaude: Claude’s own reply is not taken for an edit; one of Vivian’s is', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'x' });
+		app.setForClaude(n.id, true);
+		t += 10;
+		const at = t;
+		t += 10;
+		const edited = app.applyClaude([
+			{ id: 'i1', kind: 'reply', noteId: n.id, payload: { text: 'one' }, createdAt: at }
+		]);
+		t += 10;
+		app.applyClaude(
+			[{ id: 'i2', kind: 'snooze', noteId: n.id, payload: { until: '2030-01-02' }, createdAt: at }],
+			edited
+		);
+		const note = () => app.notes.find((x) => x.id === n.id)!;
+		expect(note().triage).toBe('on');
+		expect(note().forClaude).toBe(false);
+		app.setForClaude(n.id, true);
+		t += 10;
+		app.editContent(n.id, { content: 'mine' });
+		t += 10;
+		app.applyClaude(
+			[{ id: 'i3', kind: 'finish', noteId: n.id, payload: {}, createdAt: at + 1 }],
+			edited
+		);
+		expect(note().archived).toBe(false);
+	});
+
+	it('applyClaude makes a note Claude creates, without opening it', async () => {
+		const app = await setup();
+		app.applyClaude([
+			{ id: 'i1', kind: 'create', noteId: null, payload: { title: 'T', body: 'B' }, createdAt: t }
+		]);
+		expect(app.notes).toHaveLength(1);
+		expect(app.notes[0]).toMatchObject({ title: 'T', content: 'B', forClaude: false });
+		expect(app.ui.currentId).toBeNull();
+		expect(app.canUndo).toBe(false);
+	});
+});
