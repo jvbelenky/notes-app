@@ -1,7 +1,7 @@
 import { SELF, env } from 'cloudflare:test';
-import { describe, expect, it } from 'vitest';
-import { enqueue } from '../src/claude';
-import { mintToken, openSignIn, register, submitCode } from './oauth';
+import { afterEach, describe, expect, it } from 'vitest';
+import { enqueue, setNow, takePairCode } from '../src/claude';
+import { authQuery, exchange, mintToken, openSignIn, register, submitCode } from './oauth';
 
 const A = 'aa'.repeat(32);
 const BASE = 'https://x.test';
@@ -50,6 +50,10 @@ const signIn = async () => (await mintToken(fetch, BASE, A)).accessToken;
 const waitingIds = async (token: string) =>
   (JSON.parse((await tool(token, 'list_waiting')).content[0].text) as { id: string }[]).map((n) => n.id);
 
+const pairCode = async () => ((await (await call('POST', '/v1/claude/pair', A)).json()) as { code: string }).code;
+
+afterEach(() => setNow(() => Date.now()));
+
 describe('mcp', () => {
   it('tokens stay in their lane', async () => {
     await setup();
@@ -83,6 +87,48 @@ describe('mcp', () => {
 
     const again = await openSignIn(fetch, BASE, p.clientId);
     expect((await submitCode(fetch, BASE, again, code)).status).toBe(401);
+  });
+
+  it('only claude may sign in', async () => {
+    await setup();
+    const evil = await register(fetch, BASE, 'https://evil.example/cb');
+    const { query } = await authQuery(BASE, evil, 'https://evil.example/cb');
+    const get = await SELF.fetch(`${BASE}/authorize?${query}`, { redirect: 'manual' });
+    expect(get.status).toBe(400);
+    expect(get.headers.get('Location')).toBeNull();
+    expect(get.headers.get('Set-Cookie')).toBeNull();
+    const code = await pairCode();
+    const post = await SELF.fetch(`${BASE}/authorize?${query}`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ handle: 'x', code })
+    });
+    expect(post.status).toBe(400);
+    expect(post.headers.get('Location')).toBeNull();
+    expect(await takePairCode(env.DB, code)).toBe(true); // refused before the code was spent
+
+    for (const redirect of ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback', 'http://localhost:33418/callback', 'http://127.0.0.1:5555/cb']) {
+      const p = await openSignIn(fetch, BASE, await register(fetch, BASE, redirect), redirect);
+      const ok = await submitCode(fetch, BASE, p, await pairCode());
+      expect(ok.status, redirect).toBe(302);
+      const loc = new URL(ok.headers.get('Location')!);
+      expect(`${loc.origin}${loc.pathname}`).toBe(redirect);
+      const tokens = await exchange(fetch, BASE, p, loc.searchParams.get('code')!);
+      expect((await rpc(tokens.accessToken, 'tools/list')).status).toBe(200);
+    }
+  });
+
+  it('an expired pairing code is refused', async () => {
+    await setup();
+    let t = 7_000_000;
+    setNow(() => t);
+    const p = await openSignIn(fetch, BASE, await register(fetch, BASE));
+    const code = await pairCode();
+    t += 10 * 60_000 + 1;
+    const res = await submitCode(fetch, BASE, p, code);
+    expect(res.status).toBe(401);
+    expect(res.headers.get('Location')).toBeNull();
   });
 
   it('list_waiting hides queued finishes', async () => {

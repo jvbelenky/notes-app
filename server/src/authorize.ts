@@ -25,18 +25,36 @@ function html(handle: string, status: number, headers = new Headers()): Response
   return new Response(page(handle), { status, headers });
 }
 
+// Only Claude may sign in: claude.ai / claude.com, or Claude Code on this computer (loopback, any port).
+// Anything else is refused locally, never redirected, so a stray client can't collect a grant.
+const CLAUDE_ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
+const LOOPBACK = new Set(['localhost', '127.0.0.1']);
+export function claudeRedirect(uri: string): boolean {
+  try {
+    const u = new URL(uri);
+    return CLAUDE_ORIGINS.has(u.origin) || (u.protocol === 'http:' && LOOPBACK.has(u.hostname));
+  } catch {
+    return false;
+  }
+}
+const refused = () => new Response(null, { status: 400 });
+
 export async function authorize(req: Request, oauth: OAuthHelpers, db: D1Database): Promise<Response> {
   try {
+    if (req.method !== 'GET' && req.method !== 'POST') return new Response(null, { status: 405 });
+    // The form posts back to the same URL, so POST is checked the same way before the code is spent.
+    const request = await oauth.parseAuthRequest(req);
+    if (!claudeRedirect(request.redirectUri)) return refused();
     if (req.method === 'GET') {
-      const consent = await oauth.beginConsent(await oauth.parseAuthRequest(req));
+      const consent = await oauth.beginConsent(request);
       return html(consent.handle, 200, consent.headers);
     }
-    if (req.method !== 'POST') return new Response(null, { status: 405 });
     const form = await req.formData();
     const handle = String(form.get('handle') ?? '');
     const code = String(form.get('code') ?? '').trim().toUpperCase();
     if (!handle || !(await takePairCode(db, code))) return html(handle, 401);
     const approved = await oauth.approveConsent(req, handle);
+    if (!claudeRedirect(approved.request.redirectUri)) return refused(); // the stored request is the one that counts
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,
       userId: OWNER,
@@ -47,8 +65,8 @@ export async function authorize(req: Request, oauth: OAuthHelpers, db: D1Databas
     approved.headers.set('Location', redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });
   } catch (e) {
-    if (e instanceof AuthorizationError && e.redirectTo) return Response.redirect(e.redirectTo, 302);
-    if (e instanceof AuthorizationError || e instanceof CimdFetchError) return new Response(null, { status: 400 });
+    if (e instanceof AuthorizationError && e.redirectTo && claudeRedirect(e.redirectTo)) return Response.redirect(e.redirectTo, 302);
+    if (e instanceof AuthorizationError || e instanceof CimdFetchError) return refused();
     throw e;
   }
 }

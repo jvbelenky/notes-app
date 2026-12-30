@@ -13,13 +13,13 @@ export async function pkce(): Promise<{ verifier: string; challenge: string }> {
 }
 
 /** Dynamic client registration of a public client; returns its client_id. */
-export async function register(fetch: Fetch, base: string): Promise<string> {
+export async function register(fetch: Fetch, base: string, redirect = REDIRECT): Promise<string> {
   const res = await fetch(`${base}/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       client_name: 'test',
-      redirect_uris: [REDIRECT],
+      redirect_uris: [redirect],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       token_endpoint_auth_method: 'none'
@@ -31,35 +31,43 @@ export async function register(fetch: Fetch, base: string): Promise<string> {
 
 export interface Pending {
   clientId: string;
+  redirect: string;
+  query: string;
   verifier: string;
   handle: string;
   cookie: string;
 }
 
-/** GET /authorize: the sign-in page's handle and the browser cookie it is bound to. */
-export async function openSignIn(fetch: Fetch, base: string, clientId: string): Promise<Pending> {
+/** The authorize query a client sends, with a fresh PKCE pair. */
+export async function authQuery(base: string, clientId: string, redirect = REDIRECT): Promise<{ query: string; verifier: string }> {
   const { verifier, challenge } = await pkce();
   const q = new URLSearchParams({
     response_type: 'code',
     client_id: clientId,
-    redirect_uri: REDIRECT,
+    redirect_uri: redirect,
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state: 'st',
     resource: `${base}/mcp`
   });
-  const res = await fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
+  return { query: q.toString(), verifier };
+}
+
+/** GET /authorize: the sign-in page's handle and the browser cookie it is bound to. */
+export async function openSignIn(fetch: Fetch, base: string, clientId: string, redirect = REDIRECT): Promise<Pending> {
+  const { query, verifier } = await authQuery(base, clientId, redirect);
+  const res = await fetch(`${base}/authorize?${query}`, { redirect: 'manual' });
   const html = await res.text();
   if (res.status !== 200) throw new Error(`authorize: ${res.status} ${html}`);
   const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1];
   const cookie = (res.headers.get('Set-Cookie') ?? '').split(';')[0];
   if (!handle || !cookie) throw new Error('authorize: no handle or cookie');
-  return { clientId, verifier, handle, cookie };
+  return { clientId, redirect, query, verifier, handle, cookie };
 }
 
-/** POST /authorize with a pairing code; the raw response (302 with ?code= on success). */
+/** POST /authorize (back to the page's own URL) with a pairing code; the raw response (302 with ?code= on success). */
 export function submitCode(fetch: Fetch, base: string, p: Pending, code: string): Promise<Response> {
-  return fetch(`${base}/authorize`, {
+  return fetch(`${base}/authorize?${p.query}`, {
     method: 'POST',
     redirect: 'manual',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: p.cookie },
@@ -81,7 +89,7 @@ export async function exchange(fetch: Fetch, base: string, p: Pending, authCode:
     body: new URLSearchParams({
       grant_type: 'authorization_code',
       code: authCode,
-      redirect_uri: REDIRECT,
+      redirect_uri: p.redirect,
       client_id: p.clientId,
       code_verifier: p.verifier,
       resource: `${base}/mcp`
