@@ -74,6 +74,7 @@ describe('idb version 3', () => {
 			order: 0,
 			archived: false,
 			pinned: false,
+			forClaude: false,
 			trashedAt: null,
 			triage: 'new',
 			triageDue: 0,

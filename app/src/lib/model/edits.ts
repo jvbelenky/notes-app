@@ -26,6 +26,7 @@ export function newNote(id: string, now: number): Note {
 		order: now,
 		archived: false,
 		pinned: false,
+		forClaude: false,
 		trashedAt: null,
 		triage: 'new',
 		triageDue: 0,

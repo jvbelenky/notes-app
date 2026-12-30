@@ -108,7 +108,8 @@ export const copySync = (m: SyncMeta): SyncMeta => ({
 export const normNote = (n: Note): Note => ({
 	...n,
 	conflict: n.conflict ?? null,
-	pinned: n.pinned ?? false
+	pinned: n.pinned ?? false,
+	forClaude: n.forClaude ?? false
 });
 export const normTag = (t: Tag): Tag => ({ ...t, changedAt: t.changedAt ?? 0 });
 

@@ -5,6 +5,7 @@ export type MetaField =
 	| 'order'
 	| 'archived'
 	| 'pinned'
+	| 'forClaude'
 	| 'trashedAt'
 	| 'triage'
 	| 'triageDue'
@@ -23,6 +24,8 @@ export interface Note {
 	archived: boolean;
 	/** Kept at the top of Recent; organising, never an edit. Old notes lack it: read as false. */
 	pinned: boolean;
+	/** Marked for Claude: a readable copy goes to the server. Old notes lack it: read as false. */
+	forClaude: boolean;
 	trashedAt: number | null;
 	triage: Triage;
 	triageDue: number;

@@ -15,6 +15,7 @@ const META_FIELD_SET: Record<MetaField, true> = {
 	order: true,
 	archived: true,
 	pinned: true,
+	forClaude: true,
 	trashedAt: true,
 	triage: true,
 	triageDue: true,
@@ -24,7 +25,7 @@ const META_FIELD_SET: Record<MetaField, true> = {
 export const META_FIELDS = Object.keys(META_FIELD_SET) as MetaField[];
 
 /** What a field missing from an older client's note means. */
-const META_DEFAULTS: Partial<Record<MetaField, unknown>> = { pinned: false };
+const META_DEFAULTS: Partial<Record<MetaField, unknown>> = { pinned: false, forClaude: false };
 const metaOf = (n: Note, f: MetaField) => n[f] ?? META_DEFAULTS[f] ?? null;
 
 type Content = Pick<Note, 'type' | 'title' | 'content'>;
@@ -37,7 +38,13 @@ const key = (v: unknown) => JSON.stringify(v);
 const tieRemoteWins = (local: unknown, remote: unknown) => key(remote) >= key(local);
 
 function clone(n: Note): Note {
-	return { ...n, pinned: n.pinned ?? false, tags: [...n.tags], fieldTimes: { ...n.fieldTimes } };
+	return {
+		...n,
+		pinned: n.pinned ?? false,
+		forClaude: n.forClaude ?? false,
+		tags: [...n.tags],
+		fieldTimes: { ...n.fieldTimes }
+	};
 }
 
 function setMeta<K extends MetaField>(n: Note, f: K, v: Note[K]) {

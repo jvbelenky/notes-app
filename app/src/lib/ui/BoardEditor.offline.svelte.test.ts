@@ -22,6 +22,7 @@ const note: Note = {
 	order: 1,
 	archived: false,
 	pinned: false,
+	forClaude: false,
 	trashedAt: null,
 	triage: 'on',
 	triageDue: 0,

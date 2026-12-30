@@ -15,6 +15,7 @@ function note(over: Partial<Note> = {}): Note {
 		order: 0,
 		archived: false,
 		pinned: false,
+		forClaude: false,
 		trashedAt: null,
 		triage: 'new',
 		triageDue: 0,
@@ -369,5 +370,26 @@ describe('old Now conversion across devices', () => {
 		expect([m.triage, m.triageDue]).toEqual(['on', 9999]);
 		const { note: back } = mergeNote(snoozed, b, ctx());
 		expect([back.triage, back.triageDue]).toEqual(['on', 9999]);
+	});
+});
+
+describe('forClaude', () => {
+	const old = (over: Partial<Note> = {}) => {
+		const { forClaude: _f, ...rest } = note(over);
+		return rest as Note;
+	};
+
+	it('forClaude merges like pinned and defaults false', () => {
+		const local = note({ forClaude: true, fieldTimes: { forClaude: 50 } });
+		const remote = note({ forClaude: false, fieldTimes: { forClaude: 40 } });
+		expect(mergeNote(local, remote, ctx()).note.forClaude).toBe(true);
+		expect(mergeNote(remote, local, ctx()).note.forClaude).toBe(true);
+		const off = note({ forClaude: false, fieldTimes: { forClaude: 60 } });
+		expect(mergeNote(local, off, ctx()).note.forClaude).toBe(false);
+		// an older client's note, without the field, reads as false
+		expect(mergeNote(null, old(), ctx()).note.forClaude).toBe(false);
+		const { note: m } = mergeNote(note(), old(), ctx());
+		expect(m.forClaude).toBe(false);
+		expect(sameSynced(m, old())).toBe(true);
 	});
 });
