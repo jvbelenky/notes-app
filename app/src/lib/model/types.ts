@@ -77,6 +77,18 @@ export interface ClaudeSync {
 	applied: Record<string, number>;
 	/** Per marked note, the editedAt Claude's last reply here gave it: that edit is not Vivian's. */
 	edited: Record<string, number>;
+	/** Per note unmarked on this device, when: Claude's items for it land for 7 days after. */
+	unmarked: Record<string, number>;
+}
+
+/** Sent first at the next Connect with the same passphrase. */
+export interface ClaudeLeft {
+	/** SHA-256 (hex) of the token it is for; the token itself is not kept. */
+	tokenHash: string;
+	/** Copies still to take down. */
+	ids: string[];
+	/** Claude is still to be signed out. */
+	signOut: boolean;
 }
 
 export interface SyncMeta {
@@ -87,6 +99,8 @@ export interface SyncMeta {
 	/** editedAts pushed per note whose answer has not come back: the server may hold them. */
 	sent: Record<string, number[]>;
 	claude: ClaudeSync;
+	/** Copies left on a server that did not answer when sync was turned off; see ClaudeLeft. */
+	claudeLeft: ClaudeLeft | null;
 	token: string | null;
 	key: CryptoKey | null;
 	state: 'off' | 'on' | 'refused';

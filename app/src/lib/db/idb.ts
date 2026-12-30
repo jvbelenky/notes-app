@@ -87,7 +87,8 @@ export const defaultSync = (): SyncMeta => ({
 	revs: {},
 	agreed: {},
 	sent: {},
-	claude: { sent: {}, device: null, applied: {}, edited: {} },
+	claude: { sent: {}, device: null, applied: {}, edited: {}, unmarked: {} },
+	claudeLeft: null,
 	token: null,
 	key: null,
 	state: 'off'
@@ -114,8 +115,10 @@ export const copySync = (m: SyncMeta): SyncMeta => ({
 		sent: { ...m.claude?.sent },
 		device: m.claude?.device ?? null,
 		applied: { ...m.claude?.applied },
-		edited: { ...m.claude?.edited }
-	}
+		edited: { ...m.claude?.edited },
+		unmarked: { ...m.claude?.unmarked }
+	},
+	claudeLeft: m.claudeLeft ? { ...m.claudeLeft, ids: [...m.claudeLeft.ids] } : null
 });
 
 /** Fills in what older data lacks: a conflict (from before sync), a pin (from before pins). */

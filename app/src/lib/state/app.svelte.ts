@@ -1,4 +1,5 @@
 import { applyItem, type InboxItem } from '../claude/apply';
+import { UNMARKED_FOR } from '../claude/unmarked';
 import { normNote, type Repo } from '../db/idb';
 import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
@@ -465,13 +466,18 @@ export class AppState {
 	/**
 	 * Applies what Claude did, as edits made here: a reply as a content edit (the text from before
 	 * kept in History), a finish or snooze as organising, in one step of history. Each item is
-	 * judged against its note as it was before the batch; `claudeEditedAt` holds, per note, the
-	 * editedAt Claude's last reply gave it. Returns that for each note replied to now.
+	 * judged against its note as it was before the batch. An item lands only on a note marked
+	 * For Claude, or unmarked here less than 7 days ago (`unmarked`: when, per note); a create
+	 * always does. `edited` holds, per note, the editedAt Claude's last reply gave it. Returns
+	 * that for each note replied to now, and the ids of items that failed (left out; the rest
+	 * still land).
 	 */
 	applyClaude(
 		items: InboxItem[],
-		claudeEditedAt: Record<string, number> = {}
-	): Record<string, number> {
+		opts: { edited?: Record<string, number>; unmarked?: Record<string, number> } = {}
+	): { edited: Record<string, number>; failed: string[] } {
+		const { edited: claudeEditedAt = {}, unmarked = {} } = opts;
+		const failed: string[] = [];
 		// what an open board has not written yet is in the note first
 		getEditor()?.flush?.();
 		const now = this.now();
@@ -481,49 +487,67 @@ export class AppState {
 			if (n) before.set(n.id, n);
 		}
 		type Op =
-			| { create: { title: string; content: string } }
+			| { id: string; create: { title: string; content: string } }
 			| { id: string; item: InboxItem; reply: boolean; meta: Partial<Note> };
 		const ops: Op[] = [];
+		const allowed = (id: string) => {
+			const at = unmarked[id];
+			return !!before.get(id)?.forClaude || (at !== undefined && now - at <= UNMARKED_FOR);
+		};
 		for (const item of items) {
 			const id = item.noteId;
-			const a = applyItem(
-				id === null ? undefined : before.get(id),
-				item,
-				now,
-				id === null ? undefined : claudeEditedAt[id]
-			);
-			if (a?.create) ops.push({ create: a.create });
-			else if (a?.patch && id !== null) {
-				const { content, editedAt: _at, ...meta } = a.patch;
-				ops.push({ id, item, reply: content !== undefined, meta });
+			try {
+				if (item.kind !== 'create' && (id === null || !allowed(id))) continue;
+				const a = applyItem(
+					id === null ? undefined : before.get(id),
+					item,
+					now,
+					id === null ? undefined : claudeEditedAt[id]
+				);
+				if (a?.create) ops.push({ id: item.id, create: a.create });
+				else if (a?.patch && id !== null) {
+					const { content, editedAt: _at, ...meta } = a.patch;
+					ops.push({ id, item, reply: content !== undefined, meta });
+				}
+			} catch (e) {
+				console.warn("a change from Claude that can't be applied", e);
+				failed.push(item.id);
 			}
 		}
 		const edited: Record<string, number> = {};
+		const one = (op: Op) => {
+			if ('create' in op) {
+				this.notes.push({ ...newNote(crypto.randomUUID(), now), ...op.create });
+				this.saveContent(this.notes[this.notes.length - 1]);
+				return;
+			}
+			const n = this.note(op.id);
+			if (!n) return;
+			if (op.reply) {
+				// added to the note as it is now, so an earlier reply in the batch stays
+				const r = applyItem($state.snapshot(n), { ...op.item, kind: 'reply' }, now);
+				if (r?.patch?.content !== undefined) {
+					this.keepVersion(n);
+					this.editContent(op.id, { content: r.patch.content });
+					edited[op.id] = n.editedAt;
+				}
+			}
+			if (Object.keys(op.meta).length > 0) this.patch(op.id, op.meta);
+		};
 		const run = () => {
 			for (const op of ops) {
-				if ('create' in op) {
-					this.notes.push({ ...newNote(crypto.randomUUID(), now), ...op.create });
-					this.saveContent(this.notes[this.notes.length - 1]);
-					continue;
+				try {
+					one(op);
+				} catch (e) {
+					console.warn("a change from Claude that can't be applied", e);
+					failed.push('create' in op ? op.id : op.item.id);
 				}
-				const n = this.note(op.id);
-				if (!n) continue;
-				if (op.reply) {
-					// added to the note as it is now, so an earlier reply in the batch stays
-					const r = applyItem($state.snapshot(n), { ...op.item, kind: 'reply' }, now);
-					if (r?.patch?.content !== undefined) {
-						this.keepVersion(n);
-						this.editContent(op.id, { content: r.patch.content });
-						edited[op.id] = n.editedAt;
-					}
-				}
-				if (Object.keys(op.meta).length > 0) this.patch(op.id, op.meta);
 			}
 		};
 		const organising = ops.some((o) => 'meta' in o && Object.keys(o.meta).length > 0);
 		if (organising) this.organise(null, run);
 		else run();
-		return edited;
+		return { edited, failed };
 	}
 
 	reorder(id: string, above: string | null, below: string | null): void {

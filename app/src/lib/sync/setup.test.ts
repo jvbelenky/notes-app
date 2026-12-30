@@ -416,3 +416,57 @@ describe('claude', () => {
 		a.sync.close();
 	});
 });
+
+describe('turning sync off', () => {
+	it('turning sync off deletes copies and disconnects Claude', async () => {
+		const a = await tab();
+		expect(await a.sync.connect(PASS)).toBe('on');
+		const m = await a.repo.getSync();
+		server.connect(m.token!).putClaudeNote('n1', {
+			kind: 'plain',
+			title: '',
+			body: 'b',
+			tags: [],
+			images: []
+		});
+		await a.repo.putSync({ ...m, claude: { ...m.claude, sent: { n1: 'k' } } });
+		await a.sync.disconnect();
+		expect(server.claudeNotes.size).toBe(0);
+		expect(server.claude.disconnects).toBe(1);
+		expect(await a.repo.getSync()).toEqual(defaultSync());
+		a.sync.close();
+	});
+
+	it('what an unreachable server missed is sent at the next Connect with the passphrase', async () => {
+		let down = false;
+		const a = await tab({
+			transport: (t) => {
+				const inner = server.connect(t);
+				return {
+					...inner,
+					deleteClaudeNote: (id) =>
+						down ? Promise.reject(new Offline()) : inner.deleteClaudeNote(id),
+					disconnectClaude: () => (down ? Promise.reject(new Offline()) : inner.disconnectClaude())
+				};
+			}
+		});
+		expect(await a.sync.connect(PASS)).toBe('on');
+		const m = await a.repo.getSync();
+		const copy = { kind: 'plain' as const, title: '', body: 'b', tags: [], images: [] };
+		await server.connect(m.token!).putClaudeNote('n1', copy);
+		await a.repo.putSync({ ...m, claude: { ...m.claude, sent: { n1: 'k' } } });
+		down = true;
+		await a.sync.disconnect();
+		const off = await a.repo.getSync();
+		expect(off).toMatchObject({ state: 'off', token: null, key: null });
+		expect(off.claudeLeft).toMatchObject({ ids: ['n1'], signOut: true });
+		expect(JSON.stringify(off.claudeLeft)).not.toContain(m.token!);
+		expect(server.claudeNotes.has('n1')).toBe(true);
+		down = false;
+		expect(await a.sync.connect(PASS)).toBe('on');
+		expect(server.claudeNotes.has('n1')).toBe(false);
+		expect(server.claude.disconnects).toBe(1);
+		expect((await a.repo.getSync()).claudeLeft).toBeNull();
+		a.sync.close();
+	});
+});

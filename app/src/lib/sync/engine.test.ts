@@ -8,6 +8,7 @@ import { createEngine, type Engine, type EngineDeps } from './engine';
 import { fakeServer, type FakeServer } from './fakeServer';
 import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
 import { setEditor, type EditorHandle } from '../ui/editorHandle';
+import { DAY } from '../model/lifecycle';
 
 const TOKEN = 'token';
 let key: CryptoKey;
@@ -1355,6 +1356,97 @@ describe('claude', () => {
 		// finished: unmarked, so its copy goes
 		await sync(a);
 		expect(server.claudeNotes.has(id)).toBe(false);
+	});
+
+	it('a copy uploaded but not recorded is still deleted on unmark', async () => {
+		const inner = server.connect(TOKEN);
+		let lose = true;
+		const transport: Transport = {
+			...inner,
+			// lands, but the answer is lost
+			putClaudeNote: async (id, c) => {
+				await inner.putClaudeNote(id, c);
+				if (lose) throw new Offline();
+			}
+		};
+		const a = await claudeDevice(transport);
+		const id = marked(a);
+		await sync(a);
+		expect(server.claudeNotes.has(id)).toBe(true);
+		lose = false;
+		a.app.answer(id, 'trash');
+		await sync(a);
+		expect(server.claudeNotes.has(id)).toBe(false);
+	});
+
+	it('items for never-marked notes are dropped', async () => {
+		const a = await claudeDevice();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'private' });
+		await sync(a);
+		server.enqueue({ kind: 'reply', noteId: n.id, payload: { text: 'hi' } });
+		server.enqueue({ kind: 'create', noteId: null, payload: { title: 'new', body: 'b' } });
+		await sync(a);
+		expect(noteOf(a, n.id)?.content).toBe('private');
+		expect(a.app.notes.some((x) => x.title === 'new')).toBe(true);
+		expect(server.inbox).toEqual([]);
+	});
+
+	it('a recently unmarked note still gets its reply', async () => {
+		const a = await claudeDevice();
+		const id = marked(a);
+		await sync(a);
+		// queued while marked, claimed after Vivian unmarked it
+		server.enqueue({ kind: 'reply', noteId: id, payload: { text: 'late' } });
+		a.app.setForClaude(id, false);
+		await sync(a);
+		expect(server.claudeNotes.has(id)).toBe(false);
+		expect(noteOf(a, id)?.content).toBe('hello\n\nClaude: late');
+		// a week later, no longer
+		t += 8 * DAY;
+		server.enqueue({ kind: 'reply', noteId: id, payload: { text: 'too late' } });
+		await sync(a);
+		expect(noteOf(a, id)?.content).toBe('hello\n\nClaude: late');
+	});
+
+	it('a crash after applying does not apply twice', async () => {
+		const inner = server.connect(TOKEN);
+		const transport: Transport = {
+			...inner,
+			ackInbox: () => Promise.reject(new Offline())
+		};
+		const a = await claudeDevice(transport);
+		const id = marked(a);
+		await sync(a);
+		server.enqueue({ kind: 'reply', noteId: id, payload: { text: 'once' } });
+		await sync(a);
+		expect(noteOf(a, id)?.content).toBe('hello\n\nClaude: once');
+		// the page reloads before the ack: a new engine, a new app, the same storage
+		const app = new AppState();
+		await app.init(a.repo, clock);
+		const engine = createEngine({
+			repo: a.repo,
+			transport: inner,
+			key,
+			token: TOKEN,
+			app,
+			now: clock,
+			imageIO
+		});
+		await engine.run();
+		expect(app.notes.find((n) => n.id === id)?.content).toBe('hello\n\nClaude: once');
+		expect(server.inbox).toEqual([]);
+	});
+
+	it('one bad item does not block the rest', async () => {
+		const a = await claudeDevice();
+		const id = marked(a);
+		await sync(a);
+		server.enqueue({ kind: 'reply', noteId: id, payload: null as unknown as { text: string } });
+		server.enqueue({ kind: 'reply', noteId: id, payload: { text: 'fine' } });
+		await sync(a);
+		expect(noteOf(a, id)?.content).toBe('hello\n\nClaude: fine');
+		expect(server.inbox).toEqual([]);
 	});
 
 	it('one device applies an item; another gets none of it', async () => {

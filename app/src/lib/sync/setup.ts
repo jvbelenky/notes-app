@@ -1,7 +1,7 @@
 import { defaultSync, type Repo } from '../db/idb';
-import type { Version } from '../model/types';
+import type { ClaudeLeft, Version } from '../model/types';
 import type { AppState, SyncStatus, VersionServer } from '../state/app.svelte';
-import { httpTransport, Offline, Refused, type Transport } from './client';
+import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
 import { deriveKeys } from './crypto';
 import { imageArrived } from '../images/store';
 import { createEngine, type Engine } from './engine';
@@ -9,6 +9,32 @@ import { syncLeader } from './tabs';
 import { fetchVersions } from './versions';
 
 export type ConnectResult = 'on' | 'refused' | 'offline';
+
+const hashToken = async (token: string) =>
+	[...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))]
+		.map((b) => b.toString(16).padStart(2, '0'))
+		.join('');
+
+/** Takes down the copies and signs Claude out; what is still to do, or null when all is done. */
+async function claudeCleanup(t: Transport, left: ClaudeLeft): Promise<ClaudeLeft | null> {
+	const ids: string[] = [];
+	for (const id of left.ids) {
+		try {
+			await t.deleteClaudeNote(id);
+		} catch (e) {
+			if (!(e instanceof Rejected)) ids.push(id);
+		}
+	}
+	let signOut = false;
+	if (left.signOut) {
+		try {
+			await t.disconnectClaude();
+		} catch (e) {
+			signOut = !(e instanceof Rejected);
+		}
+	}
+	return ids.length || signOut ? { ...left, ids, signOut } : null;
+}
 
 /** Asked of the server while sync is off: there is no server to ask. */
 export class SyncOff extends Error {
@@ -193,7 +219,11 @@ export function startSync(
 		const old = await repo.getSync();
 		// a new server (or none before): what was learned from the old one means nothing here
 		const base = old.token === token ? old : defaultSync();
-		await repo.putSync({ ...base, token, key, state: 'on' });
+		// what turning sync off could not take down from this server goes first
+		let left = old.claudeLeft;
+		if (left && left.tokenHash === (await hashToken(token)))
+			left = await claudeCleanup(transport(token), left);
+		await repo.putSync({ ...base, claudeLeft: left, token, key, state: 'on' });
 		for (const n of app.notes) {
 			// deleted before any sync: there is nothing on the server to delete
 			if (n.deleted && base.revs[`note:${n.id}`] === undefined) continue;
@@ -208,7 +238,21 @@ export function startSync(
 
 	async function disconnect(): Promise<void> {
 		if (leader) stopEngine();
-		await repo.putSync(defaultSync());
+		const old = await repo.getSync();
+		let left = old.claudeLeft;
+		// Claude's copies and sign-in go with sync; what the server does not take now is kept
+		// (without the token) for the next Connect with this passphrase
+		if (old.token) {
+			const mine = {
+				tokenHash: await hashToken(old.token),
+				ids: Object.keys(old.claude.sent),
+				signOut: true
+			};
+			const rest = await claudeCleanup(transport(old.token), mine);
+			if (rest) left = rest;
+			else if (left?.tokenHash === mine.tokenHash) left = null;
+		}
+		await repo.putSync({ ...defaultSync(), claudeLeft: left });
 		app.sync.status = 'off';
 		if (leader) await refresh(true);
 		else post({ sync: 'changed' });

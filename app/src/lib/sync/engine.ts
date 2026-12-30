@@ -3,6 +3,7 @@ import type { Note, Tag, Version } from '../model/types';
 import { DAY, isBlank, placeOf } from '../model/lifecycle';
 import { claudeCopy, copyKey, type ClaudeCopy } from '../claude/copy';
 import { claudeImage } from '../claude/images';
+import { UNMARKED_FOR } from '../claude/unmarked';
 import type { ImageIO } from '../images/prepare';
 import type { AppState, RemovedTag } from '../state/app.svelte';
 import { Offline, Refused, Rejected, type PushItem, type Row, type Transport } from './client';
@@ -138,6 +139,8 @@ export function createEngine({
 	 * failed (the notes it pulled are not pulled again).
 	 */
 	let scanImages = true;
+	/** The notes marked For Claude at the last run: one unmarked since is noted as such. */
+	let markedBefore = new Set<string>();
 	/** Each note's images, as of its editedAt: a scan reads a doc only when it changed. */
 	const imagesSeen = new Map<string, { at: number; ids: string[] }>();
 	/** Wanted images the server did not have: when each is asked for again, and the wait after. */
@@ -515,6 +518,15 @@ export function createEngine({
 		const marked = new Map<string, Note>();
 		for (const n of app.notes)
 			if (n.forClaude && placeOf(n) === 'live') marked.set(n.id, app.noteSnapshot(n.id)!);
+		// unmarked here since the last run: what Claude queued for it before still lands
+		let changed = false;
+		for (const id of [...markedBefore, ...Object.keys(sent)])
+			if (!marked.has(id) && m.claude.unmarked[id] === undefined) {
+				m.claude.unmarked[id] = now();
+				changed = true;
+			}
+		markedBefore = new Set(marked.keys());
+		if (changed) await save(m);
 		for (const id of Object.keys(sent)) {
 			if (marked.has(id) || halted) continue;
 			try {
@@ -539,6 +551,12 @@ export function createEngine({
 			}
 			const key = copyKey(copy);
 			if (sent[id] === key) continue;
+			// recorded before anything goes up, so a copy left half sent is still taken down
+			if (sent[id] === undefined) {
+				sent[id] = '';
+				await save(m);
+			}
+			delete m.claude.unmarked[id];
 			try {
 				const { names, short } = await claudeImages(n, copy);
 				const { kind, title, body, tags } = copy;
@@ -582,24 +600,35 @@ export function createEngine({
 				delete c.applied[id];
 				changed = true;
 			}
+		for (const [id, when] of Object.entries(c.unmarked))
+			if (at - when > UNMARKED_FOR) {
+				delete c.unmarked[id];
+				changed = true;
+			}
 		const fresh = items.filter((i) => c.applied[i.id] === undefined);
 		if (fresh.length > 0) {
-			try {
-				Object.assign(c.edited, app.applyClaude(fresh, c.edited));
-			} catch (e) {
-				// left unacknowledged: claimed and tried again once its lease runs out
-				console.error('sync: what Claude did could not be applied', e);
-				return;
-			}
-			// stored before it is acknowledged, so nothing is lost if the page goes now
-			await app.flush();
+			if (halted) return;
+			// recorded as applied before it is: if the page goes mid-way, an item is lost, never
+			// applied twice
 			for (const i of fresh) c.applied[i.id] = at;
-			changed = true;
+			await save(m);
+			try {
+				const { edited, failed } = app.applyClaude(fresh, {
+					edited: c.edited,
+					unmarked: c.unmarked
+				});
+				Object.assign(c.edited, edited);
+				if (failed.length) console.warn(`sync: ${failed.length} of Claude's changes did not apply`);
+			} catch (e) {
+				console.error('sync: what Claude did could not be applied', e);
+			}
+			await app.flush();
 		}
 		for (const id of Object.keys(c.edited)) {
 			const n = app.noteSnapshot(id);
 			if (!n?.forClaude || placeOf(n) !== 'live') {
 				delete c.edited[id];
+				c.unmarked[id] ??= at;
 				changed = true;
 			}
 		}

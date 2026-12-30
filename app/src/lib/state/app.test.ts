@@ -9,6 +9,7 @@ import { presetAt } from '../ui/noteActions';
 import { setEditor, type EditorHandle } from '../ui/editorHandle';
 import { mergeNote } from '../sync/merge';
 import type { Note } from '../model/types';
+import type { InboxItem } from '../claude/apply';
 
 let dbCount = 0;
 const plainCopy = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -1149,7 +1150,7 @@ describe('Claude', () => {
 		t += 10;
 		const createdAt = t;
 		t += 10;
-		const edited = app.applyClaude([
+		const { edited } = app.applyClaude([
 			{ id: 'i1', kind: 'finish', noteId: n.id, payload: { text: 'done' }, createdAt }
 		]);
 		const note = () => app.notes.find((x) => x.id === n.id)!;
@@ -1195,13 +1196,13 @@ describe('Claude', () => {
 		t += 10;
 		const at = t;
 		t += 10;
-		const edited = app.applyClaude([
+		const { edited } = app.applyClaude([
 			{ id: 'i1', kind: 'reply', noteId: n.id, payload: { text: 'one' }, createdAt: at }
 		]);
 		t += 10;
 		app.applyClaude(
 			[{ id: 'i2', kind: 'snooze', noteId: n.id, payload: { until: '2030-01-02' }, createdAt: at }],
-			edited
+			{ edited }
 		);
 		const note = () => app.notes.find((x) => x.id === n.id)!;
 		expect(note().triage).toBe('on');
@@ -1210,11 +1211,45 @@ describe('Claude', () => {
 		t += 10;
 		app.editContent(n.id, { content: 'mine' });
 		t += 10;
-		app.applyClaude(
-			[{ id: 'i3', kind: 'finish', noteId: n.id, payload: {}, createdAt: at + 1 }],
+		app.applyClaude([{ id: 'i3', kind: 'finish', noteId: n.id, payload: {}, createdAt: at + 1 }], {
 			edited
-		);
+		});
 		expect(note().archived).toBe(false);
+	});
+
+	it('applyClaude lands only on marked notes, or ones unmarked here within 7 days', async () => {
+		const app = await setup();
+		const ids = ['never', 'recent', 'long ago'].map((text) => {
+			const n = app.createNote();
+			app.editContent(n.id, { content: text });
+			return n.id;
+		});
+		t += 10;
+		const reply = (noteId: string) => ({
+			id: `r-${noteId}`,
+			kind: 'reply' as const,
+			noteId,
+			payload: { text: 'hi' },
+			createdAt: t
+		});
+		t += 8 * DAY;
+		const unmarked = { [ids[1]]: t - 6 * DAY, [ids[2]]: t - 8 * DAY };
+		app.applyClaude(ids.map(reply), { unmarked });
+		expect(app.notes.map((n) => n.content)).toEqual(['never', 'recent\n\nClaude: hi', 'long ago']);
+	});
+
+	it('applyClaude: one bad item does not stop the rest', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'x' });
+		app.setForClaude(n.id, true);
+		const bad = { id: 'bad', kind: 'reply', noteId: n.id, payload: null, createdAt: t };
+		const { failed } = app.applyClaude([
+			bad as unknown as InboxItem,
+			{ id: 'ok', kind: 'reply', noteId: n.id, payload: { text: 'fine' }, createdAt: t }
+		]);
+		expect(failed).toEqual(['bad']);
+		expect(app.notes[0].content).toBe('x\n\nClaude: fine');
 	});
 
 	it('applyClaude makes a note Claude creates, without opening it', async () => {
