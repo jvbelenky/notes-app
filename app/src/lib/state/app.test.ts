@@ -1287,6 +1287,21 @@ describe('Claude', () => {
 		expect(app.notes[0].content).toBe('x\n\nClaude: early');
 	});
 
+	it('a never-marked, recently archived note refuses inbox items', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'x' });
+		t += 10;
+		const queued = t;
+		t += 10;
+		app.answer(n.id, 'letGo');
+		t += 60_000;
+		app.applyClaude([
+			{ id: 'r', kind: 'reply', noteId: n.id, payload: { text: 'no' }, createdAt: queued }
+		]);
+		expect(app.notes[0].content).toBe('x');
+	});
+
 	it('applyClaude: one bad item does not stop the rest', async () => {
 		const app = await setup();
 		const n = app.createNote();

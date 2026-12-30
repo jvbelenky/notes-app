@@ -193,16 +193,20 @@ async function deletePrefix(images: R2Bucket, prefix: string) {
 }
 
 /**
- * Everything Claude could read or had queued: every copy, its images, the inbox and a pending
- * pairing code. Sync being turned off; the caller revokes Claude's grants too. Idempotent.
+ * Everything Claude could read or had queued: every copy, its images and the inbox. Sync being
+ * turned off; the caller drops the pairing code and revokes Claude's grants first. Idempotent.
  */
 export async function wipe(db: D1Database, images: R2Bucket): Promise<void> {
   await db.batch([
     db.prepare('DELETE FROM claude_notes'),
-    db.prepare('DELETE FROM claude_inbox'),
-    db.prepare("DELETE FROM meta WHERE key = 'claude_pair'")
+    db.prepare('DELETE FROM claude_inbox')
   ]);
   await deletePrefix(images, 'claude/');
+}
+
+/** Ends pairing: the pending code goes, so no new sign-in can start. */
+export async function dropPairCode(db: D1Database): Promise<void> {
+  await db.prepare("DELETE FROM meta WHERE key = 'claude_pair'").run();
 }
 
 /** A pairing code: stored hashed with its expiry; a new one replaces the old. */

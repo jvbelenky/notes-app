@@ -14,13 +14,16 @@ export type ConnectResult = 'on' | 'refused' | 'offline';
 /** How long turning sync off waits for a run in flight (in this tab or the leader) to end. */
 export const STOP_WAIT = 10_000;
 
-/** `p`, or nothing after `ms`: whichever comes first. */
+/** How long a leader that stopped for a follower's sync-off starts no engine, at most. */
+export const HOLD_WAIT = 15_000;
+
+/** Whether `p` settled within `ms` (true) or the time ran out first (false). */
 const bounded = (p: Promise<unknown>, ms: number) =>
-	new Promise<void>((resolve) => {
-		const timer = setTimeout(resolve, ms);
+	new Promise<boolean>((resolve) => {
+		const timer = setTimeout(() => resolve(false), ms);
 		void p.finally(() => {
 			clearTimeout(timer);
-			resolve();
+			resolve(true);
 		});
 	});
 
@@ -61,7 +64,9 @@ export interface SetupDeps {
  * Messages on `BroadcastChannel('notes')`, beside the tabs' `{ key }`:
  * `{ poke: true }` a follower was focused or wrote; `{ sync: 'changed' }` SyncMeta changed;
  * `{ status }` the leader's status; `{ ask: true }` a tab wants it; `{ run, ran }` syncNow;
- * `{ image }` the leader stored an image fetched from the server.
+ * `{ image }` the leader stored an image fetched from the server;
+ * `{ hold }` a follower is turning sync off, `{ held }` the leader stopped for it, `{ unhold }`
+ * that follower is done.
  */
 type Message = {
 	poke?: unknown;
@@ -73,6 +78,7 @@ type Message = {
 	image?: unknown;
 	hold?: unknown;
 	held?: unknown;
+	unhold?: unknown;
 };
 
 const STATUSES: SyncStatus[] = ['off', 'idle', 'syncing', 'offline', 'refused'];
@@ -94,6 +100,19 @@ export function startSync(
 	let engine: Engine | null = null;
 	let offWrites: (() => void) | null = null;
 	const waiting = new Map<string, () => void>();
+	// in memory only, never stored: sync is being turned off here (`turningOff`) or in a follower
+	// this leader stopped for (`holds`, each until it is done or HOLD_WAIT passes); no engine
+	// starts meanwhile, so nothing goes up after the wipe
+	let turningOff = false;
+	const holds = new Map<string, ReturnType<typeof setTimeout>>();
+	const blocked = () => turningOff || holds.size > 0;
+	function unhold(id: string) {
+		const timer = holds.get(id);
+		if (timer === undefined) return;
+		clearTimeout(timer);
+		holds.delete(id);
+		void refresh(true);
+	}
 
 	function setStatus(status: SyncStatus) {
 		app.sync.status = status;
@@ -104,9 +123,10 @@ export function startSync(
 	let refreshing = Promise.resolve();
 	function refresh(restart = false): Promise<void> {
 		refreshing = refreshing.then(async () => {
-			if (!leader || closed) return;
+			if (!leader || closed || blocked()) return;
 			if (restart) void stopEngine();
 			const m = await repo.getSync();
+			if (blocked()) return;
 			const on = m.state === 'on' && !!m.token && !!m.key;
 			if (engine && !on) void stopEngine();
 			if (on && !engine) {
@@ -163,6 +183,7 @@ export function startSync(
 			const m = e.data as Message | null;
 			if (!m || typeof m !== 'object') return;
 			if (leader) {
+				if (typeof m.unhold === 'string') unhold(m.unhold);
 				if (m.poke === true) engine?.poke();
 				if (m.sync === 'changed') void refresh(true);
 				if (m.ask === true) post({ status: engine ? app.sync.status : 'off' });
@@ -173,6 +194,8 @@ export function startSync(
 				// a follower is turning sync off: nothing more goes up from here
 				if (typeof m.hold === 'string') {
 					const id = m.hold;
+					const timer = holds.get(id) ?? setTimeout(() => unhold(id), HOLD_WAIT);
+					holds.set(id, timer);
 					void stopEngine().then(() => post({ held: id }));
 				}
 			} else {
@@ -250,9 +273,8 @@ export function startSync(
 	}
 
 	/** A follower asks the leader to stop its engine; resolves once its run has ended. */
-	function holdLeader(): Promise<void> {
+	function holdLeader(id: string): Promise<void> {
 		if (!channel) return Promise.resolve();
-		const id = crypto.randomUUID();
 		return new Promise<void>((resolve) => {
 			waiting.set(id, resolve);
 			post({ hold: id });
@@ -260,22 +282,33 @@ export function startSync(
 	}
 
 	async function disconnect(): Promise<void> {
-		// a run in flight (here or in the leader) ends first, so nothing it sends lands after
-		// the wipe; a run that hangs is not waited for past the bound
-		await bounded(leader ? stopEngine() : holdLeader(), STOP_WAIT);
-		const old = await repo.getSync();
-		// Claude's side goes with sync: every copy, image, queued item and sign-in. A server that
-		// does not answer is wiped at the next Connect to it (by the token's hash, not the token)
-		let claudeWipes = old.claudeWipes;
-		if (old.token) {
-			try {
-				await transport(old.token).wipeClaude();
-			} catch (e) {
-				if (e instanceof Offline && !(e instanceof Rejected))
-					claudeWipes = addWipe(claudeWipes, await hashToken(old.token));
+		turningOff = true;
+		const hold = crypto.randomUUID();
+		try {
+			// a run in flight (here or in the leader) ends first, so nothing it sends lands after
+			// the wipe; a run that hangs is not waited for past the bound
+			const stopped = await bounded(leader ? stopEngine() : holdLeader(hold), STOP_WAIT);
+			const old = await repo.getSync();
+			// Claude's side goes with sync: every copy, image, queued item and sign-in. A server that
+			// does not answer is wiped at the next Connect to it (by the token's hash, not the token),
+			// and so is one whose run did not stop in time: what it still sends may land after this
+			let claudeWipes = old.claudeWipes;
+			if (old.token) {
+				const hash = await hashToken(old.token);
+				try {
+					await transport(old.token).wipeClaude();
+					if (!stopped) claudeWipes = addWipe(claudeWipes, hash);
+				} catch (e) {
+					if (e instanceof Offline && !(e instanceof Rejected))
+						claudeWipes = addWipe(claudeWipes, hash);
+				}
 			}
+			await repo.putSync({ ...defaultSync(), claudeWipes });
+		} finally {
+			turningOff = false;
+			// to whichever tab stopped for it (an id no one holds is ignored)
+			post({ unhold: hold });
 		}
-		await repo.putSync({ ...defaultSync(), claudeWipes });
 		app.sync.status = 'off';
 		if (leader) await refresh(true);
 		else post({ sync: 'changed' });
@@ -313,6 +346,8 @@ export function startSync(
 
 	function close() {
 		closed = true;
+		for (const timer of holds.values()) clearTimeout(timer);
+		holds.clear();
 		stopEngine();
 		offFollowerWrites();
 		channel?.close();

@@ -495,8 +495,10 @@ export class AppState {
 			const n = before.get(id);
 			if (!n) return false;
 			if (n.forClaude && life.placeOf(n) === 'live') return true;
-			// taken back (unmarked, archived, trashed): when, as this device saw it or as the note says
-			const at = unmarked[id] ?? unmarkedAt(n);
+			// taken back (unmarked, archived, trashed): when, as this device saw it or as the note
+			// says; a note never marked was never Claude's to answer
+			const marked = n.forClaude || n.fieldTimes.forClaude !== undefined;
+			const at = unmarked[id] ?? (marked ? unmarkedAt(n) : null);
 			return at !== null && now - at <= UNMARKED_FOR && createdAt <= at + UNMARK_SKEW;
 		};
 		for (const item of items) {

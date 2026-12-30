@@ -3,7 +3,8 @@ import { AppState } from '../state/app.svelte';
 import { memoryRepo } from '../db/memory';
 import { newNote } from '../model/edits';
 import { defaultSync, type Repo } from '../db/idb';
-import { Offline, type Transport } from './client';
+import { httpTransport, Offline, type Transport } from './client';
+import { hashToken } from '../claude/cleanup';
 import { fakeServer, type FakeServer } from './fakeServer';
 import { startSync, STOP_WAIT, SyncOff, type SyncSetup } from './setup';
 import { onImageArrived } from '../images/store';
@@ -498,12 +499,14 @@ describe('turning sync off', () => {
 	/** A tab whose Claude uploads are let through by `gate` (never, if it never resolves). */
 	async function uploading(gate: Promise<void>, repo = memoryRepo()) {
 		let puts = 0;
+		const counts = { pulls: 0 };
 		const a = await tab({
 			repo,
 			transport: (t) => {
 				const inner = server.connect(t);
 				return {
 					...inner,
+					pull: (since) => (counts.pulls++, inner.pull(since)),
 					putClaudeNote: async (id, c) => {
 						puts++;
 						await gate;
@@ -519,7 +522,7 @@ describe('turning sync off', () => {
 		a.app.setForClaude(n.id, true);
 		const run = a.sync.syncNow();
 		await vi.waitFor(() => expect(puts).toBe(1));
-		return { a, run };
+		return { a, run, counts };
 	}
 
 	it('sync-off waits for a running upload before wiping', async () => {
@@ -568,5 +571,87 @@ describe('turning sync off', () => {
 		expect((await repo.getSync()).state).toBe('off');
 		leader.sync.close();
 		follower.sync.close();
+	});
+	it('a stop that times out leaves a pending wipe even after a successful wipe', async () => {
+		const { a } = await uploading(new Promise<void>(() => {}));
+		const token = (await a.repo.getSync()).token!;
+		vi.useFakeTimers();
+		const off = a.sync.disconnect();
+		await vi.advanceTimersByTimeAsync(STOP_WAIT + 100);
+		vi.useRealTimers();
+		await off;
+		expect(server.claude.wipes).toBe(1);
+		expect((await a.repo.getSync()).claudeWipes).toEqual([{ tokenHash: await hashToken(token) }]);
+		expect(await a.sync.connect(PASS)).toBe('on');
+		expect(server.claude.wipes).toBe(2);
+		expect((await a.repo.getSync()).claudeWipes).toEqual([]);
+		a.sync.close();
+	});
+
+	it("a server without the wipe route doesn't block Connect", async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(null, { status: 404 }))
+		);
+		const a = await tab({
+			transport: (t) => ({
+				...server.connect(t),
+				wipeClaude: () => httpTransport('http://sync.test', t).wipeClaude()
+			})
+		});
+		expect(await a.sync.connect(PASS)).toBe('on');
+		const token = (await a.repo.getSync()).token!;
+		await a.sync.disconnect();
+		expect((await a.repo.getSync()).claudeWipes).toEqual([]);
+		// a pending wipe left for it (a sync-off that timed out): Connect goes through
+		await a.repo.putSync({
+			...defaultSync(),
+			claudeWipes: [{ tokenHash: await hashToken(token) }]
+		});
+		expect(await a.sync.connect(PASS)).toBe('on');
+		expect((await a.repo.getSync()).claudeWipes).toEqual([]);
+		a.sync.close();
+	});
+
+	it('no engine starts while sync is being turned off', async () => {
+		const other = new FakeChannel('notes');
+		// in the leader: a lead change and a SyncMeta change while it waits for its run
+		let release = () => {};
+		const { a, counts } = await uploading(new Promise<void>((r) => (release = r)));
+		const pulls = counts.pulls;
+		const off = a.sync.disconnect();
+		await settle();
+		other.postMessage({ sync: 'changed' });
+		a.lead();
+		await settle();
+		expect(counts.pulls).toBe(pulls);
+		release();
+		await off;
+		await settle();
+		expect(counts.pulls).toBe(pulls);
+		expect(server.claudeNotes.size).toBe(0);
+		a.sync.close();
+
+		// in a leader answering a follower's hold
+		server = fakeServer();
+		const repo = memoryRepo();
+		let release2 = () => {};
+		const leader = await uploading(new Promise<void>((r) => (release2 = r)), repo);
+		const follower = await tab({ repo, leader: false });
+		const before = leader.counts.pulls;
+		const off2 = follower.sync.disconnect();
+		await settle();
+		other.postMessage({ sync: 'changed' });
+		await settle();
+		expect(leader.counts.pulls).toBe(before);
+		release2();
+		await off2;
+		await settle();
+		expect(leader.counts.pulls).toBe(before);
+		expect(server.claudeNotes.size).toBe(0);
+		expect(leader.a.app.sync.status).toBe('off');
+		leader.a.sync.close();
+		follower.sync.close();
+		other.close();
 	});
 });

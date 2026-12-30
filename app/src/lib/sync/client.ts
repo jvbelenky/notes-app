@@ -108,7 +108,10 @@ export interface Transport {
 	pairClaude(): Promise<string>;
 	/** Signs Claude out everywhere. */
 	disconnectClaude(): Promise<void>;
-	/** Removes all Claude can read or has queued, and signs it out: sync is being turned off. */
+	/**
+	 * Removes all Claude can read or has queued, and signs it out: sync is being turned off.
+	 * A server without that route (404) has nothing to wipe: done.
+	 */
 	wipeClaude(): Promise<void>;
 }
 
@@ -216,7 +219,8 @@ export function httpTransport(baseUrl: string, token: string): Transport {
 			await call('POST', '/v1/claude/disconnect');
 		},
 		async wipeClaude() {
-			await call('POST', '/v1/claude/wipe');
+			// a 404: a server without Claude's side has nothing to wipe
+			await send('POST', '/v1/claude/wipe', null, undefined, true);
 		}
 	};
 }
