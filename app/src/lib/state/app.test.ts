@@ -1225,17 +1225,41 @@ describe('Claude', () => {
 			return n.id;
 		});
 		t += 10;
+		const queued = t;
 		const reply = (noteId: string) => ({
 			id: `r-${noteId}`,
 			kind: 'reply' as const,
 			noteId,
 			payload: { text: 'hi' },
-			createdAt: t
+			createdAt: queued
 		});
 		t += 8 * DAY;
 		const unmarked = { [ids[1]]: t - 6 * DAY, [ids[2]]: t - 8 * DAY };
 		app.applyClaude(ids.map(reply), { unmarked });
 		expect(app.notes.map((n) => n.content)).toEqual(['never', 'recent\n\nClaude: hi', 'long ago']);
+	});
+
+	it('a reply queued after the unmark is dropped; one queued before still lands', async () => {
+		const app = await setup();
+		const n = app.createNote();
+		app.editContent(n.id, { content: 'x' });
+		const unmarkedAt = t;
+		const item = (id: string, createdAt: number) => ({
+			id,
+			kind: 'reply' as const,
+			noteId: n.id,
+			payload: { text: id },
+			createdAt
+		});
+		t += 3 * 60_000;
+		const unmarked = { [n.id]: unmarkedAt };
+		app.applyClaude([item('after', unmarkedAt + 2 * 60_000)], { unmarked });
+		expect(app.notes[0].content).toBe('x');
+		// within the minute allowed for clocks that disagree
+		app.applyClaude([item('before', unmarkedAt - 1000), item('skew', unmarkedAt + 30_000)], {
+			unmarked
+		});
+		expect(app.notes[0].content).toBe('x\n\nClaude: before\n\nClaude: skew');
 	});
 
 	it('applyClaude: one bad item does not stop the rest', async () => {

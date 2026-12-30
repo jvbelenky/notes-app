@@ -1,7 +1,8 @@
 import { defaultSync, type Repo } from '../db/idb';
-import type { ClaudeLeft, Version } from '../model/types';
+import type { Version } from '../model/types';
+import { sendLeft } from '../claude/cleanup';
 import type { AppState, SyncStatus, VersionServer } from '../state/app.svelte';
-import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
+import { httpTransport, Offline, Refused, type Transport } from './client';
 import { deriveKeys } from './crypto';
 import { imageArrived } from '../images/store';
 import { createEngine, type Engine } from './engine';
@@ -10,31 +11,8 @@ import { fetchVersions } from './versions';
 
 export type ConnectResult = 'on' | 'refused' | 'offline';
 
-const hashToken = async (token: string) =>
-	[...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))]
-		.map((b) => b.toString(16).padStart(2, '0'))
-		.join('');
-
-/** Takes down the copies and signs Claude out; what is still to do, or null when all is done. */
-async function claudeCleanup(t: Transport, left: ClaudeLeft): Promise<ClaudeLeft | null> {
-	const ids: string[] = [];
-	for (const id of left.ids) {
-		try {
-			await t.deleteClaudeNote(id);
-		} catch (e) {
-			if (!(e instanceof Rejected)) ids.push(id);
-		}
-	}
-	let signOut = false;
-	if (left.signOut) {
-		try {
-			await t.disconnectClaude();
-		} catch (e) {
-			signOut = !(e instanceof Rejected);
-		}
-	}
-	return ids.length || signOut ? { ...left, ids, signOut } : null;
-}
+/** How long a follower turning sync off waits for the leader to stop its run. */
+const HOLD_WAIT = 10_000;
 
 /** Asked of the server while sync is off: there is no server to ask. */
 export class SyncOff extends Error {
@@ -83,6 +61,8 @@ type Message = {
 	run?: unknown;
 	ran?: unknown;
 	image?: unknown;
+	hold?: unknown;
+	held?: unknown;
 };
 
 const STATUSES: SyncStatus[] = ['off', 'idle', 'syncing', 'offline', 'refused'];
@@ -115,10 +95,10 @@ export function startSync(
 	function refresh(restart = false): Promise<void> {
 		refreshing = refreshing.then(async () => {
 			if (!leader || closed) return;
-			if (restart) stopEngine();
+			if (restart) void stopEngine();
 			const m = await repo.getSync();
 			const on = m.state === 'on' && !!m.token && !!m.key;
-			if (engine && !on) stopEngine();
+			if (engine && !on) void stopEngine();
 			if (on && !engine) {
 				const e = createEngine({
 					repo,
@@ -142,11 +122,13 @@ export function startSync(
 		return refreshing;
 	}
 
-	function stopEngine() {
-		engine?.stop();
+	/** Stops the engine; resolves once a run it had in flight has ended. */
+	function stopEngine(): Promise<void> {
+		const stopped = engine?.stop() ?? Promise.resolve();
 		engine = null;
 		offWrites?.();
 		offWrites = null;
+		return stopped;
 	}
 
 	const forward = () => {
@@ -173,10 +155,16 @@ export function startSync(
 					const id = m.run;
 					void refreshing.then(() => engine?.run()).then(() => post({ ran: id }));
 				}
+				// a follower is turning sync off: nothing more goes up from here
+				if (typeof m.hold === 'string') {
+					const id = m.hold;
+					void stopEngine().then(() => post({ held: id }));
+				}
 			} else {
 				if (typeof m.status === 'string' && STATUSES.includes(m.status as SyncStatus))
 					app.sync.status = m.status as SyncStatus;
 				if (typeof m.ran === 'string') waiting.get(m.ran)?.();
+				if (typeof m.held === 'string') waiting.get(m.held)?.();
 				// heard here only: a follower never posts it on
 				if (typeof m.image === 'string') imageArrived(m.image);
 			}
@@ -220,10 +208,8 @@ export function startSync(
 		// a new server (or none before): what was learned from the old one means nothing here
 		const base = old.token === token ? old : defaultSync();
 		// what turning sync off could not take down from this server goes first
-		let left = old.claudeLeft;
-		if (left && left.tokenHash === (await hashToken(token)))
-			left = await claudeCleanup(transport(token), left);
-		await repo.putSync({ ...base, claudeLeft: left, token, key, state: 'on' });
+		const claudeLeft = await sendLeft(old.claudeLeft, token, transport(token));
+		await repo.putSync({ ...base, claudeLeft, claudeHold: false, token, key, state: 'on' });
 		for (const n of app.notes) {
 			// deleted before any sync: there is nothing on the server to delete
 			if (n.deleted && base.revs[`note:${n.id}`] === undefined) continue;
@@ -236,23 +222,38 @@ export function startSync(
 		return 'on';
 	}
 
+	/** A follower asks the leader to stop its engine; resolves once it has, or after a wait. */
+	async function holdLeader(): Promise<void> {
+		if (!channel) return;
+		const id = crypto.randomUUID();
+		await new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, HOLD_WAIT);
+			waiting.set(id, () => {
+				clearTimeout(timer);
+				resolve();
+			});
+			post({ hold: id });
+		});
+		waiting.delete(id);
+	}
+
 	async function disconnect(): Promise<void> {
-		if (leader) stopEngine();
+		// stored first: no tab's engine sends anything more for Claude from here on
+		const before = await repo.getSync();
+		if (before.state !== 'off') await repo.putSync({ ...before, claudeHold: true });
+		// a run in flight ends before the copies it may be sending are read
+		if (leader) await stopEngine();
+		else await holdLeader();
 		const old = await repo.getSync();
-		let left = old.claudeLeft;
 		// Claude's copies and sign-in go with sync; what the server does not take now is kept
 		// (without the token) for the next Connect with this passphrase
-		if (old.token) {
-			const mine = {
-				tokenHash: await hashToken(old.token),
-				ids: Object.keys(old.claude.sent),
-				signOut: true
-			};
-			const rest = await claudeCleanup(transport(old.token), mine);
-			if (rest) left = rest;
-			else if (left?.tokenHash === mine.tokenHash) left = null;
-		}
-		await repo.putSync({ ...defaultSync(), claudeLeft: left });
+		const claudeLeft = old.token
+			? await sendLeft(old.claudeLeft, old.token, transport(old.token), {
+					ids: Object.keys(old.claude.sent),
+					signOut: true
+				})
+			: old.claudeLeft;
+		await repo.putSync({ ...defaultSync(), claudeLeft });
 		app.sync.status = 'off';
 		if (leader) await refresh(true);
 		else post({ sync: 'changed' });

@@ -9,6 +9,7 @@ import { fakeServer, type FakeServer } from './fakeServer';
 import { httpTransport, Offline, Refused, Rejected, type Transport } from './client';
 import { setEditor, type EditorHandle } from '../ui/editorHandle';
 import { DAY } from '../model/lifecycle';
+import { hashToken } from '../claude/cleanup';
 
 const TOKEN = 'token';
 let key: CryptoKey;
@@ -1168,6 +1169,10 @@ describe('httpTransport', () => {
 });
 
 describe('claude', () => {
+	// items are stamped by the same clock as the notes
+	beforeEach(() => {
+		server.now = clock;
+	});
 	const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 	/** Every image measures small, so it goes as it is. */
 	const imageIO = { measure: async () => ({ width: 10, height: 10 }), encode: async () => null };
@@ -1407,6 +1412,58 @@ describe('claude', () => {
 		server.enqueue({ kind: 'reply', noteId: id, payload: { text: 'too late' } });
 		await sync(a);
 		expect(noteOf(a, id)?.content).toBe('hello\n\nClaude: late');
+	});
+
+	it('a reply queued after the unmark is dropped', async () => {
+		const a = await claudeDevice();
+		const id = marked(a);
+		await sync(a);
+		t += 10;
+		a.app.setForClaude(id, false);
+		await sync(a);
+		// unmarked here; Claude still held the copy and replied two minutes later
+		t += 2 * 60_000;
+		server.enqueue({ kind: 'reply', noteId: id, payload: { text: 'late' } });
+		await sync(a);
+		expect(noteOf(a, id)?.content).toBe('hello');
+		expect(server.inbox).toEqual([]);
+	});
+
+	it('a reply queued before the unmark still lands', async () => {
+		const a = await claudeDevice();
+		const id = marked(a);
+		await sync(a);
+		server.enqueue({ kind: 'reply', noteId: id, payload: { text: 'early' } });
+		t += 5 * 60_000;
+		// unmarked well after Claude queued it, and synced before this device claims it
+		a.app.setForClaude(id, false);
+		await sync(a);
+		expect(noteOf(a, id)?.content).toBe('hello\n\nClaude: early');
+	});
+
+	it('while on, a run sends what an earlier sync-off left for this server', async () => {
+		const a = await claudeDevice();
+		const copy = { kind: 'plain' as const, title: '', body: 'b', tags: [], images: [] };
+		await a.transport.putClaudeNote('old', copy);
+		const other = { tokenHash: 'someone else', ids: ['x'], signOut: true };
+		const m = await a.repo.getSync();
+		await a.repo.putSync({
+			...m,
+			claudeLeft: [{ tokenHash: await hashToken(TOKEN), ids: ['old'], signOut: true }, other]
+		});
+		await sync(a);
+		expect(server.claudeNotes.has('old')).toBe(false);
+		expect(server.claude.disconnects).toBe(1);
+		expect((await a.repo.getSync()).claudeLeft).toEqual([other]);
+	});
+
+	it('nothing goes up for Claude while sync is being turned off', async () => {
+		const a = await claudeDevice();
+		const id = marked(a);
+		const m = await a.repo.getSync();
+		await a.repo.putSync({ ...m, claudeHold: true });
+		await sync(a);
+		expect(server.claudeNotes.has(id)).toBe(false);
 	});
 
 	it('a crash after applying does not apply twice', async () => {

@@ -263,7 +263,8 @@ describe.each<[string, () => Promise<Repo>]>([
 			agreed: {},
 			sent: {},
 			claude: { sent: {}, device: null, applied: {}, edited: {}, unmarked: {} },
-			claudeLeft: null,
+			claudeLeft: [],
+			claudeHold: false,
 			token: null,
 			key: null,
 			state: 'off'
@@ -278,7 +279,8 @@ describe.each<[string, () => Promise<Repo>]>([
 			agreed: { a: 2 },
 			sent: { a: [3] },
 			claude: { sent: { a: 'k' }, device: 'd', applied: { i: 1 }, edited: { a: 2 }, unmarked: {} },
-			claudeLeft: null,
+			claudeLeft: [],
+			claudeHold: false,
 			token: 'tok',
 			key,
 			state: 'on'
@@ -350,7 +352,8 @@ describe.each<[string, () => Promise<Repo>]>([
 			revs: { 'note:a': 3 },
 			agreed: { a: 4 },
 			sent: { a: [5] },
-			claude: { sent: { a: 'k' }, device: 'd', applied: {}, edited: {}, unmarked: {} }
+			claude: { sent: { a: 'k' }, device: 'd', applied: {}, edited: {}, unmarked: {} },
+			claudeLeft: [{ tokenHash: 'h', ids: ['x'], signOut: true }]
 		};
 		// off: nothing to save into
 		expect(await repo.saveProgress(progress, 'tok')).toBe(false);
@@ -369,7 +372,8 @@ describe.each<[string, () => Promise<Repo>]>([
 			revs: { 'note:a': 3 },
 			agreed: { a: 4 },
 			sent: { a: [5] },
-			claude: { sent: { a: 'k' }, device: 'd', applied: {}, edited: {}, unmarked: {} }
+			claude: { sent: { a: 'k' }, device: 'd', applied: {}, edited: {}, unmarked: {} },
+			claudeLeft: [{ tokenHash: 'h', ids: ['x'], signOut: true }]
 		});
 	});
 

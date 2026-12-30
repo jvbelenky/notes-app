@@ -212,8 +212,11 @@ describe('disconnect during a run', () => {
 		g.hold();
 		const run = a.sync.syncNow();
 		await settle();
-		await a.sync.disconnect();
+		// waits for the run in flight to end before it clears anything
+		const off = a.sync.disconnect();
+		await settle();
 		g.release();
+		await off;
 		await run;
 		await settle();
 		expect(await a.repo.getSync()).toEqual(defaultSync());
@@ -232,8 +235,11 @@ describe('disconnect during a run', () => {
 		g.hold();
 		const run = leader.sync.syncNow();
 		await settle();
-		await follower.sync.disconnect();
+		// the leader's run ends before the follower clears anything
+		const off = follower.sync.disconnect();
+		await settle();
 		g.release();
+		await off;
 		await run;
 		await settle();
 		expect(await repo.getSync()).toEqual(defaultSync());
@@ -459,14 +465,101 @@ describe('turning sync off', () => {
 		await a.sync.disconnect();
 		const off = await a.repo.getSync();
 		expect(off).toMatchObject({ state: 'off', token: null, key: null });
-		expect(off.claudeLeft).toMatchObject({ ids: ['n1'], signOut: true });
+		expect(off.claudeLeft).toMatchObject([{ ids: ['n1'], signOut: true }]);
 		expect(JSON.stringify(off.claudeLeft)).not.toContain(m.token!);
 		expect(server.claudeNotes.has('n1')).toBe(true);
 		down = false;
 		expect(await a.sync.connect(PASS)).toBe('on');
 		expect(server.claudeNotes.has('n1')).toBe(false);
 		expect(server.claude.disconnects).toBe(1);
-		expect((await a.repo.getSync()).claudeLeft).toBeNull();
+		expect((await a.repo.getSync()).claudeLeft).toEqual([]);
+		a.sync.close();
+	});
+});
+
+describe('turning sync off, held', () => {
+	const copy = { kind: 'plain' as const, title: '', body: 'b', tags: [], images: [] };
+
+	it('two unreachable sync-offs keep both cleanups', async () => {
+		const servers = [server, fakeServer()];
+		const tokens: string[] = [];
+		let down = false;
+		const a = await tab({
+			transport: (t) => {
+				if (!tokens.includes(t)) tokens.push(t);
+				const inner = servers[tokens.indexOf(t)].connect(t);
+				const fail = () => Promise.reject(new Offline());
+				return {
+					...inner,
+					deleteClaudeNote: (id) => (down ? fail() : inner.deleteClaudeNote(id)),
+					disconnectClaude: () => (down ? fail() : inner.disconnectClaude())
+				};
+			}
+		});
+		/** Connects, leaves copy `id` on the server, and turns sync off while it is unreachable. */
+		async function offWith(pass: string, id: string, s: FakeServer, reachable = true) {
+			down = !reachable;
+			expect(await a.sync.connect(pass)).toBe('on');
+			const m = await a.repo.getSync();
+			await s.connect(m.token!).putClaudeNote(id, copy);
+			await a.repo.putSync({ ...m, claude: { ...m.claude, sent: { [id]: 'k' } } });
+			down = true;
+			await a.sync.disconnect();
+		}
+		await offWith(PASS, 'n1', servers[0]);
+		await offWith('other pass', 'n2', servers[1]);
+		// the same server again, still unreachable: joined with what it still owes
+		await offWith('other pass', 'n3', servers[1], false);
+		const left = (await a.repo.getSync()).claudeLeft;
+		expect(left.map((l) => [...l.ids].sort())).toEqual([['n1'], ['n2', 'n3']]);
+		down = false;
+		expect(await a.sync.connect(PASS)).toBe('on');
+		expect(servers[0].claudeNotes.size).toBe(0);
+		expect(servers[1].claudeNotes.size).toBe(2);
+		expect((await a.repo.getSync()).claudeLeft.map((l) => l.ids)).toEqual([['n2', 'n3']]);
+		await a.sync.disconnect();
+		expect(await a.sync.connect('other pass')).toBe('on');
+		expect(servers[1].claudeNotes.size).toBe(0);
+		expect(servers[1].claude.disconnects).toBe(1);
+		expect((await a.repo.getSync()).claudeLeft).toEqual([]);
+		a.sync.close();
+	});
+
+	it('sync-off waits for a running upload before cleaning up', async () => {
+		let release = () => {};
+		const gate = new Promise<void>((r) => (release = r));
+		let puts = 0;
+		const a = await tab({
+			transport: (t) => {
+				const inner = server.connect(t);
+				return {
+					...inner,
+					// already on its way when sync is turned off
+					putClaudeNote: async (id, c) => {
+						puts++;
+						await gate;
+						await inner.putClaudeNote(id, c);
+					}
+				};
+			}
+		});
+		expect(await a.sync.connect(PASS)).toBe('on');
+		await a.sync.syncNow();
+		const n = a.app.createNote();
+		a.app.editContent(n.id, { content: 'for claude' });
+		a.app.setForClaude(n.id, true);
+		const run = a.sync.syncNow();
+		await vi.waitFor(() => expect(puts).toBe(1));
+		let done = false;
+		const off = a.sync.disconnect().then(() => (done = true));
+		await settle();
+		expect(done).toBe(false);
+		release();
+		await off;
+		await run;
+		await settle();
+		expect(server.claudeNotes.size).toBe(0);
+		expect(await a.repo.getSync()).toEqual(defaultSync());
 		a.sync.close();
 	});
 });

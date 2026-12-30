@@ -3,7 +3,8 @@ import type { Note, Tag, Version } from '../model/types';
 import { DAY, isBlank, placeOf } from '../model/lifecycle';
 import { claudeCopy, copyKey, type ClaudeCopy } from '../claude/copy';
 import { claudeImage } from '../claude/images';
-import { UNMARKED_FOR } from '../claude/unmarked';
+import { UNMARKED_FOR, unmarkedAt } from '../claude/unmarked';
+import { sendLeft } from '../claude/cleanup';
 import type { ImageIO } from '../images/prepare';
 import type { AppState, RemovedTag } from '../state/app.svelte';
 import { Offline, Refused, Rejected, type PushItem, type Row, type Transport } from './client';
@@ -27,8 +28,11 @@ export interface Engine {
 	 * tab runs it); resolves after the first run.
 	 */
 	start(): Promise<void>;
-	/** Stops the cadence; no further run starts, and one in flight no longer sets the status. */
-	stop(): void;
+	/**
+	 * Stops the cadence; no further run starts, and one in flight no longer sets the status nor
+	 * sends anything more. Resolves once that run has ended.
+	 */
+	stop(): Promise<void>;
 	/** Call after a local write: runs 2 s after the last one. */
 	poke(): void;
 }
@@ -465,6 +469,22 @@ export function createEngine({
 		if (!(e instanceof Offline)) console.warn(`sync: ${what} did not reach Claude`, e);
 	}
 
+	/**
+	 * Ends the run before something goes up for Claude once sync is stopped or being turned
+	 * off (from any tab), so nothing lands after its cleanup.
+	 */
+	async function mayUpload(): Promise<void> {
+		if (halted || (await repo.getSync()).claudeHold) throw new Stopped();
+	}
+
+	/** Takes down what turning sync off from this server left behind, if anything. */
+	async function claudeLeftovers(m: Progress): Promise<void> {
+		if (m.claudeLeft.length === 0) return;
+		const before = JSON.stringify(m.claudeLeft);
+		m.claudeLeft = await sendLeft(m.claudeLeft, token, transport);
+		if (JSON.stringify(m.claudeLeft) !== before) await save(m);
+	}
+
 	/** Puts up one image for Claude; false if it should be tried again next run. */
 	async function claudeUpload(noteId: string, name: string, img: ArrayBuffer, png = false) {
 		let made: Awaited<ReturnType<typeof claudeImage>>;
@@ -476,6 +496,7 @@ export function createEngine({
 			return { name: null, again: false };
 		}
 		const full = png ? name : `${name}.${made.type === 'image/png' ? 'png' : 'jpg'}`;
+		await mayUpload();
 		try {
 			await transport.putClaudeImage(noteId, full, new Uint8Array(made.bytes), made.type);
 			return { name: full, again: false };
@@ -520,11 +541,15 @@ export function createEngine({
 			if (n.forClaude && placeOf(n) === 'live') marked.set(n.id, app.noteSnapshot(n.id)!);
 		// unmarked here since the last run: what Claude queued for it before still lands
 		let changed = false;
-		for (const id of [...markedBefore, ...Object.keys(sent)])
-			if (!marked.has(id) && m.claude.unmarked[id] === undefined) {
-				m.claude.unmarked[id] = now();
+		for (const id of new Set([...markedBefore, ...Object.keys(sent)])) {
+			if (marked.has(id)) continue;
+			// when Vivian unmarked it (here or elsewhere), else when this device first saw it so
+			const at = unmarkedAt(app.noteSnapshot(id)) ?? m.claude.unmarked[id] ?? now();
+			if (m.claude.unmarked[id] !== at) {
+				m.claude.unmarked[id] = at;
 				changed = true;
 			}
+		}
 		markedBefore = new Set(marked.keys());
 		if (changed) await save(m);
 		for (const id of Object.keys(sent)) {
@@ -560,6 +585,7 @@ export function createEngine({
 			try {
 				const { names, short } = await claudeImages(n, copy);
 				const { kind, title, body, tags } = copy;
+				await mayUpload();
 				await transport.putClaudeNote(id, { kind, title, body, tags, images: names });
 				// on the server either way, so unmarking takes it down
 				sent[id] = short ? '' : key;
@@ -601,7 +627,8 @@ export function createEngine({
 				changed = true;
 			}
 		for (const [id, when] of Object.entries(c.unmarked))
-			if (at - when > UNMARKED_FOR) {
+			// kept while its copy is still up: Claude may still act on it
+			if (at - when > UNMARKED_FOR && c.sent[id] === undefined) {
 				delete c.unmarked[id];
 				changed = true;
 			}
@@ -628,7 +655,7 @@ export function createEngine({
 			const n = app.noteSnapshot(id);
 			if (!n?.forClaude || placeOf(n) !== 'live') {
 				delete c.edited[id];
-				c.unmarked[id] ??= at;
+				c.unmarked[id] = unmarkedAt(n) ?? c.unmarked[id] ?? at;
 				changed = true;
 			}
 		}
@@ -721,8 +748,8 @@ export function createEngine({
 		if (halted) return;
 		setStatus('syncing');
 		try {
-			const { cursor, revs, agreed, sent, claude } = await repo.getSync();
-			const m: Progress = { cursor, revs, agreed, sent, claude };
+			const { cursor, revs, agreed, sent, claude, claudeLeft } = await repo.getSync();
+			const m: Progress = { cursor, revs, agreed, sent, claude, claudeLeft };
 			const scan = scanImages;
 			// set again unless this run gets through
 			scanImages = true;
@@ -735,6 +762,7 @@ export function createEngine({
 			if (await pull(m, touched)) await push(m);
 			await pushVersions();
 			// only once a pull got through: Claude sees, and changes, what this device is up to date with
+			await claudeLeftovers(m);
 			await claudeCopies(m);
 			await claudeInbox(m);
 			await fetchImages(touched, scan);
@@ -812,9 +840,10 @@ export function createEngine({
 		return run();
 	}
 
-	function stop() {
+	function stop(): Promise<void> {
 		halted = true;
 		halt();
+		return current ?? Promise.resolve();
 	}
 
 	function halt() {

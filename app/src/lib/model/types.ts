@@ -99,8 +99,10 @@ export interface SyncMeta {
 	/** editedAts pushed per note whose answer has not come back: the server may hold them. */
 	sent: Record<string, number[]>;
 	claude: ClaudeSync;
-	/** Copies left on a server that did not answer when sync was turned off; see ClaudeLeft. */
-	claudeLeft: ClaudeLeft | null;
+	/** Per server that did not answer when sync was turned off: what is still to take down. */
+	claudeLeft: ClaudeLeft[];
+	/** Set while sync is being turned off: no tab sends anything more for Claude. */
+	claudeHold: boolean;
 	token: string | null;
 	key: CryptoKey | null;
 	state: 'off' | 'on' | 'refused';

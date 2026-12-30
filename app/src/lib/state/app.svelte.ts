@@ -1,5 +1,5 @@
 import { applyItem, type InboxItem } from '../claude/apply';
-import { UNMARKED_FOR } from '../claude/unmarked';
+import { UNMARK_SKEW, UNMARKED_FOR } from '../claude/unmarked';
 import { normNote, type Repo } from '../db/idb';
 import type { MetaField, Note, NoteType, Tag, Version } from '../model/types';
 import { contentEdit, newNote, orderBetween } from '../model/edits';
@@ -490,14 +490,18 @@ export class AppState {
 			| { id: string; create: { title: string; content: string } }
 			| { id: string; item: InboxItem; reply: boolean; meta: Partial<Note> };
 		const ops: Op[] = [];
-		const allowed = (id: string) => {
+		// marked, or unmarked here lately and queued before that (give or take the clocks)
+		const allowed = (id: string, createdAt: number) => {
 			const at = unmarked[id];
-			return !!before.get(id)?.forClaude || (at !== undefined && now - at <= UNMARKED_FOR);
+			return (
+				!!before.get(id)?.forClaude ||
+				(at !== undefined && now - at <= UNMARKED_FOR && createdAt <= at + UNMARK_SKEW)
+			);
 		};
 		for (const item of items) {
 			const id = item.noteId;
 			try {
-				if (item.kind !== 'create' && (id === null || !allowed(id))) continue;
+				if (item.kind !== 'create' && (id === null || !allowed(id, item.createdAt))) continue;
 				const a = applyItem(
 					id === null ? undefined : before.get(id),
 					item,
