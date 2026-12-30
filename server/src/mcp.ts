@@ -6,6 +6,12 @@ import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { MAX_TEXT, enqueue, enqueueIfWaiting, listWaiting, queuedReplies, readCopy, type InboxItem } from './claude';
 
+/** What the note's text calls a stored picture: `1.jpg` is `image 1`, a board's `board.png` its picture. */
+const pictureLabel = (name: string): string => {
+  const stem = name.replace(/\.[^.]*$/, '');
+  return /^\d+$/.test(stem) ? `image ${stem}` : stem === 'board' ? 'board picture' : stem;
+};
+
 const MAX_TITLE = 500;
 const bindings = () => env as unknown as { DB: D1Database; IMAGES: R2Bucket };
 
@@ -59,7 +65,7 @@ function server(): McpServer {
     'read_note',
     {
       description:
-        "Read a waiting note: its title, kind, tags and text (with Claude's replies not yet synced at the end), then its images; a board comes as a picture plus its text.",
+        "Read a waiting note: its title, kind, tags and text (with Claude's replies not yet synced at the end), then its images, each after its label (image N, as the text names it); a board comes as a picture plus its text.",
       inputSchema: z.object({ id }),
       annotations: { readOnlyHint: true }
     },
@@ -69,10 +75,23 @@ function server(): McpServer {
       if (!note) return notWaiting();
       const replies = (await queuedReplies(DB, id)).map((t) => `\n\nClaude: ${t}`).join('');
       const head = `${note.title}\nKind: ${note.kind}\nTags: ${note.tags.join(', ')}\n\n`;
+      // each picture labelled as the text names it ([image N]), so none is taken for another
+      const pictures = note.pictures.map((p) => ({ ...p, label: pictureLabel(p.name) }));
+      const labels = new Set(pictures.map((p) => p.label));
+      const named = [...note.body.matchAll(/\[image (\d+)\]/g)].map((m) => `image ${m[1]}`);
+      const unsent = [...new Set(named)].filter((l) => !labels.has(l));
       return {
         content: [
           { type: 'text' as const, text: head + note.body + replies },
-          ...note.pictures.map((p) => ({ type: 'image' as const, data: base64(p.bytes), mimeType: p.type }))
+          ...pictures.flatMap((p) =>
+            p.bytes
+              ? [
+                  { type: 'text' as const, text: p.label },
+                  { type: 'image' as const, data: base64(p.bytes), mimeType: p.type }
+                ]
+              : [{ type: 'text' as const, text: `${p.label}: not available` }]
+          ),
+          ...unsent.map((l) => ({ type: 'text' as const, text: `${l}: not available` }))
         ]
       };
     }

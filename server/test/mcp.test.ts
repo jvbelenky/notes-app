@@ -165,13 +165,33 @@ describe('mcp', () => {
     expect(text.text).toContain('home/garden');
     expect(text.text).toContain('Look at ![](0.png)');
     expect(text.text.trimEnd().endsWith('Claude: hi')).toBe(true);
-    expect(images).toHaveLength(1);
-    expect(images[0]).toMatchObject({ type: 'image', mimeType: 'image/png' });
-    expect(Uint8Array.from(atob(images[0].data), (c) => c.charCodeAt(0))).toEqual(bytes);
+    expect(images).toHaveLength(2);
+    expect(images[0]).toEqual({ type: 'text', text: 'image 0' });
+    expect(images[1]).toMatchObject({ type: 'image', mimeType: 'image/png' });
+    expect(Uint8Array.from(atob(images[1].data), (c) => c.charCodeAt(0))).toEqual(bytes);
 
     const unknown = await tool(access, 'read_note', { id: 'nope' });
     expect(unknown.isError).toBe(true);
     expect(unknown.content[0].text).toContain('not waiting');
+  });
+
+  it('read_note labels each picture and says which are not available', async () => {
+    await setup();
+    const bytes = new Uint8Array([255, 216, 255, 1]);
+    // image 2 never reached the server (not on the sending device); image 3 is gone from storage
+    await putCopy('n1', { kind: 'rich', body: '[image 1] [image 2] [image 3] [image 4]', images: ['1.jpg', '3.jpg', '4.jpg'] });
+    await call('PUT', '/v1/claude/images/n1/1.jpg', A, bytes, { 'Content-Type': 'image/jpeg' });
+    await call('PUT', '/v1/claude/images/n1/4.jpg', A, bytes, { 'Content-Type': 'image/jpeg' });
+    const access = await signIn();
+    const [, ...rest] = (await tool(access, 'read_note', { id: 'n1' })).content;
+    expect(rest.map((c: any) => (c.type === 'text' ? c.text : c.type))).toEqual([
+      'image 1',
+      'image',
+      'image 3: not available',
+      'image 4',
+      'image',
+      'image 2: not available'
+    ]);
   });
 
   it('each tool enqueues one item', async () => {

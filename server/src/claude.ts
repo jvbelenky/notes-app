@@ -75,7 +75,7 @@ export async function queuedReplies(db: D1Database, id: string): Promise<string[
   return results.map((r) => JSON.parse(r.payload).text).filter((t): t is string => typeof t === 'string');
 }
 
-/** A waiting copy with its image bytes; null when the note is not waiting. */
+/** A waiting copy with its image bytes (null for one missing); null when the note is not waiting. */
 export async function readCopy(db: D1Database, images: R2Bucket, id: string) {
   const r = await db.prepare(`SELECT * FROM claude_notes WHERE note_id = ? AND ${WAITING}`).bind(id).first();
   if (!r) return null;
@@ -83,10 +83,11 @@ export async function readCopy(db: D1Database, images: R2Bucket, id: string) {
   const pics = await Promise.all(
     copy.images.map(async (name) => {
       const obj = await images.get(`claude/${id}/${name}`);
-      return obj ? { name, bytes: new Uint8Array(await obj.arrayBuffer()), type: obj.httpMetadata?.contentType ?? '' } : null;
+      // gone from storage: still listed, so its place in the note is not taken by the next one
+      return obj ? { name, bytes: new Uint8Array(await obj.arrayBuffer()), type: obj.httpMetadata?.contentType ?? '' } : { name, bytes: null, type: '' };
     })
   );
-  return { ...copy, pictures: pics.filter((p) => p !== null) };
+  return { ...copy, pictures: pics };
 }
 
 export async function enqueue(db: D1Database, item: Omit<InboxItem, 'id' | 'createdAt'>): Promise<string> {
